@@ -14,7 +14,7 @@
 Fifty-seven coding agents — including Claude Code, Codex, Cursor, OpenClaw, Gemini CLI, opencode, Cline, Copilot CLI, Roo Code, Kilo Code, aider, Goose, Qwen Code, Kimi Code, Antigravity, Grok Build, pi, omp, DeepSeek Harness, Hermes, Kiro, Reasonix and Zed — already write every session to local files. **deja starts full**: it indexes months of history from before you installed it so your agents keep context across `/compact`, hand off mid-task via `deja handoff`, and recover overwritten code via `deja restore` and `deja blame` — with no model and no capture step.
 
 One Go binary. No LLM, no embeddings, no API key. The network is used only by commands you run for it, such as `deja update` and `deja sync ssh`, and by a daily release check, which `DEJA_OFFLINE=1` turns off.
-**58% fewer tokens** on repeated repository tasks (53,558 vs 126,222 baseline; 52,815 vs 103,443 in alternated 11-run trials). **97.2% R@5** on LongMemEval-S (**88.9% hit@1** on the 470-question cleaned set), and **13.6 s** to index 19,195 sessions (**0.7–0.8 ms** in-process lookup).
+**58% fewer tokens** on repeated repository tasks (53,558 vs 126,222 baseline; **~49% fewer tokens**, 52,815 vs 103,443 in alternated 11-run trials). **97.2% R@5** on LongMemEval-S (**88.9% hit@1** on the 470-question cleaned set), and **13.6 s** to index 19,195 sessions (**0.7–0.8 ms** in-process lookup).
 
 ```sh
 npx @vshulcz/deja-vu install --auto                # stage ~/.local/bin/deja & wire every installed agent
@@ -46,7 +46,7 @@ Or wire the stdio MCP server directly in any MCP client (`mcp.json` / `claude_de
 
 | Recall | Tokens | Index & lookup |
 |---|---|---|
-| **97.2% R@5** on LongMemEval-S (**88.9% hit@1** on the 470-question cleaned set) | **58% fewer tokens** on repeated repository tasks | **13.6 s** to index 19,195 sessions / **0.7–0.8 ms** in-process lookup across 56 coding agents |
+| **97.2% R@5** on LongMemEval-S (**88.9% hit@1** on the 470-question cleaned set) | **58% fewer tokens** on repeated repository tasks | **13.6 s** to index 19,195 sessions / **0.7–0.8 ms** in-process lookup across 57 coding agents |
 
 ## Team memory & handoff
 

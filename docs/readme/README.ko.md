@@ -401,7 +401,7 @@ go run ./scripts/bench read       # SQLite 스토어 파서 확장성 벤치마�
 <summary>측정 수치 및 아키텍처 비교</summary>
 
 - **LongMemEval-S / LoCoMo:** [`docs/benchmarks/`](../benchmarks/)에 커밋된 JSON 아티팩트는 88.9% hit@1(470문항), 88.2% hit@1 / 97.2% R@5(500문항), LoCoMo `71.9% hit@1`을 기록하고 있습니다.
-- **작업 토큰 비용(`Bench` A/B):** 메모리 미사용 126,222 tokens 대비 53,558 tokens, 교차 11회 실행에서는 52,815 vs 103,443 tokens(**`58%` 토큰 절감**).
+- **작업 토큰 비용(`Bench` A/B):** 메모리 미사용 126,222 tokens 대비 53,558 tokens(**`58%` 토큰 절감**), 교차 11회 실행에서는 52,815 vs 103,443 tokens(**`~49%` 토큰 절감**).
 - **실측 저장소 지연(2,419–2,754개 세션, 179k–358k개 메시지, 1.9–5.7 GB):** 인프로세스 조회 중앙값 0.7–0.8 ms(LongMemEval-S 대형 데이터셋 ~15 ms), CLI 종단 간(신선도 확인 포함) `~0.2–0.25 s`, 변경 없음 확인 `~50 ms`, 인덱스 점유율 `4%`(5.7 GB 기준 232 MB, 19k 세션 압축 시 185 MB).
 
 | 모델 | 설치 전 기존 이력 | 캡처 단계 | 런타임 종속성 | 파일 복구 |
@@ -453,4 +453,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0fde5d46c4d9ebdb -->
+<!-- source-sha256: fbedb50a27996275 -->

@@ -112,7 +112,7 @@ func run() error {
 		if id != "README" && name[id] == "" {
 			return fmt.Errorf("%s has no display_name in registry.json — add the harness there, or the page ships with a raw id in its title", path)
 		}
-		page := pageFor(id, name[id], h1)
+		page := pageFor(id, name[id], h1, len(links))
 		out := filepath.Join("docs", "registry", id+".html")
 		if err := os.WriteFile(out, []byte(render(page, body, links)), 0o644); err != nil {
 			return err
@@ -163,14 +163,15 @@ func sidebar(current string, others []link) string {
 // not the words the project uses about itself. "Claude Code session format" is
 // what this page is; "where Claude Code stores its history" is what is being
 // looked for, and both belong in the title.
-func pageFor(id, display, h1 string) meta {
+func pageFor(id, display, h1 string, total int) meta {
 	if display == "" {
 		display = id
 	}
 	if id == "README" {
+		others := max(total-4, 0)
 		return meta{
 			Title:       "Where coding agents store their history — session format registry",
-			Description: "Where Claude Code, Codex, Cursor, opencode and forty-nine more coding agents keep their conversation history on disk, what is inside those files, and how each format drifts.",
+			Description: fmt.Sprintf("Where Claude Code, Codex, Cursor, opencode and %s more coding agents keep their history on disk, what is inside, and how each format drifts.", countWord(others)),
 			Heading:     h1,
 			Slug:        "README",
 		}
@@ -450,8 +451,9 @@ func refreshLastmodWith(text string, dayOf func(string) (string, error)) (string
 }
 
 var (
-	publishedRe = regexp.MustCompile(`"datePublished": ?"(\d{4}-\d{2}-\d{2})"`)
-	modifiedRe  = regexp.MustCompile(`"dateModified": ?"\d{4}-\d{2}-\d{2}"`)
+	publishedRe   = regexp.MustCompile(`"datePublished": ?"(\d{4}-\d{2}-\d{2})"`)
+	modifiedRe    = regexp.MustCompile(`"dateModified": ?"\d{4}-\d{2}-\d{2}"`)
+	techArticleRe = regexp.MustCompile(`(<script type="application/ld\+json">\{[^<]*"@type": ?"TechArticle"[^<]*?)(}</script>)`)
 )
 
 // refreshDateModified gives each guide page's structured data the same day
@@ -459,7 +461,7 @@ var (
 // dateModified was typed once and never touched again; it lives in <head>, so
 // writing it does not move the content date it is read from.
 func refreshDateModified(dayOf func(string) (string, error)) error {
-	for _, glob := range []string{"docs/guide/*.html", "docs/zh/guide/*.html", "docs/ru/guide/*.html"} {
+	for _, glob := range []string{"docs/guide/*.html", "docs/zh/guide/*.html", "docs/ru/guide/*.html", "docs/registry/README.html"} {
 		pages, err := filepath.Glob(filepath.FromSlash(glob))
 		if err != nil {
 			return err
@@ -469,7 +471,8 @@ func refreshDateModified(dayOf func(string) (string, error)) error {
 			if rerr != nil {
 				return rerr
 			}
-			if !modifiedRe.Match(b) {
+			hasModified := modifiedRe.Match(b)
+			if !hasModified && !techArticleRe.Match(b) {
 				continue
 			}
 			day, derr := dayOf(filepath.ToSlash(page))
@@ -479,7 +482,12 @@ func refreshDateModified(dayOf func(string) (string, error)) error {
 			if m := publishedRe.FindSubmatch(b); len(m) > 1 && string(m[1]) > day {
 				day = string(m[1])
 			}
-			out := modifiedRe.ReplaceAll(b, []byte(`"dateModified": "`+day+`"`))
+			var out []byte
+			if hasModified {
+				out = modifiedRe.ReplaceAll(b, []byte(`"dateModified": "`+day+`"`))
+			} else {
+				out = techArticleRe.ReplaceAll(b, []byte(`${1}, "dateModified": "`+day+`"${2}`))
+			}
 			if !bytes.Equal(out, b) {
 				if err := os.WriteFile(page, out, 0o644); err != nil {
 					return err

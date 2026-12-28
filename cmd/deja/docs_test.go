@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/docsdate"
+	"html"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -707,6 +708,29 @@ func TestChinesePagesArePairedWithTheirEnglishOnes(t *testing.T) {
 				}
 			}
 
+			for _, other := range []struct {
+				dir      string
+				hreflang string
+			}{
+				{"zh", "zh-Hans"},
+				{"ru", "ru"},
+			} {
+				if other.dir == tc.dir {
+					continue
+				}
+				sub := strings.TrimPrefix(rel, tc.dir+"/")
+				sib := filepath.Join(root, "docs", other.dir, filepath.FromSlash(sub))
+				sibBody, sibErr := os.ReadFile(sib)
+				if sibErr != nil || isHTMLRedirectStub(string(sibBody)) {
+					continue
+				}
+				sibURL := site + other.dir + "/" + strings.TrimSuffix(sub, "index.html")
+				want := `hreflang="` + other.hreflang + `" href="` + sibURL + `"`
+				if !strings.Contains(string(locBody), want) {
+					t.Errorf("%s does not declare %s — hreflang has to be reciprocal between localized siblings", rel, want)
+				}
+			}
+
 			for _, u := range []string{locURL, enURL} {
 				if !strings.Contains(string(sitemap), "<loc>"+u+"</loc>") {
 					t.Errorf("docs/sitemap.xml does not list %s", u)
@@ -1169,7 +1193,7 @@ func TestGuideDateModifiedIsTheSitemapDay(t *testing.T) {
 	}
 	modified := regexp.MustCompile(`"dateModified": ?"([^"]*)"`)
 	published := regexp.MustCompile(`"datePublished": ?"([^"]*)"`)
-	for _, glob := range []string{"guide/*.html", "zh/guide/*.html", "ru/guide/*.html"} {
+	for _, glob := range []string{"guide/*.html", "zh/guide/*.html", "ru/guide/*.html", "registry/README.html"} {
 		pages, err := filepath.Glob(filepath.Join(root, "docs", filepath.FromSlash(glob)))
 		if err != nil {
 			t.Fatal(err)
@@ -1179,14 +1203,17 @@ func TestGuideDateModifiedIsTheSitemapDay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			m := modified.FindSubmatch(page)
-			if m == nil {
-				continue
-			}
 			rel, _ := filepath.Rel(filepath.Join(root, "docs"), p)
 			rel = filepath.ToSlash(rel)
 			want, ok := lastmod[rel]
 			if !ok {
+				continue
+			}
+			m := modified.FindSubmatch(page)
+			if m == nil {
+				if strings.Contains(string(page), `"TechArticle"`) {
+					t.Errorf("%s: TechArticle listed in sitemap.xml has no dateModified — run `go run ./scripts/genregistry`", rel)
+				}
 				continue
 			}
 			if pub := published.FindSubmatch(page); len(pub) > 1 && string(pub[1]) > want {
@@ -1647,6 +1674,152 @@ func TestOpenClawInstallSeparatesConversationAccess(t *testing.T) {
 		note, _, found := strings.Cut(after, optIn)
 		if !found || strings.Count(text, grant) != 1 || !strings.Contains(note, "hooks.allowConversationAccess") || !strings.Contains(note, "before_prompt_build") {
 			t.Errorf("%s: explain the hook permission before a separate opt-in command", name)
+		}
+	}
+}
+
+func TestGuidePreBlocksNoUnguardedCdRm(t *testing.T) {
+	root := filepath.Join("..", "..")
+	preRE := regexp.MustCompile(`(?s)<pre\b[^>]*>(.*?)</pre>`)
+	tagRE := regexp.MustCompile(`<[^>]+>`)
+	cdRE := regexp.MustCompile(`^\s*cd\s+\S+`)
+	rmRE := regexp.MustCompile(`(?:^|[;&|]\s*)rm\s+([^;&|#]+)`)
+	findDelRE := regexp.MustCompile(`\bfind\s+\.\s+.*-delete\b`)
+
+	isRelativeRm := func(args string) bool {
+		for tok := range strings.FieldsSeq(args) {
+			if strings.HasPrefix(tok, "-") || tok == "\\" {
+				continue
+			}
+			clean := strings.Trim(tok, `"'`)
+			if clean == "" {
+				continue
+			}
+			if !strings.HasPrefix(clean, "/") && !strings.HasPrefix(clean, "~") && !strings.HasPrefix(clean, "$") {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, glob := range []string{"guide/*.html", "ru/guide/*.html", "zh/guide/*.html"} {
+		pages, err := filepath.Glob(filepath.Join(root, "docs", filepath.FromSlash(glob)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range pages {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := string(b)
+			if isHTMLRedirectStub(s) {
+				continue
+			}
+			rel, _ := filepath.Rel(root, p)
+			for _, m := range preRE.FindAllStringSubmatch(s, -1) {
+				block := html.UnescapeString(tagRE.ReplaceAllString(m[1], ""))
+				unguardedCD := ""
+				for line := range strings.SplitSeq(block, "\n") {
+					trimmed := strings.TrimSpace(line)
+					if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+						continue
+					}
+					if cdRE.MatchString(line) {
+						if !strings.Contains(line, "&&") && !strings.Contains(line, "|| exit") && !strings.Contains(line, "|| return") {
+							unguardedCD = trimmed
+						}
+						continue
+					}
+					if unguardedCD == "" {
+						continue
+					}
+					if findDelRE.MatchString(line) {
+						t.Errorf("%s: unguarded %q followed by %q in <pre>", filepath.ToSlash(rel), unguardedCD, trimmed)
+						continue
+					}
+					for _, rm := range rmRE.FindAllStringSubmatch(line, -1) {
+						if isRelativeRm(rm[1]) {
+							t.Errorf("%s: unguarded %q followed by relative rm %q in <pre>", filepath.ToSlash(rel), unguardedCD, trimmed)
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestRegistryLinksDoNotEscapePagesRoot(t *testing.T) {
+	root := filepath.Join("..", "..")
+	hrefRE := regexp.MustCompile(`href="([^"]+)"`)
+	pages, err := filepath.Glob(filepath.Join(root, "docs", "registry", "*.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pages) == 0 {
+		t.Fatal("no HTML pages found under docs/registry")
+	}
+	for _, p := range pages {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel, _ := filepath.Rel(root, p)
+		for _, m := range hrefRE.FindAllStringSubmatch(string(b), -1) {
+			href := m[1]
+			if strings.Contains(href, "://") || strings.HasPrefix(href, "#") || strings.HasPrefix(href, "mailto:") {
+				continue
+			}
+			if strings.HasPrefix(href, "../../") {
+				t.Errorf("%s: relative link %q escapes /deja-vu/ on GitHub Pages", filepath.ToSlash(rel), href)
+			}
+		}
+	}
+}
+
+func TestLocalizedGuideHeadingsHaveUniqueNonEmptyIDs(t *testing.T) {
+	root := filepath.Join("..", "..")
+	h2RE := regexp.MustCompile(`<h2\b([^>]*)>`)
+	idRE := regexp.MustCompile(`\bid="([^"]*)"`)
+	slugRE := regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+	for _, glob := range []string{"ru/guide/*.html", "zh/guide/*.html"} {
+		pages, err := filepath.Glob(filepath.Join(root, "docs", filepath.FromSlash(glob)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pages) == 0 {
+			t.Fatalf("no pages matched docs/%s", glob)
+		}
+		for _, p := range pages {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := string(b)
+			if isHTMLRedirectStub(s) {
+				continue
+			}
+			rel, _ := filepath.Rel(root, p)
+			seen := map[string]bool{}
+			for _, m := range h2RE.FindAllStringSubmatch(s, -1) {
+				idm := idRE.FindStringSubmatch(m[1])
+				if idm == nil {
+					t.Errorf("%s: <h2> missing static id attribute", filepath.ToSlash(rel))
+					continue
+				}
+				id := idm[1]
+				if !slugRE.MatchString(id) {
+					t.Errorf("%s: <h2> id %q must be ASCII kebab-case", filepath.ToSlash(rel), id)
+					continue
+				}
+				if seen[id] {
+					t.Errorf("%s: duplicate <h2> id %q", filepath.ToSlash(rel), id)
+					continue
+				}
+				seen[id] = true
+			}
 		}
 	}
 }

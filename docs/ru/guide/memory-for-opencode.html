@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Постоянная память для OpenCode (MCP) — deja-vu</title>
-<meta name="description" content="Плагин opencode-deja для OpenCode: индексация ~/.local/share/opencode/opencode.db и 52 других агентов, 4 момента хуков, предел 1 536 байт на промпт и handoff.">
+<meta name="description" content="Плагин opencode-deja для OpenCode: индексация ~/.local/share/opencode/opencode.db и 56 других агентов, 4 момента хуков, предел 1 536 байт на промпт и handoff.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/memory-for-opencode.html">
@@ -13,7 +13,7 @@
 <meta property="og:type" content="article">
 <meta property="og:locale" content="ru_RU">
 <meta property="og:title" content="Постоянная память для OpenCode (MCP)">
-<meta property="og:description" content="Плагин opencode-deja для OpenCode: индексация ~/.local/share/opencode/opencode.db и 52 других агентов, 4 момента хуков, предел 1 536 байт на промпт и handoff.">
+<meta property="og:description" content="Плагин opencode-deja для OpenCode: индексация ~/.local/share/opencode/opencode.db и 56 других агентов, 4 момента хуков, предел 1 536 байт на промпт и handoff.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
 <meta property="og:image:alt" content="deja-vu — локальная память и поиск по истории для кодинг-агентов">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
 <meta name="twitter:title" content="Постоянная память для OpenCode (MCP)">
-<meta name="twitter:description" content="Плагин opencode-deja для OpenCode: индексация ~/.local/share/opencode/opencode.db и 52 других агентов, 4 момента хуков, предел 1 536 байт на промпт и handoff.">
+<meta name="twitter:description" content="Плагин opencode-deja для OpenCode: индексация ~/.local/share/opencode/opencode.db и 56 других агентов, 4 момента хуков, предел 1 536 байт на промпт и handoff.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Постоянная память для OpenCode (MCP)", "description": "Плагин opencode-deja для OpenCode: индексация ~/.local/share/opencode/opencode.db и 52 других агентов, 4 момента хуков, предел 1 536 байт на промпт и handoff.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-19"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Постоянная память для OpenCode (MCP)", "description": "Плагин opencode-deja для OpenCode: индексация ~/.local/share/opencode/opencode.db и 56 других агентов, 4 момента хуков, предел 1 536 байт на промпт и handoff.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/ru/"}, {"@type": "ListItem", "position": 2, "name": "Память для OpenCode", "item": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Как подключить постоянную память к OpenCode?", "acceptedAnswer": {"@type": "Answer", "text": "Выполните deja install opencode-auto (или добавьте плагин opencode-deja в opencode.json). Плагин подключает 6 локальных инструментов памяти и автоматический recall в 4 точках сессии."}},{"@type": "Question", "name": "Перегрузит ли плагин памяти контекстное окно OpenCode?", "acceptedAnswer": {"@type": "Answer", "text": "Нет: вставка на каждый промпт ограничена 1 536 байт (и около 4 КБ на вызов инструмента), а если в истории нет релевантного ответа, ничего не добавляется."}}]}</script>
 </head>
@@ -49,7 +49,7 @@
 <a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 57 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -73,17 +73,17 @@
 <article>
 
 <h1>Постоянная память для OpenCode</h1>
-<p class="pagelede">плагин opencode-deja, чтение opencode.db и общий поиск по сессиям всех 56 агентов<span class="mins" data-mins></span></p>
+<p class="pagelede">плагин opencode-deja, чтение opencode.db и общий поиск по сессиям всех 57 агентов<span class="mins" data-mins></span></p>
 
 <p>OpenCode хранит диалоги в локальной базе SQLite <code>~/.local/share/opencode/opencode.db</code>, но каждая новая сессия начинает работу с пустого контекста. Плагин <code>opencode-deja</code> подключает ваш прошлый опыт в OpenCode, Claude Code, Codex CLI и Cursor без облачных запросов.</p>
 
-<h2>Установка одной командой</h2>
+<h2 id="wire-in-recall">Установка одной командой</h2>
 <pre>npx @vshulcz/deja-vu install --auto
 # или только для OpenCode:
 deja install opencode-auto</pre>
 <p>Инсталлятор добавляет плагин в конфиг <code>opencode.json</code> (ключ <code>plugin</code> в версиях 1.x или <code>plugins</code> в 2.x). Плагин регистрирует 6 инструментов памяти и работает полностью на локальном бинарнике <code>deja</code>.</p>
 
-<h2>Четыре момента срабатывания и лимит контекста</h2>
+<h2 id="four-hooks-and-budget">Четыре момента срабатывания и лимит контекста</h2>
 <ul>
 <li><b>Старт сессии:</b> краткий контекст по текущему репозиторию.</li>
 <li><b>На каждый промпт:</b> подстановка релевантного прошлого решения объёмом до 1 536 байт на промпт (молчит, если совпадений нет).</li>
@@ -92,7 +92,7 @@ deja install opencode-auto</pre>
 </ul>
 <p>Таймаут хуков в OpenCode 2.x укладывается с запасом внутри лимита в 10 секунд, а поведение легко настроить флагами <code>autoRecall</code> и <code>tools</code> в конфигурации плагина.</p>
 
-<h2>Передача задач и командная память</h2>
+<h2 id="team-memory-and-handoff">Передача задач и командная память</h2>
 <p>С помощью <code>deja handoff --to claude-code</code> активная сессия OpenCode передаётся любому другому поддерживаемому агенту, а общие заметки команды синхронизируются через <code>deja team</code> (шарды участников в <code>~/.config/deja/teams/</code>).</p>
 
 <p><a href="getting-started.html">Быстрый старт</a> · <a href="../../registry/opencode.html">Формат opencode.db в реестре</a> · <a href="memory-for-claude-code.html">Память для Claude Code</a></p>

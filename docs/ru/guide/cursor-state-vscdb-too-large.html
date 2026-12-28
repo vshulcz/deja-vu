@@ -35,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Файл state.vscdb в Cursor слишком большой: чем он забит и как безопасно уменьшить", "description": "База Cursor state.vscdb на 30–125 ГБ: два read-only запроса sqlite3, чтобы найти тяжёлые чаты, безопасно освободить место на диске и сохранить историю в deja.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/cursor-state-vscdb-too-large.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/cursor-state-vscdb-too-large.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Файл state.vscdb в Cursor слишком большой: чем он забит и как безопасно уменьшить", "description": "База Cursor state.vscdb на 30–125 ГБ: два read-only запроса sqlite3, чтобы найти тяжёлые чаты, безопасно освободить место на диске и сохранить историю в deja.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/cursor-state-vscdb-too-large.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/cursor-state-vscdb-too-large.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "state.vscdb в Cursor слишком большой", "item": "https://vshulcz.github.io/deja-vu/ru/guide/cursor-state-vscdb-too-large.html"}]}</script>
 </head>
 <body>
@@ -49,7 +49,7 @@
 <a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 57 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -79,7 +79,7 @@
 
 <div class="save-first"><b>Перед удалением чатов или переносом <code>state.vscdb</code>:</b> в Cursor нет архива, поэтому любой удалённый чат пропадает навсегда. Запустите <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> (<code>deja index</code>) до очистки — deja прочитает <code>state.vscdb</code> в режиме только для чтения через <code>sqlite3</code> и сохранит компактный локальный индекс всех диалогов.</div>
 
-<h2>Где лежит файл</h2>
+<h2 id="where-the-file-is">Где лежит файл</h2>
 <pre># macOS
 ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb
 # Linux
@@ -87,7 +87,7 @@
 # Windows
 %APPDATA%\Cursor\User\globalStorage\state.vscdb</pre>
 
-<h2>Узнать, какие чаты занимают место (без риска для Cursor)</h2>
+<h2 id="check-sizes-read-only">Узнать, какие чаты занимают место (без риска для Cursor)</h2>
 <p>Закройте Cursor или выполняйте запросы с флагом <code>-readonly</code>:</p>
 <pre data-nosnippet>sqlite3 -readonly state.vscdb "
 SELECT substr(key, 1, instr(key, ':') - 1) AS kind, count(*),
@@ -100,7 +100,7 @@ SELECT substr(key, 10, 36) AS chat, count(*) AS messages,
 FROM cursorDiskKV WHERE key LIKE 'bubbleId:%'
 GROUP BY chat ORDER BY mb DESC LIMIT 15;"</pre>
 
-<h2>Как безопасно уменьшить размер</h2>
+<h2 id="shrink-safely">Как безопасно уменьшить размер</h2>
 <ul>
 <li><b>Удалите <code>state.vscdb.backup</code>, если он есть.</b> Это устаревшая копия, которая часто занимает 10+ ГБ; при закрытом Cursor её можно безопасно удалить.</li>
 <li><b>Удалите самые большие чаты через интерфейс Cursor</b> или команду палитры <code>Delete old chats…</code>, затем запустите <code>GC Agent KV Blobs</code>.</li>

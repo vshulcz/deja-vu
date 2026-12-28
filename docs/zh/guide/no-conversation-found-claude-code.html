@@ -80,30 +80,31 @@
 <article>
 
 <h1>No conversation found with session ID：Claude Code 在告诉你什么</h1>
-<p class="pagelede">那个 id 的文件不在 <code>claude --resume</code> 找的地方，而出现这种情况的原因有五种<span class="mins" data-mins></span></p>
+<p class="pagelede">那个 id 的文件不在 <code>claude --resume</code> 找的唯一位置，而出现这种情况的原因有六种<span class="mins" data-mins></span></p>
 
 <p>完整的消息就是一行：</p>
 <pre>$ claude --resume 7b1d2c3e-1111-4222-8333-444455556666
 No conversation found with session ID: 7b1d2c3e-1111-4222-8333-444455556666</pre>
-<p>Claude Code 把每段对话存成一个文件 <code>&lt;session-id&gt;.jsonl</code>，放在 <code>~/.claude/projects</code> 下按项目分的目录里。按 id 恢复就是找到那个文件。这个报错说的是它一个都没找到，或者找到的那个里面没有对话。它绝不意味着会话存在 Claude Code 忘了的地方：列表背后没有数据库，只有那些文件。</p>
+<p>Claude Code 把每段对话存成一个文件 <code>&lt;session-id&gt;.jsonl</code>，放在 <code>~/.claude/projects</code> 下按项目分的目录里。按 id 恢复就是唯一地找到那个文件。这个报错说的是它一个都没找到、发现了同一个 id 的重复副本，或者找到的那个里面没有对话。它绝不意味着会话存在 Claude Code 忘了的地方：列表背后没有数据库，只有那些文件。</p>
 <p>下面的内容都在 Claude Code 2.1.295 上用一个一次性的 <code>CLAUDE_CONFIG_DIR</code> 复现过。</p>
 
-<h2>它不是什么：目录不对</h2>
+<h2 id="not-the-wrong-directory">它不是什么：目录不对</h2>
 <p>常见的建议是 <code>cd</code> 到会话当初跑的项目里。对按 id 恢复来说，在当前版本上这并不重要：查找会搜 <code>~/.claude/projects</code> 下的每一个项目目录，测试里一个在某个仓库里开的会话，从另一个仓库按 id 恢复成功了。交互式选择器不一样，也就是不带 id 的 <code>claude --resume</code>：它列出你当前所在目录的会话，所以一个被改名或移动过的项目，它的会话不在列表里，但按 id 仍然有用。</p>
 
-<h2>五种原因</h2>
+<h2 id="the-six-causes">六种原因</h2>
 <ol>
 <li><b>文件被清理了。</b><code>~/.claude/settings.json</code> 里的 <code>cleanupPeriodDays</code> 默认是 30 天，Claude Code 会删除比这更旧的转录，而且不说一声。上个月笔记里记下的一个 id，是撞上这个报错最常见的方式。<a href="session-files-on-disk.html">清理是怎么工作的</a>。</li>
 <li><b>文件被删了。</b>可能是手动删的，可能是 <code>claude purge</code>（原名 <code>claude project purge</code>），也可能是一个删掉旧 <code>.jsonl</code> 文件的清理脚本。</li>
 <li><b>配置目录不一样。</b>设置了 <code>CLAUDE_CONFIG_DIR</code> 之后，Claude Code 读的是 <code>$CLAUDE_CONFIG_DIR/projects</code>，完全不看 <code>~/.claude</code> 下的东西。一个 shell、一个容器或者一个 IDE 任务，如果它的设置和当初写会话的那个不同，那么来自另一套目录的每个 id 都会得到这个报错。</li>
 <li><b>会话是 headless 写的。</b>由 SDK 驱动的客户端和 headless 客户端写出的会话，可能落在 <code>&lt;config&gt;/transcripts/</code> 而不是 <code>projects/</code>。放在那里的文件 <code>--resume</code> 找不到；测试里它给出的正是这条消息，直到它被移到 <code>projects/</code> 下。</li>
 <li><b>文件里没有对话。</b>一个空的 <code>.jsonl</code>，或者只有一个摘要行、没有消息的，即使文件明明白白就在那里，也会给出同样的报错。</li>
+<li><b>不同项目目录下有重复副本。</b>手动复制出来的同名 <code>&lt;session-id&gt;.jsonl</code> 会让 Claude Code 报找不到，而不是随便挑一份恢复。</li>
 </ol>
 <p>差一点的情况会打印别的东西：带 <code>-p</code> 时，短的 id 前缀会被拒绝，提示 <code>--resume requires a valid session ID or session title</code>，因为 <code>claude -p --resume</code> 要的是一个完整的 UUID 或者会话标题，不是前缀。</p>
 <p>驱动 Claude Code 的程序，比如 Agent SDK 或者编辑器扩展，底层跑的是同一个 CLI，所以当这条消息作为一个更长报错的一部分出现时，原因和上面是同一套。</p>
 
-<h2>找到那个文件</h2>
-<pre># 它是不是在默认目录下的某处，包括 transcripts/
+<h2 id="find-the-file">找到那个文件</h2>
+<pre># 它是不是在默认目录下的某处，包括 transcripts/（也会找出重复副本）
 find ~/.claude -name '&lt;session-id&gt;.jsonl' -ls
 
 # 这个 shell 用的是哪个配置目录
@@ -111,18 +112,18 @@ echo "${CLAUDE_CONFIG_DIR:-~/.claude}"
 
 # 某个 id 在另一个文件里被提到，比如子智能体或改过名的副本
 grep -rl '&lt;session-id&gt;' ~/.claude 2&gt;/dev/null</pre>
-<p>如果 <code>find</code> 列出的文件大小是零，或者只有几百字节，那就是第 5 种，没什么可恢复的。如果它在 <code>transcripts/</code> 下，就把它移进任意一个项目目录，然后按 id 恢复：</p>
+<p>移动或复制之前，先检查其他项目目录下有没有重复副本。如果 <code>find</code> 找到多份非空的同一 UUID，先删掉或移走多余副本（或在当前 CLI 上直接用绝对路径恢复：<code>claude --resume /absolute/path/to/&lt;session-id&gt;.jsonl</code>）。如果 <code>find</code> 列出的文件大小是零，或者只有几百字节，那就是第 5 种，没什么可恢复的。如果它在 <code>transcripts/</code> 下，就把它移进任意一个项目目录，然后按 id 恢复：</p>
 <pre>mv ~/.claude/transcripts/&lt;session-id&gt;.jsonl ~/.claude/projects/&lt;project-dir&gt;/
 claude --resume &lt;session-id&gt;</pre>
-<p>如果它在另一个配置目录下，就用那个 <code>CLAUDE_CONFIG_DIR</code> 运行 <code>claude --resume</code>，或者把文件复制过去。如果 <code>find</code> 什么都没打印，文件就没了：在清理之前做的时间机器快照或其他快照，是 Claude Code 自己唯一还能用的副本。</p>
+<p>如果它在另一个配置目录下，就用那个 <code>CLAUDE_CONFIG_DIR</code> 运行 <code>claude --resume</code>，或直接传入转录文件的绝对路径（<code>claude --resume &lt;transcript-path&gt;</code>），或在避免产生重复副本的前提下复制过去。如果 <code>find</code> 什么都没打印，文件就没了：在清理之前做的时间机器快照或其他快照，是 Claude Code 自己唯一还能用的副本。</p>
 
-<h2>让它别再发生</h2>
+<h2 id="stop-it-happening-again">让它别再发生</h2>
 <p>把保留期调长，清理就不会再拿走你还在引用的会话：</p>
 <pre># ~/.claude/settings.json
 { "cleanupPeriodDays": 3650 }</pre>
 <p>这能解决第 1 种原因。对已经没了的会话没用，对其他几种也没用。</p>
 
-<h2>文件已经没了的时候</h2>
+<h2 id="when-the-file-is-gone">文件已经没了的时候</h2>
 <p>在文件还在时建好的索引，是那次清理之后唯一活下来的副本。<a href="https://github.com/vshulcz/deja-vu">deja</a> 会读这台机器上每一个 Claude Code 转录，它读过的会话在 Claude Code 删掉文件之后仍然留在索引里。按内容找到它，再写回 <code>claude --resume</code> 会看的地方：</p>
 <pre>deja "the migration that broke the staging build"   # 命中里带着会话 id
 deja show &lt;id&gt;                                      # 读 deja 留下的那段对话

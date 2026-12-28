@@ -49,7 +49,7 @@
 <a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 57 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -79,7 +79,7 @@
 
 <div class="save-first"><b>Перед запуском <code>rm</code> или <code>claude purge</code>:</b> удалённый <code>.jsonl</code> навсегда пропадает из <code>claude --resume</code> и любого будущего поиска. Проиндексируйте историю с помощью <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> за ~10 секунд (индекс занимает ~10% от исходного размера, секреты вырезаются) — тогда удалённые сессии останутся доступны для поиска, а <code>deja resume &lt;id&gt; --write-back</code> позволит вернуть нужную сессию обратно в <code>claude --resume</code>.</div>
 
-<h2>Команды для удаления сессий Claude Code</h2>
+<h2 id="how-to-delete-them">Команды для удаления сессий Claude Code</h2>
 <p>Удалить все сессии проекта целиком можно одной командой <code>claude purge</code> (добавлена в Claude Code 2.1.126 как <code>claude project purge</code> и переименована в 2.1.288; старое имя пока работает как алиас с предупреждением). Без аргументов <code>claude purge</code> открывает интерактивный выбор, <code>claude purge .</code> чистит текущий проект, <code>--all</code> — все проекты; сначала проверьте список через <code>--dry-run</code>. Для удаления одной конкретной сессии отдельной команды в Claude Code нет — достаточно удалить её файл <code>.jsonl</code> или выбрать сессию в терминальном списке <a href="https://github.com/vshulcz/deja-vu">deja</a> (клавиша <code>D</code> или <code>deja delete &lt;id&gt;</code>).</p>
 <p>Команда <code>/clear</code> внутри чата ничего с диска не удаляет: она лишь открывает новую сессию с чистым контекстом, оставляя старый <code>.jsonl</code> на месте.</p>
 <pre># все сессии текущего проекта (сначала проверьте список через --dry-run)
@@ -94,19 +94,19 @@ claude purge --all
 ls -lhS ~/.claude/projects/-Users-you-project/*.jsonl | head
 rm ~/.claude/projects/-Users-you-project/&lt;session-id&gt;.jsonl
 
-# или через deja (для любого из 56 агентов):
+# или через deja (для любого из 57 агентов):
 deja delete &lt;session-id&gt; --dry-run
 deja delete &lt;session-id&gt;
 
 # автоочистка сессий старше N дней в ~/.claude/settings.json
 { "cleanupPeriodDays": 7 }</pre>
 
-<h2>Автоматическое удаление через 30 дней (cleanupPeriodDays)</h2>
+<h2 id="cleanup-period-days">Автоматическое удаление через 30 дней (cleanupPeriodDays)</h2>
 <p>По умолчанию Claude Code хранит транскрипты только <b>30 дней</b>, после чего фоновая очистка удаляет их без уведомлений. Если вы хотите хранить файлы дольше, увеличьте <code>cleanupPeriodDays</code> в <code>~/.claude/settings.json</code>:</p>
 <pre>{ "cleanupPeriodDays": 3650 }</pre>
 <p>Если вы используете <a href="https://github.com/vshulcz/deja-vu">deja-vu</a>, все проиндексированные сессии остаются в локальном индексе даже после того, как Claude Code удалит исходные <code>.jsonl</code>. Во вкладке <b>Deleted</b> интерактивного экрана <code>deja</code> можно просмотреть такие сессии и нажать <code>R</code> (или выполнить <code>deja resume &lt;id&gt; --write-back</code>), чтобы записать диалог обратно в <code>~/.claude/projects</code> для <code>claude --resume</code>.</p>
 
-<h2>Как освободить место без потери истории</h2>
+<h2 id="free-space-keep-history">Как освободить место без потери истории</h2>
 <p>Основной объём в <code>~/.claude/projects</code> занимают не сотни старых диалогов, а 5–10 гигантских сессий с длинным выводом сборщиков и тестов. Чтобы быстро освободить гигабайты:</p>
 <pre># найти файлы крупнее 50 МБ
 find ~/.claude/projects -name '*.jsonl' -size +50M -ls

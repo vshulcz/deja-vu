@@ -8,6 +8,7 @@
 <meta name="description" content="Codex CLI 把会话历史放在哪里、为什么 grep 会漏掉一周之前的会话、jq 和 sqlite3 怎么读，以及如何搜索全部 Codex 会话。">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/codex-history.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/codex-history.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/codex-history.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/codex-history.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/codex-history.html">
 <meta property="og:type" content="article">
@@ -34,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Codex CLI 的会话历史：在哪里、怎么读、怎么搜", "description": "Codex CLI 把会话历史放在哪里、为什么 grep 会漏掉一周之前的会话、jq 和 sqlite3 怎么读，以及如何搜索全部 Codex 会话。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/codex-history.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/codex-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-10-16", "dateModified": "2026-12-19"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Codex CLI 的会话历史：在哪里、怎么读、怎么搜", "description": "Codex CLI 把会话历史放在哪里、为什么 grep 会漏掉一周之前的会话、jq 和 sqlite3 怎么读，以及如何搜索全部 Codex 会话。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/codex-history.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/codex-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-10-16", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Codex CLI 的会话历史", "item": "https://vshulcz.github.io/deja-vu/zh/guide/codex-history.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Codex CLI 的会话历史存在哪里？", "acceptedAnswer": {"@type": "Answer", "text": "在 ${CODEX_HOME:-~/.codex} 之下：每个会话一个 rollout 文件，位于 sessions/YYYY/MM/DD/rollout-*.jsonl；七天之后压缩成 .jsonl.zst；归档的会话在 archived_sessions/；你敲过的提示词单独放在 history.jsonl；resume 选择器读的会话列表在 state_5.sqlite 里。"}}, {"@type": "Question", "name": "怎么搜索 Codex 的历史？", "acceptedAnswer": {"@type": "Answer", "text": "codex resume 按标题列出会话，但不在里面搜索。grep 读得了 .jsonl 的 rollout，却会漏掉一周之前的 .jsonl.zst；那些要用 zstdgrep。deja-vu 两种都建索引，还包括归档会话，并把结果排出顺序：deja --harness codex \"你的查询\"。"}}, {"@type": "Question", "name": "能不能在多台机器之间同步 Codex 历史？", "acceptedAnswer": {"@type": "Answer", "text": "Codex 把历史留在本机。deja sync ssh <host> 把 deja 为它建的索引送到另一台机器，在那边用 deja 就能搜；它不会把会话加进那台机器 codex resume 的选择器。"}}]}</script>
 </head>
@@ -85,7 +86,7 @@
 
 <p>Codex 记下你跑的每一个会话。它缺的是：没法问你哪一次会话里有过那个修复，也没法在 resume 选择器之外看它们。文件本身足够简单，<code>jq</code> 和 <code>sqlite3</code> 就能读出大半；可跑上一周，有一个细节会让最顺手的 <code>grep</code> 失灵。</p>
 
-<h2>Codex 把它放在哪里</h2>
+<h2 id="where-codex-keeps-it">Codex 把它放在哪里</h2>
 <p>一切都在 <code>${CODEX_HOME:-~/.codex}</code> 之下：</p>
 <ul>
 <li><code>sessions/YYYY/MM/DD/rollout-&lt;time&gt;-&lt;id&gt;.jsonl</code>：一个会话一个文件，整段对话随运行不断追加。第一行是 <code>session_meta</code>，里面是会话 id 和工作目录。</li>
@@ -95,7 +96,7 @@
 <li><code>state_5.sqlite</code>：resume 选择器读取的会话列表，含标题、工作目录、git 分支、token 数和归档标记。名字里的数字会跟着 Codex 的版本走。</li>
 </ul>
 
-<h2>Codex 自带的东西</h2>
+<h2 id="what-codex-gives-you">Codex 自带的东西</h2>
 <pre>codex resume                 # 选择器，列出在这个目录里开过的会话
 codex resume --all           # 所有目录
 codex resume --last          # 直接进入最近的一个
@@ -105,7 +106,7 @@ codex archive &lt;id&gt;           # 藏起来；codex unarchive 可以恢复
 codex delete &lt;id&gt;            # 永久删除</pre>
 <p>选择器显示标题和第一条消息，不往对话里面看，也只认 Codex。某个会话在它里面不见了，或者 resume 报出 <code>no rollout found</code>，见<a href="codex-resume-session.html">Codex resume</a>。</p>
 
-<h2>不用任何工具去读</h2>
+<h2 id="read-without-tools">不用任何工具去读</h2>
 <p>最近几次会话，以及它们是在哪里跑的：</p>
 <pre>for f in $(ls -t ~/.codex/sessions/*/*/*/rollout-*.jsonl | head -10); do
   jq -r 'select(.type=="session_meta") | .payload | "\(.timestamp[:16])  \(.cwd)  \(.id)"' "$f"
@@ -121,7 +122,7 @@ FROM threads WHERE archived = 0 ORDER BY updated_at DESC LIMIT 20;"</pre>
 zstdgrep -l "pgbouncer" ~/.codex/sessions/*/*/*/rollout-*.jsonl.zst</pre>
 <p>这对一个你记得分毫不差的词管用。放到几个月的历史上就慢，没有排序，还会漏掉那次你换了种说法说起它的会话。</p>
 
-<h2>搜索它</h2>
+<h2 id="search-it">搜索它</h2>
 <p><a href="https://github.com/vshulcz/deja-vu">deja-vu</a> 会给这些文件建索引——压缩过的、归档过的都算在内——和这台机器上其他每个智能体的历史放在一起。它对它们只读不写。</p>
 <pre>deja index
 deja --harness codex "pgbouncer prepared statement"   # 带排序，并附会话 id
@@ -134,7 +135,7 @@ deja show &lt;id&gt;                                         # 查看单次会�
 <p>去掉 <code>--harness codex</code>，同一个搜索就覆盖 Claude Code、Cursor、opencode 以及其余的——答案往往就落在它们那边。凭据在建索引时就被脱敏。deja 索引过的会话，在 <code>codex delete</code> 或一次清理之后仍然搜得到；只有 <code>deja forget</code> 会有意把它丢掉。</p>
 <p>想让 Codex 在会话开始时自己去查，而不是由你手动搜索，见<a href="memory-for-codex.html">给 Codex CLI 加记忆</a>。</p>
 
-<h2>在多台机器上</h2>
+<h2 id="across-machines">在多台机器上</h2>
 <p>Codex 把历史留在本机，<code>codex resume</code> 也只列出这块磁盘上有的东西。deja 可以把自己的索引通过 SSH 在机器之间搬运，中间不需要任何服务：</p>
 <pre>deja sync ssh devbox        # 把本机的会话推到那边
 deja sync ssh devbox --both # 也把它的会话拉过来</pre>

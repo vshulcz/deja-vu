@@ -8,6 +8,7 @@
 <meta name="description" content="如何让 Cursor 查到这台机器上每个编程智能体的会话：它的 SQLite 聊天记录存在哪，以及 deja install cursor-auto 写入了什么。">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/memory-for-cursor.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/memory-for-cursor.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-cursor.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cursor.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cursor.html">
 <meta property="og:type" content="article">
@@ -34,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "给 Cursor 加记忆", "description": "如何让 Cursor 查到这台机器上每个编程智能体的会话：它的 SQLite 聊天记录存在哪，以及 deja install cursor-auto 写入了什么。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-cursor.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-cursor.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-10-15", "dateModified": "2026-12-21"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "给 Cursor 加记忆", "description": "如何让 Cursor 查到这台机器上每个编程智能体的会话：它的 SQLite 聊天记录存在哪，以及 deja install cursor-auto 写入了什么。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-cursor.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-cursor.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-10-15", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "给 Cursor 加记忆", "item": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-cursor.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "怎么给 Cursor 加记忆？", "acceptedAnswer": {"@type": "Answer", "text": "执行 deja install cursor-auto，它会把 deja MCP 服务器写进 ~/.cursor/mcp.json，同时写入把召回送进会话的钩子。"}}, {"@type": "Question", "name": "Cursor 的聊天记录存在哪里？", "acceptedAnswer": {"@type": "Answer", "text": "不是 JSONL 而是 SQLite：macOS 上是 ~/Library/Application Support/Cursor/User 下的 state.vscdb，Linux 上是 ~/.config/Cursor/User 下的同名文件。"}}, {"@type": "Question", "name": "在终端智能体里做过的事，Cursor 也能召回吗？", "acceptedAnswer": {"@type": "Answer", "text": "能。deja 给这台机器上每个智能体的会话记录建索引，所以不论当时是哪个工具，你在 Cursor 里提的问题都会由当时真正解决它的那次会话来回答。"}}]}</script>
 </head>
@@ -86,14 +87,14 @@
 <p>Cursor 会记下你的每次对话，然后把你下一次打开的对话开成空的。你上周弄明白的东西仍然留在磁盘上——连同你在旁边打开的那个终端智能体里所做的工作一起。</p>
 <div class="term-shot"><img src="../../assets/demo.gif" alt="同一问题问两次：没有记忆时智能体一无所知，接入 deja 后直接引用 8 个月前敲定的方案" loading="lazy"><p class="cap">接入 deja 前后同一提示词的对比 —— 本地 BM25 跨会话召回，不调用任何模型</p></div>
 
-<h2>Memories，Rules，以及两边都没覆盖到的部分</h2>
+<h2 id="memories-and-rules">Memories，Rules，以及两边都没覆盖到的部分</h2>
 <p>Cursor 自己给出的答案是两个功能。首先是 Rules（规则）——包括仓库里的 <code>.cursor/rules/*.mdc</code>，以及更早的 <code>.cursorrules</code>。这些都是你写下来、Cursor 每次都会读取的指令。然后是 Memories（记忆）——它由编辑器从你的聊天记录中提炼出一些短事实，并按项目保存。它更接近大家真正想要的东西，但本质上仍是模型写的一份摘要，而不是那次会话本身：它留下的是模型自己挑中的那句话，而不是你运行过的命令，或你粘贴进去的报错。</p>
 <p>两者都被限制在 Cursor 里，也限制在你当前所在的项目里。它们都回答不了大家真正想问的问题——这件事我之前是怎么处理的——尤其当那个「之前」可能是一个月前、在另一个仓库、或者在当时开在编辑器旁边的那个终端智能体里。而那一部分其实已经在磁盘上了：在聊天记录里，也在其他智能体的会话记录里。</p>
 
-<h2>Cursor 已经有的部分</h2>
+<h2 id="what-cursor-already-has">Cursor 已经有的部分</h2>
 <p>编辑器把聊天存在 SQLite 里而不是 JSONL：macOS 上是 <code>~/Library/Application Support/Cursor/User</code> 下的 <code>state.vscdb</code>，Linux 上是 <code>~/.config/Cursor/User</code> 下的同名文件，内容分散在 <code>globalStorage/</code> 和每个工作区各自的一个数据库里。没有任何东西会读它。<a href="../../registry/cursor.html">Cursor 的聊天记录是怎么读的</a>里有表结构，以及跟着它跨版本一路读下来花了多少功夫。</p>
 
-<h2>接上召回</h2>
+<h2 id="wire-in-recall">接上召回</h2>
 <pre>deja install cursor-auto</pre>
 <p>这会把 deja MCP 服务器写进 <code>~/.cursor/mcp.json</code>，同时写入把召回送进会话的钩子。只装服务器用 <code>deja install cursor</code>。</p>
 <p>它需要那个二进制文件，因为 MCP 条目是按名字调用它的：</p>
@@ -101,14 +102,14 @@
 # 或者
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh</pre>
 
-<h2>编辑器和终端是同一段历史</h2>
+<h2 id="editor-and-terminal">编辑器和终端是同一段历史</h2>
 <p>机器上通常不止 Cursor 一个智能体——同一个仓库里还开着一个终端智能体，而这两个永远看不见对方做过什么。把两边都建索引才是重点：在 Cursor 里问的问题，会由当时真正解决它的那次会话来回答，不管那是哪个工具。<a href="../../guide/switching-agents.html">换用别的智能体</a>是这套说法的完整版。</p>
 
-<h2>和这个 harness 无关的部分</h2>
+<h2 id="the-harness-independent-half">和这个 harness 无关的部分</h2>
 <p>索引覆盖这台机器上每个智能体的转录——今天是五十七个，<a href="where-sessions-are-stored.html">各有各的格式</a>——所以在一个工具里找到的修法，能回答在另一个工具里提的问题，包括这一切装上来之前的会话。这就是选择索引、而不是选择边用边记的原因。</p>
 <p>这里没有任何东西在写记忆，所以也就没有什么能凭空编进你的历史里；建索引和检索都在本地，凭据在建索引时就被脱敏（<a href="../../guide/privacy.html">隐私说明</a>）。每次提问注入上限 1536 字节，每次工具调用约 4 KB——<a href="../../guide/token-cost.html">记忆要花多少 token</a> 里有实测对比。</p>
 
-<h2>仓库共享记忆与跨智能体交接</h2>
+<h2 id="team-memory-and-handoff">仓库共享记忆与跨智能体交接</h2>
 <p>通过独立的团队 Git 仓库共享已验证的工程决策、踩坑与交接记录（<code>deja team init --remote &lt;url&gt;</code>、<code>deja remember --scope team</code>、<code>deja team sync</code>）。条目写入前自动脱敏，保存在 <code>~/.config/deja/teams/</code> 下的按成员分片 JSONL 中；也可在信任策略中配置 <code>{"activations":{"auto":{"team":false}}}</code> 关闭自动钩子注入。见<a href="team-memory.html">团队共享记忆</a>。</p>
 <p>中途切换工具时，运行 <code>deja handoff --to &lt;agent&gt;</code>（或通过 MCP 调用 <code>handoff</code>）即可把当前目标、已定决策、改动文件、已通过检查和待办事项直接交给另一个智能体。</p>
 

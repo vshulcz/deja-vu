@@ -35,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "История сессий Codex CLI: где лежит, как читать и как искать", "description": "Где Codex CLI хранит сессии в ~/.codex/sessions, почему grep пропускает сжатые .jsonl.zst старше недели, рецепты jq/sqlite3 и мгновенный поиск через deja.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/codex-history.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/codex-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-11-01"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "История сессий Codex CLI: где лежит, как читать и как искать", "description": "Где Codex CLI хранит сессии в ~/.codex/sessions, почему grep пропускает сжатые .jsonl.zst старше недели, рецепты jq/sqlite3 и мгновенный поиск через deja.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/codex-history.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/codex-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "История сессий Codex CLI", "item": "https://vshulcz.github.io/deja-vu/ru/guide/codex-history.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Где Codex CLI хранит историю сессий?", "acceptedAnswer": {"@type": "Answer", "text": "В каталоге ${CODEX_HOME:-~/.codex}: полные логи сессий лежат в sessions/YYYY/MM/DD/rollout-*.jsonl (через 7 дней сжимаются в .jsonl.zst), архивные — в archived_sessions/, только ваши промпты — в history.jsonl, а список для пикера resume — в state_5.sqlite."}}, {"@type": "Question", "name": "Как искать внутри прошлых сессий Codex CLI?", "acceptedAnswer": {"@type": "Answer", "text": "codex resume показывает только заголовки, а обычный grep по *.jsonl не видит сжатые .jsonl.zst старше недели. deja-vu индексирует и обычные, и сжатые, и архивные сессии: запустите deja --harness codex \"ваш запрос\" или откройте интерактивный экран командой deja."}}]}</script>
 </head>
@@ -50,7 +50,7 @@
 <a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 57 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -76,20 +76,20 @@
 <h1>История сессий Codex CLI: где лежит, как читать и как искать</h1>
 <p class="pagelede">каждая сессия сохранена на диске, но <code>codex resume</code> умеет только листать список, а не искать по содержимому<span class="mins" data-mins></span></p>
 
-<p>Codex CLI сохраняет каждую сессию на диск. Через неделю после создания файлы сессий сжимаются в <code>.jsonl.zst</code>, поэтому обычный <code>grep</code> по <code>*.jsonl</code> перестаёт находить всё, что старше семи дней.</p>
+<p>Codex CLI сохраняет каждую сессию на диск. Через семь дней без изменений (по <code>mtime</code>) файлы сессий сжимаются в <code>.jsonl.zst</code>, поэтому обычный <code>grep</code> по <code>*.jsonl</code> перестаёт находить сжатые сессии (давно созданная, но недавно возобновлённая сессия может оставаться несжатой).</p>
 
 <div class="save-first"><b>Нужен мгновенный поиск по всем сессиям Codex (включая сжатые <code>.jsonl.zst</code> и архивные)?</b> <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> индексирует <code>~/.codex/sessions</code> и <code>archived_sessions</code> за секунды: запустите <code>deja --harness codex "ваш запрос"</code> или откройте интерактивный поиск командой <code>deja</code>.</div>
 
-<h2>Где Codex хранит файлы</h2>
+<h2 id="where-codex-keeps-it">Где Codex хранит файлы</h2>
 <p>Всё находится внутри <code>${CODEX_HOME:-~/.codex}</code>:</p>
 <ul>
-<li><code>sessions/YYYY/MM/DD/rollout-&lt;time&gt;-&lt;id&gt;.jsonl</code> — полный лог сессии. Через 7 дней Codex в фоне сжимает его в <code>rollout-….jsonl.zst</code>.</li>
+<li><code>sessions/YYYY/MM/DD/rollout-&lt;time&gt;-&lt;id&gt;.jsonl</code> — полный лог сессии. Через 7 дней без изменений (по <code>mtime</code>) Codex в фоне сжимает его в <code>rollout-….jsonl.zst</code>.</li>
 <li><code>archived_sessions/</code> — скрытые через <code>codex archive</code> сессии в том же формате.</li>
 <li><code>history.jsonl</code> — только ваши промпты (без ответов агента и без вывода команд).</li>
 <li><code>state_5.sqlite</code> — SQLite-таблица заголовков и путей, которую читает пикер <code>codex resume</code>.</li>
 </ul>
 
-<h2>Чтение и поиск вручную</h2>
+<h2 id="read-without-tools">Чтение и поиск вручную</h2>
 <pre># последние 20 сессий из базы пикера
 sqlite3 -readonly ~/.codex/state_5.sqlite "
 SELECT datetime(updated_at, 'unixepoch', 'localtime'), substr(title, 1, 50), cwd
@@ -99,7 +99,7 @@ FROM threads WHERE archived = 0 ORDER BY updated_at DESC LIMIT 20;"
 grep -l "pgbouncer" ~/.codex/sessions/*/*/*/rollout-*.jsonl
 zstdgrep -l "pgbouncer" ~/.codex/sessions/*/*/*/rollout-*.jsonl.zst</pre>
 
-<h2>Ранжированный поиск через deja-vu</h2>
+<h2 id="search-it">Ранжированный поиск через deja-vu</h2>
 <pre>deja index
 deja --harness codex "pgbouncer prepared statement"   # ранжированный поиск с ID сессии
 deja last 20 --harness codex                           # недавние сессии из любых папок

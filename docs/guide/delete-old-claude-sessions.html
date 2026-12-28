@@ -225,7 +225,7 @@ find ~/.claude/projects -name '*.jsonl' -mtime +30 -delete</pre>
 <h2 id="let-claude-code-do-it">Let Claude Code do it</h2>
 <p>The same sweep is a setting. <code>cleanupPeriodDays</code> in <code>~/.claude/settings.json</code> is a retention in days, 30 unless you say otherwise, and transcripts older than that are removed for you.</p>
 <pre>{ "cleanupPeriodDays": 90 }</pre>
-<p>Raising it keeps history longer; lowering it is a sweep on a timer. The setting only covers <code>~/.claude/projects</code> &mdash; your prompt history in <code>~/.claude/history.jsonl</code> is a separate file and survives it.</p>
+<p>Raising it keeps history longer; lowering it is a sweep on a timer. It does not touch only <code>~/.claude/projects</code>: Claude Code also deletes aged files in <code>file-history/&lt;session&gt;/</code>, <code>plans/</code>, <code>debug/</code>, <code>paste-cache/</code>, <code>uploads/&lt;session&gt;/</code>, and <code>tasks/</code> once they are older than <code>cleanupPeriodDays</code>. Back up any file snapshots, plans, or attachments you want to keep before lowering it. Your prompt history in <code>~/.claude/history.jsonl</code> is a separate file and survives it.</p>
 
 <h2 id="delete-one-session-with-deja">Delete one session with deja</h2>
 <p>If deja is installed, run <code>deja last</code> and copy the session id. Preview the deletion, then run it from a terminal and confirm:</p>

@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Как вернуть контекст после компакции", "description": "Что сохраняет и что выбрасывает компакция (замер 43 реальных случаев: 77% решений vs 0,2% shell-команд) и как хук PreCompact возвращает забытое.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-21"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Как вернуть контекст после компакции", "description": "Что сохраняет и что выбрасывает компакция (замер 43 реальных случаев: 77% решений vs 0,2% shell-команд) и как хук PreCompact возвращает забытое.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/ru/"}, {"@type": "ListItem", "position": 2, "name": "После компакции", "item": "https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Что агент теряет при /compact и автоматической компакции?", "acceptedAnswer": {"@type": "Answer", "text": "По замеру 43 реальных компакций в 58 транскриптах сводка сохраняет 77% текстовых решений и лишь 9,8% путей к файлам, 1,9% точных чисел и 0,2% shell-команд с флагами."}},{"@type": "Question", "name": "Как вернуть забытые команды и ошибки после компакции?", "acceptedAnswer": {"@type": "Answer", "text": "Подключите хуки через deja install --auto. Хук PreCompact сохраняет рабочие файлы, команды с их статусом, ошибки и правила сессии, а затем однократно подаёт их в контекст на следующем ходе после суммаризации."}}]}</script>
 </head>
@@ -49,7 +49,7 @@
 <a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html" aria-current="page">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 57 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -77,7 +77,7 @@
 
 <p>Когда диалог с кодинг-агентом переполняет контекстное окно, агент запускает компакцию (например, <code>/compact</code>) — сжимает историю в короткую сводку и продолжает работу. Внутреннее состояние сессии сбрасывается сильнее, чем кажется по тексту саммари: агент помнит общую цель, но тут же повторяет уже отклонённые команды или теряет флаг запуска тестов.</p>
 
-<h2>Что показало измерение 43 реальных компакций</h2>
+<h2 id="what-43-compactions-showed">Что показало измерение 43 реальных компакций</h2>
 <p>Мы проверили 58 транскриптов и 43 компакции в рабочих репозиториях (общий объём исходников сжался с 2,59 ГБ до 0,72 МБ). Вот какая доля фактов дошла до сводки после компакции:</p>
 <table>
 <thead><tr><th>Что было в диалоге до /compact</th><th>Выжило в сводке</th></tr></thead>
@@ -90,14 +90,14 @@
 </table>
 <p>Сами исходные файлы на диске (например, JSONL-транскрипты) при этом не удаляются — компакция обрезает только активное контекстное окно модели.</p>
 
-<h2>Как хук PreCompact сохраняет рабочее состояние</h2>
+<h2 id="precompact-hook">Как хук PreCompact сохраняет рабочее состояние</h2>
 <p>Во время установки <code>deja install --auto</code> регистрирует хук до и после компакции для Claude Code, Codex CLI, OpenCode, Cursor CLI, Copilot CLI, Qwen, Kimi, Cline, Kilo, TRAE, pi, OpenClaw, Hermes и Gemini CLI.</p>
 <ul>
 <li>Перед компакцией хук считывает транскрипт прямо с диска, фиксирует открытые файлы, последние ошибки, выполненные команды с результатом (успех/ошибка) и ваши пользовательские ограничения.</li>
 <li>На первом ходе после компакции короткая структурированная сводка вставляется обратно один раз (или вызывается <code>deja handoff</code> для просмотра активной картины), а поиск по всем деталям остаётся доступным через <code>deja how</code>, <code>deja fix</code> и <code>deja blame</code>.</li>
 </ul>
 
-<h2>Проверка качества поиска без облачных вызовов</h2>
+<h2 id="local-retrieval-check">Проверка качества поиска без облачных вызовов</h2>
 <p>Поиск опирается на локальный индекс с оценкой BM25 (88,9% hit@1 и 97,4% hit@5 на очищенном наборе LongMemEval-S из 470 вопросов) и занимает около 250x меньше токенов на восстановление контекста, чем повторное скармливание длинных логов модели. На Windows доступен также нативный бинарник через <code>winget install vshulcz.deja-vu</code> и <code>scoop install deja-vu</code>.</p>
 <p>Для оценки скорости и токенов в вашей среде можно запустить бенчмарк <code>go run ./scripts/bench context</code> из исходников или проверить транскрипты на утечки через <code>deja doctor --secrets</code> и <code>deja secrets</code>.</p>
 

@@ -400,7 +400,7 @@ go run ./scripts/bench read       # benchmark de montée en charge des lecteurs 
 <summary>Mesures détaillées et comparaison d'architecture</summary>
 
 - **LongMemEval-S / LoCoMo :** les artefacts JSON sous [`docs/benchmarks/`](../benchmarks/) mesurent `88.9% hit@1` (470 questions), `88.2% hit@1` / `97.2% R@5` (500 questions) et `71.9% hit@1` sur LoCoMo.
-- **Coût en tokens (`Bench` A/B) :** 53,558 contre 126,222 tokens sans mémoire ; 52,815 contre 103,443 sur une série alternée de 11 exécutions (**`58%` de tokens en moins**).
+- **Coût en tokens (`Bench` A/B) :** 53,558 contre 126,222 tokens sans mémoire (**`58%` de tokens en moins**) ; 52,815 contre 103,443 sur une série alternée de 11 exécutions (**`~49%` de tokens en moins**).
 - **Latence mesurée sur dépôts réels (2,419–2,754 sessions, 179k–358k messages, 1.9–5.7 Go) :** 0.7–0.8 ms médiane en processus (~15 ms sur le corpus LongMemEval-S), `~0.2–0.25 s` CLI de bout en bout avec contrôle de fraîcheur, `~50 ms` sans modification nouvelle, taille d'index ~`4%` (232 Mo pour 5.7 Go ; 185 Mo compacté pour 19k sessions).
 
 | Modèle | Historique antérieur à l'installation | Étape de capture | Dépendance d'exécution | Restauration de fichiers |
@@ -452,4 +452,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0fde5d46c4d9ebdb -->
+<!-- source-sha256: fbedb50a27996275 -->

@@ -406,7 +406,7 @@ go run ./scripts/bench read       # SQLite 会话解析吞吐基准
 <summary>实测数据与架构对比</summary>
 
 - **LongMemEval-S / LoCoMo：** 仓库 [`docs/benchmarks/`](../benchmarks/) 下记录的 JSON 基准产物显示：`88.9% hit@1`（470 题清洗集）、`88.2% hit@1` / `97.2% R@5`（全部 500 题），以及 LoCoMo `71.9% hit@1`。
-- **任务 token 成本（`Bench` A/B 对照）：** 无记忆时消耗 126,222 tokens，开启记忆后降至 53,558 tokens；在交替进行的 11 轮对照试验中为 52,815 vs 103,443 tokens（**减少 `58%`**）。
+- **任务 token 成本（`Bench` A/B 对照）：** 无记忆时消耗 126,222 tokens，开启记忆后降至 53,558 tokens（**减少 `58%`**）；在交替进行的 11 轮对照试验中为 52,815 vs 103,443 tokens（**减少 `~49%`**）。
 - **真实存储实测延迟（2,419–2,754 个会话、179k–358k 条消息、1.9–5.7 GB）：** 进程内检索中位数 0.7–0.8 ms（LongMemEval-S 长草堆约 ~15 ms），CLI 端到端（含新鲜度检查）约 `~0.2–0.25 s`，无新增变化检查约 `~50 ms`，索引空间占比约为 `4%`（5.7 GB 对应 232 MB；19k 会话压缩后 185 MB）。
 
 | 方案形态 | 安装前已有历史 | 捕获步骤 | 运行依赖 | 文件恢复 |
@@ -458,4 +458,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0fde5d46c4d9ebdb -->
+<!-- source-sha256: fbedb50a27996275 -->

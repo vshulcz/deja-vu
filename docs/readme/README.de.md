@@ -400,7 +400,7 @@ go run ./scripts/bench read       # Skalierungsbenchmark der SQLite-Parser
 <summary>Messwerte und Architekturvergleich</summary>
 
 - **LongMemEval-S / LoCoMo:** Eingecheckte JSON-Artefakte unter [`docs/benchmarks/`](../benchmarks/) belegen `88.9% hit@1` (470 Fragen), `88.2% hit@1` / `97.2% R@5` (500 Fragen) sowie LoCoMo `71.9% hit@1`.
-- **Token-Kosten (`Bench` A/B):** 53,558 vs 126,222 Tokens ohne Speicher; 52,815 vs 103,443 in alternierenden 11-Run-Reihen (**`58%` weniger Tokens**).
+- **Token-Kosten (`Bench` A/B):** 53,558 vs 126,222 Tokens ohne Speicher (**`58%` weniger Tokens**); 52,815 vs 103,443 in alternierenden 11-Run-Reihen (**`~49%` weniger Tokens**).
 - **Gemessene Store-Latenz (2,419–2,754 Sessions, 179k–358k Nachrichten, 1.9–5.7 GB):** 0.7–0.8 ms Median In-Process-Lookup (~15 ms auf LongMemEval-S-Heuhaufen), `~0.2–0.25 s` CLI End-to-End inkl. Frischeprüfung, `~50 ms` bei unverändertem Store, `4%` Indexgröße (232 MB auf 5.7 GB; 185 MB komprimiert bei 19k Sessions).
 
 | Modell | Historie vor Installation | Capture-Schritt | Laufzeitabhängigkeit | Dateiwiederherstellung |
@@ -452,4 +452,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0fde5d46c4d9ebdb -->
+<!-- source-sha256: fbedb50a27996275 -->

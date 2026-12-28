@@ -8,6 +8,7 @@
 <meta name="description" content="怎么删除 Cursor 的聊天记录——聊天存在 state.vscdb 里的什么位置、为什么删掉整个文件会重置的不只是聊天，以及命令行版另外写了什么。">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/delete-cursor-chat-history.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/delete-cursor-chat-history.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/delete-cursor-chat-history.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html">
 <meta property="og:type" content="article">
@@ -34,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "怎么删除 Cursor 的聊天记录，以及会失去什么", "description": "怎么删除 Cursor 的聊天记录——聊天存在 state.vscdb 里的什么位置、为什么删掉整个文件会重置的不只是聊天，以及命令行版另外写了什么。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/delete-cursor-chat-history.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/delete-cursor-chat-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-15", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "怎么删除 Cursor 的聊天记录，以及会失去什么", "description": "怎么删除 Cursor 的聊天记录——聊天存在 state.vscdb 里的什么位置、为什么删掉整个文件会重置的不只是聊天，以及命令行版另外写了什么。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/delete-cursor-chat-history.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/delete-cursor-chat-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-15", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "删除 Cursor 的聊天记录", "item": "https://vshulcz.github.io/deja-vu/zh/guide/delete-cursor-chat-history.html"}]}</script>
 </head>
 <body>
@@ -80,7 +81,13 @@
 
 <p>Cursor 不按会话一个文件来存。IDE 把聊天作为行存在 <code>state.vscdb</code> 里，这是一个 SQLite 数据库，同时也装着它其余的状态；而命令行版把转录写在完全另一处的普通文件里。你想删的是哪一个，决定了你能安全地做什么。</p>
 
-<h2>聊天在哪里</h2>
+<div class="save-first"><b>在永久删除聊天以腾出空间之前：</b>Cursor 的“归档”（Archive）只是在侧边栏隐藏聊天，而永久删除会直接从 <code>state.vscdb</code> 移除记录，没有回收站也没有撤销。先跑 <code>deja doctor</code>，再用 <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> 把 <code>state.vscdb</code> 和 Cursor CLI 转录本地建好索引；<code>deja delete &lt;id&gt;</code> 只删 CLI 转录，IDE 聊天必须在 Cursor 界面里删除。<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu doctor</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ 在 GitHub 点 Star</a><a class="save-demo" href="getting-started.html">其他安装方式 &rarr;</a></div></div>
+
+<h2 id="archive-vs-delete">归档和删除有什么区别</h2>
+<p>在新版 Cursor 的 Agent 和 Composer 侧边栏里，默认操作是 <b>Archive</b>（归档），不是 <b>Delete</b>（删除），也没有一键清空归档按钮。归档只是把聊天从当前侧边栏隐藏，它的 <code>composerData:</code> 和 <code>bubbleId:</code> 行仍留在 <code>state.vscdb</code> 里并继续占磁盘空间。要查看或恢复已归档聊天，在侧边栏筛选或 <b>Customize Sidebar</b> 中打开 <b>Archived</b>，右键选择 <b>Restore</b> / <b>Unarchive</b>。</p>
+<p>要真正删除单个聊天，从普通编辑器窗口（不是 Agent 侧边栏）打开聊天历史下拉列表，点该会话的 <code>...</code> 菜单选择 <b>Delete</b>；按年龄批量清理可在命令面板运行 <code>Developer: Delete Old Chats…</code>，然后运行 <code>Developer: GC Agent KV Blobs</code>。</p>
+
+<h2 id="where-the-chats-are">聊天在哪里</h2>
 <p>用户目录在 macOS 上是 <code>~/Library/Application Support/Cursor/User</code>，别处是 <code>~/.config/Cursor/User</code>，<code>state.vscdb</code> 在 <code>globalStorage/</code> 下，以及每个 <code>workspaceStorage/&lt;id&gt;/</code> 下。库里面，<code>cursorDiskKV</code> 表给每个聊天存一个值，键是 <code>composerData:&lt;id&gt;</code>，每条消息一个值，键是 <code>bubbleId:&lt;chat-id&gt;:&lt;bubble-id&gt;</code>。Cursor CLI 是简单的那种：<code>~/.cursor/projects/&lt;encoded-path&gt;/agent-transcripts/**/*.jsonl</code>，一个转录一个文件。</p>
 <pre data-nosnippet># IDE 的库
 ls -lh ~/Library/Application\ Support/Cursor/User/globalStorage/state.vscdb
@@ -92,7 +99,7 @@ sqlite3 ~/Library/Application\ Support/Cursor/User/globalStorage/state.vscdb \
 # 命令行的转录，是普通文件
 ls -t ~/.cursor/projects/*/agent-transcripts/**/*.jsonl | head</pre>
 
-<h2>怎么删</h2>
+<h2 id="how-to-delete-it">怎么删</h2>
 <p>从 Cursor 界面里删掉一个聊天。这不是在打太极——那个数据库是 IDE 拥有的、正在使用的状态，在编辑器运行时从底下改它，是人们连窗口布局和扩展设置一起弄丢的原因，本来只想删一个聊天。</p>
 <p>如果你要的是历史从磁盘上消失，而不只是从列表里消失，先关掉 Cursor，并且清楚自己在删什么：</p>
 <pre data-nosnippet># 这个数据库里的聊天，以及其余每一处状态
@@ -106,7 +113,7 @@ rm -rf ~/.cursor/projects/&lt;encoded-path&gt;/agent-transcripts</pre>
 <p>没有可用来恢复的归档。<a href="../../registry/cursor.html">格式登记表</a>逐字段记录了两个存储，包括 bubble 类型和毫秒时间戳。</p>
 <p>如果原因是体积——几十 GB 的数据库——先<a href="../../guide/cursor-state-vscdb-too-large.html">找出是什么把它撑满</a>，再决定要不要整个删掉。</p>
 
-<h2>你会失去什么</h2>
+<h2 id="what-you-lose">你会失去什么</h2>
 <p>聊天是你当初想清楚了什么、智能体跑了什么的记录。Cursor 自带的搜索随这些行一起消失，之后的搜索也一样：你在三月回答过的问题，只有在三月的历史还存在于某处时才答得上来。</p>
 <p>deja 两个存储都读——IDE 数据库通过 <code>sqlite3</code>，命令行转录直接读——连同这台机器上其他每个智能体的历史，所以你在 Cursor 里定下的事，会在 Claude Code 或 Codex 里回来。已经进索引的会话，在原件没了之后仍然搜得到；在裸 <code>deja</code> 打开的界面里，<code>o</code> 能把一个会话带到另一个智能体里继续。被删掉的命令行转录会列在界面的 Deleted 标签下；deja 不会把聊天写回 Cursor 的任何一个存储。</p>
 

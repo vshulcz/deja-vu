@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MCP-сервер памяти для Claude Code, Cursor и Codex", "description": "Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 11 режимов одного инструмента, 7 хуков и 477 токенов схемы.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-19"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MCP-сервер памяти для Claude Code, Cursor и Codex", "description": "Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 11 режимов одного инструмента, 7 хуков и 477 токенов схемы.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/ru/"}, {"@type": "ListItem", "position": 2, "name": "MCP-сервер и агенты", "item": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Как добавить MCP-сервер памяти в Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Выполните npx @vshulcz/deja-vu install --auto или deja install claude-auto. Команда регистрирует локальный stdio MCP-сервер deja в ~/.claude.json, слэш-команду /deja и 7 хуков автоподстановки в ~/.claude/settings.json."}},{"@type": "Question", "name": "Как подключить MCP-сервер в Cursor, Codex CLI и OpenCode?", "acceptedAnswer": {"@type": "Answer", "text": "deja install cursor-auto прописывает MCP в ~/.cursor/mcp.json, deja install codex-auto обновляет ~/.codex/config.toml и ~/.codex/hooks.json, а deja install opencode-auto добавляет плагин и MCP в opencode.json."}},{"@type": "Question", "name": "Сколько токенов занимает MCP-сервер deja?", "acceptedAnswer": {"@type": "Answer", "text": "Весь MCP-интерфейс реализован через один инструмент deja с параметром mode и занимает 477 токенов в описании схем, а автоподстановка через хук ограничена 1 536 байт на промпт и около 4 КБ на вызов инструмента."}}]}</script>
 </head>
@@ -49,7 +49,7 @@
 <a href="agents.html" aria-current="page">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 57 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -74,10 +74,10 @@
 
 <h1>MCP-сервер памяти для кодинг-агентов</h1>
 <p class="pagelede">как добавить общий локальный MCP и хуки в Claude Code, Cursor, Codex CLI и OpenCode<span class="mins" data-mins></span></p>
-<p><code>deja</code> запускает локальный stdio MCP-сервер (<code>deja mcp</code>), который открывает индексированную историю всех 56 кодинг-агентов на вашей машине без вызовов облачных LLM. Команда установки одной строкой сама находит установленные агенты и прописывает конфиги:</p>
+<p><code>deja</code> запускает локальный stdio MCP-сервер (<code>deja mcp</code>), который открывает индексированную историю всех 57 кодинг-агентов на вашей машине без вызовов облачных LLM. Команда установки одной строкой сама находит установленные агенты и прописывает конфиги:</p>
 <pre>npx @vshulcz/deja-vu install --auto</pre>
 
-<h2>Как добавить MCP-сервер в Claude Code, Cursor, Codex и OpenCode</h2>
+<h2 id="add-mcp-server">Как добавить MCP-сервер в Claude Code, Cursor, Codex и OpenCode</h2>
 <p>Если бинарник <code>deja</code> уже установлен (<code>brew install deja-vu</code> или <code>install.sh</code>), можно подключить конкретный инструмент по отдельности:</p>
 <table><thead><tr><th>Агент</th><th>Команда (MCP + хуки)</th><th>Какой файл конфига обновляется</th></tr></thead><tbody>
 <tr><td>Claude Code</td><td><code>deja install claude-auto</code></td><td><code>~/.claude.json</code>, <code>~/.claude/settings.json</code>, <code>~/.claude/commands/deja.md</code></td></tr>
@@ -88,7 +88,7 @@
 </tbody></table>
 <p>Варианты без <code>-auto</code> (<code>deja install claude-code</code>, <code>cursor</code>, <code>codex</code>, <code>opencode</code>, <code>gemini</code>) добавляют только MCP-сервер без хуков. Подробности по отдельным инструментам: <a href="memory-for-claude-code.html">Claude Code</a>, <a href="memory-for-cursor.html">Cursor</a>, <a href="memory-for-codex.html">Codex CLI</a> и <a href="memory-for-opencode.html">OpenCode</a>.</p>
 
-<h2>Девять режимов одного инструмента <code>deja</code></h2>
+<h2 id="nine-modes">Девять режимов одного инструмента <code>deja</code></h2>
 <p>Вместо десятка разрозненных инструментов MCP экспортирует один инструмент <code>deja</code> с аргументом <code>mode</code> — у каждого режима есть аналог 1:1 в CLI. Прежние имена (<code>recall_context</code> → <code>context</code> и остальные) остаются доступны для обратной совместимости:</p>
 <table><thead><tr><th>Режим</th><th>Что делает</th></tr></thead><tbody>
 <tr><td><code>recall</code></td><td>Поиск по прошлым сессиям всех агентов и командной памяти, возвращает сжатый ответ до ~4 КБ (для вопросов вроде «разве мы это уже не чинили?»).</td></tr>
@@ -102,7 +102,7 @@
 <tr><td><code>review</code></td><td>Прошлые сессии и заметки (личные и командные) по изменённым файлам в рабочем дереве или ревизии <code>rev</code> (аналог <code>deja review</code>).</td></tr>
 </tbody></table>
 
-<h2>Пять точек автоподстановки через хуки</h2>
+<h2 id="five-hook-points">Пять точек автоподстановки через хуки</h2>
 <p>Модель редко вспоминает вызвать MCP-инструмент сама по себе, особенно при падении команды. При подключении через <code>deja install --auto</code> память подаётся автоматически без вызова LLM (лимит вставки: не больше 1 536 байт на промпт и около 4 КБ на вызов инструмента):</p>
 <ul>
 <li><b>При старте сессии</b> — релевантные решения проекта с приоритетом для файлов, которые вы сейчас трогаете в git, плюс повторяющиеся сбои среды.</li>
@@ -112,9 +112,9 @@
 <li><b>Перед компакцией</b> — сохраняет цель, изменённые файлы и статус проверок перед сжатием контекста (<a href="after-compaction.html">подробнее о компакции</a>).</li>
 </ul>
 
-<h2>Windows и проверка работы</h2>
+<h2 id="windows-and-verify">Windows и проверка работы</h2>
 <div class="note">На Windows stdio-клиенты запускают MCP-сервер через <code>cmd /c deja mcp</code> — <code>deja install</code> записывает эту форму автоматически.</div>
-<p>После запуска сессии точную выдачу, которую получил агент, можно проверить командой <code>deja log --last</code>, а диагностику хранилищ и секретов запустить через <code>deja doctor --secrets</code>. Полная матрица по всем 56 агентам опубликована на странице <a href="../../guide/harnesses.html">Harnesses</a>.</p>
+<p>После запуска сессии точную выдачу, которую получил агент, можно проверить командой <code>deja log --last</code>, а диагностику хранилищ и секретов запустить через <code>deja doctor --secrets</code>. Полная матрица по всем 57 агентам опубликована на странице <a href="../../guide/harnesses.html">Harnesses</a>.</p>
 
 <p><a href="getting-started.html">Быстрый старт</a> · <a href="memory-for-claude-code.html">Память для Claude Code</a> · <a href="memory-for-cursor.html">Память для Cursor</a> · <a href="memory-for-codex.html">Память для Codex CLI</a> · <a href="memory-for-opencode.html">Память для OpenCode</a></p>
 <p class="star-cta">Пригодилось? <a href="https://github.com/vshulcz/deja-vu">Поставьте deja-vu звезду на GitHub</a>.</p>

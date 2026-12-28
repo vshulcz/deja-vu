@@ -27,7 +27,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Delete Goose session history","description":"Since goose 1.10.0 every session is a row in sessions.db. Remove one with goose session remove, clear the legacy JSONL files yourself, and know what is lost.","url":"https://vshulcz.github.io/deja-vu/guide/delete-goose-session-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-10-25","dateModified": "2026-11-18","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Delete Goose session history","description":"Since goose 1.10.0 every session is a row in sessions.db. Remove one with goose session remove, clear the legacy JSONL files yourself, and know what is lost.","url":"https://vshulcz.github.io/deja-vu/guide/delete-goose-session-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-10-25","dateModified": "2026-12-28","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -207,14 +207,16 @@ $GOOSE_PATH_ROOT/data/sessions/sessions.db           when GOOSE_PATH_ROOT is set
 <pre>goose session list
 goose session remove --session-id &lt;id&gt;
 goose session remove -n &lt;name&gt;
-goose session remove -r "project-.*"</pre>
-<p>Run bare <code>goose session remove</code> to pick sessions from a list. In goose Desktop, open Session History, hover over the session and click the trash button; a session deleted there is gone from the CLI too.</p>
+goose session remove -r "^20260915_"   # matches session.id (YYYYMMDD_...), not name</pre>
+<p>Note that <code>-r</code> matches <code>session.id</code> (which starts with the date, such as <code>20260915_...</code>), not the session name. Run <code>goose session list</code> first to confirm which IDs will match, or run bare <code>goose session remove</code> to pick sessions from a list. In goose Desktop, open Session History, hover over the session and click the trash button; a session deleted there is gone from the CLI too.</p>
 <p>Do not edit <code>sessions.db</code> by hand while goose is running. It is live state the client owns, and the messages belong to the session row by id.</p>
 
 <h2>How to delete all of it</h2>
 <p>With goose and goose Desktop closed, removing the database removes every session in it. goose opens it in WAL mode, so take the <code>-wal</code> and <code>-shm</code> files beside it too if they are there:</p>
-<pre data-nosnippet>cd ~/.local/share/goose/sessions
-rm -f sessions.db sessions.db-wal sessions.db-shm</pre>
+<pre data-nosnippet>cd ~/.local/share/goose/sessions &amp;&amp; {
+  ls -l sessions.db sessions.db-wal sessions.db-shm 2&gt;/dev/null
+  rm -f sessions.db sessions.db-wal sessions.db-shm
+}</pre>
 <p>The legacy files are separate, because goose no longer manages them. Delete them yourself, one file per session or all at once:</p>
 <pre data-nosnippet>rm ~/.local/share/goose/sessions/*.jsonl</pre>
 <p>Your extensions and settings live in the config directory (<code>~/.config/goose</code>), not here, so neither command touches them.</p>
