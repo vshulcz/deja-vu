@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Sofortiger lokaler Speicher für Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51 weitere) — liest die Session-Logs, die bereits auf deiner Platte liegen.</b><br>
+<p align="center"><b>Sofortiger lokaler Speicher für Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+52 weitere) — liest die Session-Logs, die bereits auf deiner Platte liegen.</b><br>
 Agent-übergreifender Handoff &middot; verschlüsselter SSH-Sync zwischen Rechnern &middot; <b>0</b> LLM-Aufrufe, <b>$0</b> API-Kosten &middot; lokaler invertierter Index &middot; eine Go-Binary.</p>
 
 <!-- lang-switcher:start -->

@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Mémoire locale immédiate pour Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51 autres) — lit les journaux de session déjà présents sur votre disque.</b><br>
+<p align="center"><b>Mémoire locale immédiate pour Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+52 autres) — lit les journaux de session déjà présents sur votre disque.</b><br>
 Relais entre agents &middot; synchronisation SSH chiffrée entre machines &middot; <b>0</b> appel LLM, <b>$0</b> coût API &middot; index inversé local &middot; binaire Go unique.</p>
 
 <!-- lang-switcher:start -->

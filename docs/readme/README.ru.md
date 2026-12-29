@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Мгновенная локальная память для Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51 других) — индексирует журналы сессий, которые уже лежат на диске.</b><br>
+<p align="center"><b>Мгновенная локальная память для Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+52 других) — индексирует журналы сессий, которые уже лежат на диске.</b><br>
 Передача контекста между агентами &middot; шифрованный SSH-синк между машинами &middot; <b>0</b> вызовов LLM, <b>$0</b> на API &middot; локальный инвертированный индекс &middot; один Go-бинарник.</p>
 
 <!-- lang-switcher:start -->

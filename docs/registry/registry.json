@@ -3951,57 +3951,57 @@
         "digest": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "prompt": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "pre_tool": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "failure": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "compaction_reset": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "compaction_capture": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "compaction_packet": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "mcp": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "session_end": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "rules": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "statusline": {
           "status": "no",
           "proof": "todo",
-          "note": "Native PI-Desktop integration is not included in this reader"
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
         },
         "handoff": {
           "status": "partial",

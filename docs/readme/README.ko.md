@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51개)를 위한 즉각적인 로컬 메모리 — 디스크에 이미 남아 있는 세션 로그를 바로 읽습니다.</b><br>
+<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+52개)를 위한 즉각적인 로컬 메모리 — 디스크에 이미 남아 있는 세션 로그를 바로 읽습니다.</b><br>
 에이전트 간 작업 인계 &middot; 암호화된 머신 간 SSH 동기화 &middot; LLM 호출 <b>0</b>회, API 비용 <b>$0</b> &middot; 로컬 역인덱스 &middot; 단일 Go 바이너리.</p>
 
 <!-- lang-switcher:start -->

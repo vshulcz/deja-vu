@@ -20,7 +20,7 @@ OpenAI（`chat`・`responses`）・Anthropic（`anthropic`）・Gemini（`gemini
 magpie plugin add @vshulcz/magpie-deja
 ```
 
-実行環境に `deja` バイナリ（`@vshulcz/deja-vu`、`brew install deja-vu`、または `install.sh`）と `deja index` で作成されたローカルインデックスが必要です。56 エージェントすべてに MCP ツール（`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`）を導入する場合：
+実行環境に `deja` バイナリ（`@vshulcz/deja-vu`、`brew install deja-vu`、または `install.sh`）と `deja index` で作成されたローカルインデックスが必要です。ネイティブ連携に対応するエージェントに MCP ツール（`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`）を導入する場合：
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto

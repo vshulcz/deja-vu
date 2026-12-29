@@ -26,8 +26,8 @@ func TestPiDesktopStorageMoveKeepsStableSession(t *testing.T) {
 	}
 	write(t, old, string(data))
 	dir := filepath.Join(tmp, "index")
-	if err := Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
+	if ensureErr := Ensure(dir, "", true, nil); ensureErr != nil {
+		t.Fatal(ensureErr)
 	}
 	// A migrated profile has the same identity and previous records, plus a new turn.
 	write(t, moved, string(data)+`{"type":"message","id":"new","role":"assistant","createdAt":"2026-12-01T10:00:00Z","blocks":[{"type":"text","text":"Moved profile unique answer"}]}`+"\n")
@@ -37,8 +37,8 @@ func TestPiDesktopStorageMoveKeepsStableSession(t *testing.T) {
 	}
 	pref := env.Join(env.AppConfigDir("PI-Desktop"), "storage-location.json")
 	write(t, pref, string(pointer))
-	if err := Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
+	if ensureErr := Ensure(dir, "", false, nil); ensureErr != nil {
+		t.Fatal(ensureErr)
 	}
 	m, err := readManifest(dir)
 	if err != nil {

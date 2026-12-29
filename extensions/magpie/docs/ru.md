@@ -20,7 +20,7 @@
 magpie plugin add @vshulcz/magpie-deja
 ```
 
-Требуются установленный бинарник `deja` (`@vshulcz/deja-vu`, `brew install deja-vu` или `install.sh`) и индекс, собранный командой `deja index`. Чтобы подключить инструменты `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember` и `handoff` ко всем 56 агентам:
+Требуются установленный бинарник `deja` (`@vshulcz/deja-vu`, `brew install deja-vu` или `install.sh`) и индекс, собранный командой `deja index`. Чтобы подключить инструменты `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember` и `handoff` к агентам, поддерживающим нативную интеграцию:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto

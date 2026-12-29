@@ -370,6 +370,10 @@ func (r *doctorStoreRows) laterStores(sqlite bool) {
 
 	piRoot := sources.PiRoot()
 	r.files("pi", piRoot, doctorExists(piRoot), sources.PiSessionFiles())
+	// PI-Desktop indexes only the selected profile's top-level sessions,
+	// not nested archives or browser storage. Count that same discovery.
+	pidRoot := sources.PiDesktopRoot()
+	r.row("pi-desktop", pidRoot, doctorExists(pidRoot), doctorCount(len(sources.PiDesktopSessionFiles()), "file"))
 	openclawRoot := sources.OpenClawRoot()
 	r.filesBeside("openclaw", openclawRoot, doctorExists(openclawRoot), sources.OpenClawSessionFiles(), sources.OpenClawSidecarFiles()...)
 	for _, db := range sources.OpenClawAgentDBs() {

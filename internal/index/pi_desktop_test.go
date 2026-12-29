@@ -27,12 +27,12 @@ func TestPiDesktopIndexRewrite(t *testing.T) {
 	check := func(query string, want int) {
 		t.Helper()
 		o := search.Options{Query: query, Harness: "pi-desktop"}
-		if err := EnsureForSearch(dir, o, false, nil); err != nil {
-			t.Fatal(err)
+		if ensureErr := EnsureForSearch(dir, o, false, nil); ensureErr != nil {
+			t.Fatal(ensureErr)
 		}
-		ss, err := Search(dir, o)
-		if err != nil || len(ss) != want {
-			t.Fatalf("search %q: %d hits, want %d, err=%v", query, len(ss), want, err)
+		ss, searchErr := Search(dir, o)
+		if searchErr != nil || len(ss) != want {
+			t.Fatalf("search %q: %d hits, want %d, err=%v", query, len(ss), want, searchErr)
 		}
 	}
 	// Existing desktop profiles can retain schema 1 until the next append.

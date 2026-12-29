@@ -2,7 +2,7 @@ package sources
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"hash/fnv"
 	"io"
 	"os"
@@ -78,7 +78,7 @@ func piDesktopActiveData(pref string) (string, error) {
 		return "", err
 	}
 	if !fi.Mode().IsRegular() || fi.Size() > piDesktopPreferenceLimit {
-		return "", fmt.Errorf("PI-Desktop storage preference is not a bounded regular file")
+		return "", errors.New("PI-Desktop storage preference is not a bounded regular file")
 	}
 	f, err := os.Open(pref)
 	if err != nil {
@@ -90,12 +90,14 @@ func piDesktopActiveData(pref string) (string, error) {
 		return "", err
 	}
 	var p struct {
-		Version int
-		Roots   struct{ Data string }
+		Version int `json:"version"`
+		Roots   struct {
+			Data string `json:"data"`
+		} `json:"roots"`
 	}
 	if len(raw) > piDesktopPreferenceLimit || json.Unmarshal(trimBOM(raw), &p) != nil ||
 		p.Version != 1 || !filepath.IsAbs(p.Roots.Data) || strings.ContainsRune(p.Roots.Data, 0) {
-		return "", fmt.Errorf("invalid PI-Desktop storage preference")
+		return "", errors.New("invalid PI-Desktop storage preference")
 	}
 	return filepath.Clean(p.Roots.Data), nil
 }
@@ -108,6 +110,7 @@ func isPiDesktopFileIn(p, root string) bool {
 	return ingestio.UnderRoot(p, root, ".jsonl") && filepath.Clean(filepath.Dir(p)) == filepath.Clean(root)
 }
 
+// PiDesktopSessionFiles lists top-level transcripts in the active desktop profile.
 func PiDesktopSessionFiles() []string {
 	root, selected := piDesktopRoot(true)
 	if root == "" {
@@ -136,7 +139,7 @@ func PiDesktopSessionFiles() []string {
 	return files
 }
 
-// Respect a caller lowering GOMAXPROCS for a large PI-Desktop store. Other
+// LoadPiDesktop respects a caller lowering GOMAXPROCS for a large desktop store. Other
 // harnesses keep the existing parseFiles worker selection.
 func LoadPiDesktop() []model.Session {
 	return parseFilesWithWorkers(PiDesktopSessionFiles(), ParsePiDesktopFile, runtime.GOMAXPROCS(0))
@@ -297,11 +300,12 @@ func ParsePiDesktopFile(path string) ([]model.Session, error) {
 func piDesktopLine(m map[string]any, cwd string) *piDesktopEvent {
 	t := parseTimeAny(m["createdAt"])
 	var s model.Session
-	if str(m["type"]) == "compaction" {
+	switch str(m["type"]) {
+	case "compaction":
 		if txt := strings.TrimSpace(str(m["summary"])); txt != "" {
 			s.Messages = append(s.Messages, model.Message{Role: RoleSummary, Text: capParsedMessage(txt), Time: t})
 		}
-	} else if str(m["type"]) == "message" {
+	case "message":
 		role := str(m["role"])
 		meta, _ := m["meta"].(map[string]any)
 		if SubagentsOff() && str(meta["parentToolCallId"]) != "" {
@@ -373,7 +377,7 @@ func piDesktopLine(m map[string]any, cwd string) *piDesktopEvent {
 		default:
 			return nil
 		}
-	} else {
+	default:
 		return nil
 	}
 	return &piDesktopEvent{t, s.Messages, s.Model, s.Tokens, s.ToolCalls, s.ToolErrors}

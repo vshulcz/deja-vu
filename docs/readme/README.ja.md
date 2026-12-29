@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Claude Code、Codex、Cursor、OpenCode、Gemini CLI（他 51 種）のためのローカル永続メモリ — ディスク上の既存セッション履歴をそのまま参照。</b><br>
+<p align="center"><b>Claude Code、Codex、Cursor、OpenCode、Gemini CLI（他 52 種）のためのローカル永続メモリ — ディスク上の既存セッション履歴をそのまま参照。</b><br>
 エージェント間引き継ぎ &middot; 暗号化 SSH マシン間同期 &middot; LLM 呼び出し <b>0</b> 回、API コスト <b>$0</b> &middot; ローカル転置インデックス &middot; 単一 Go バイナリ。</p>
 
 <!-- lang-switcher:start -->

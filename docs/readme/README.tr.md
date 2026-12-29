@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51 araç daha) için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
+<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+52 araç daha) için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
 Araçlar arası devir &middot; makineler arası şifreli SSH eşitleme &middot; <b>0</b> LLM çağrısı, <b>$0</b> API maliyeti &middot; yerel ters dizin &middot; tek Go ikilisi.</p>
 
 <!-- lang-switcher:start -->

@@ -20,7 +20,7 @@ Magpie의 OpenAI(`chat`, `responses`), Anthropic(`anthropic`), Gemini(`gemini`) 
 magpie plugin add @vshulcz/magpie-deja
 ```
 
-`@vshulcz/deja-vu`, `brew install deja-vu`, 또는 공식 `install.sh` 스크립트로 `deja`를 설치한 뒤 `deja index`로 색인을 생성해야 합니다. 56개 코딩 에이전트 전체에 `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff` 도구를 연결하려면:
+`@vshulcz/deja-vu`, `brew install deja-vu`, 또는 공식 `install.sh` 스크립트로 `deja`를 설치한 뒤 `deja index`로 색인을 생성해야 합니다. 네이티브 연동을 지원하는 코딩 에이전트에 `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff` 도구를 연결하려면:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto

@@ -59,16 +59,16 @@ func TestPiDesktopMetadata(t *testing.T) {
 	db := filepath.Join(root, "pi.sqlite")
 	run := func(sql string) {
 		t.Helper()
-		if out, err := exec.CommandContext(t.Context(), "sqlite3", db, sql).CombinedOutput(); err != nil {
-			t.Fatalf("sqlite3: %v: %s", err, out)
+		if out, sqlErr := exec.CommandContext(t.Context(), "sqlite3", db, sql).CombinedOutput(); sqlErr != nil {
+			t.Fatalf("sqlite3: %v: %s", sqlErr, out)
 		}
 	}
 	run("CREATE TABLE projects(id INTEGER PRIMARY KEY,path TEXT); CREATE TABLE sessions(id TEXT PRIMARY KEY,title TEXT,project_id INTEGER,deleted_at INTEGER); INSERT INTO projects VALUES(1,'/work/demo'); INSERT INTO sessions VALUES('session','Demo',1,NULL),('other','Other',1,NULL);")
 	parse := func() {
 		t.Helper()
-		ss, err := ParsePiDesktopFile(p)
-		if err != nil || len(ss) != 1 || ss[0].Project != "work/demo" {
-			t.Fatalf("parse metadata: %#v %v", ss, err)
+		ss, parseErr := ParsePiDesktopFile(p)
+		if parseErr != nil || len(ss) != 1 || ss[0].Project != "work/demo" {
+			t.Fatalf("parse metadata: %#v %v", ss, parseErr)
 		}
 	}
 	parse()
@@ -112,7 +112,7 @@ func BenchmarkPiDesktopMetadata(b *testing.B) {
 	}
 	b.Run("cached", func(b *testing.B) {
 		b.ReportAllocs()
-		for i := 0; i < b.N; i++ {
+		for range b.N {
 			if piDesktopMetadata(p).Cwd == "" {
 				b.Fatal("metadata absent")
 			}
@@ -120,7 +120,7 @@ func BenchmarkPiDesktopMetadata(b *testing.B) {
 	})
 	b.Run("direct_per_session", func(b *testing.B) {
 		b.ReportAllocs()
-		for i := 0; i < b.N; i++ {
+		for range b.N {
 			if _, err := sqliteOutput(db, query+" WHERE s.id='session1'"); err != nil {
 				b.Fatal(err)
 			}
@@ -135,7 +135,7 @@ func BenchmarkPiDesktopAbsent(b *testing.B) {
 	b.Setenv("PI_DESKTOP_DATA_DIR", "")
 	b.Setenv("DEJA_PI_DESKTOP_ROOT", "")
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		if len(PiDesktopSessionFiles()) != 0 {
 			b.Fatal("unexpected transcripts")
 		}
@@ -157,7 +157,7 @@ func TestPiDesktopSwitchesAndLongRow(t *testing.T) {
 	if err != nil || len(ss) != 1 {
 		t.Fatalf("parse large: %v, %d", err, len(ss))
 	}
-	var texts []string
+	texts := make([]string, 0, len(ss[0].Messages))
 	for _, m := range ss[0].Messages {
 		texts = append(texts, m.Text)
 	}

@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Memória local instantânea para Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51 outros) — lê os logs de sessão que já estão no seu disco.</b><br>
+<p align="center"><b>Memória local instantânea para Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+52 outros) — lê os logs de sessão que já estão no seu disco.</b><br>
 Transição entre agentes &middot; sincronização SSH criptografada entre máquinas &middot; <b>0</b> chamadas de LLM, <b>$0</b> custo de API &middot; índice invertido local &middot; binário Go único.</p>
 
 <!-- lang-switcher:start -->
