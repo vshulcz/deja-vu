@@ -520,7 +520,7 @@ func cyrPromptTerm(f string) bool {
 	// prompts, dropping the floor from five to three added nine distinct words
 	// across forty-one questions, and six of the nine were closed-class words
 	// missing from the list below; naming them is what makes the floor safe.
-	if letters < 3 || cyrPromptStop[f] {
+	if letters < 3 || promptCyrillicStop(f) {
 		return false
 	}
 	// A compound made only of closed-class words is still filler: "то-то-сё"
@@ -531,7 +531,7 @@ func cyrPromptTerm(f string) bool {
 	// question holding a verb — In real-world stores, compound subjects
 	// came back on topic 68% of the time against 100% for plain ones.
 	for part := range strings.SplitSeq(f, "-") {
-		if len([]rune(part)) >= 3 && !cyrPromptStop[part] {
+		if len([]rune(part)) >= 3 && !promptCyrillicStop(part) {
 			return true
 		}
 	}
@@ -653,18 +653,14 @@ var shortSubjectWord = map[string]bool{
 	"pr": true, "mr": true, "ci": true, "db": true, "ui": true, "qa": true, "wg": true,
 }
 
-// The closed class plus the handful of verbs that open half of all questions.
+func promptCyrillicStop(f string) bool {
+	return cyrPromptStop[f] || query.IsStopWord(f)
+}
+
+// Workflow words that auto-recall ignores but an explicit search may still
+// name. Russian function and discourse words are shared through query.
 var cyrPromptStop = map[string]bool{
-	"который": true, "которая": true, "которые": true, "потому": true,
-	"чтобы": true, "нужно": true, "надо": true, "можно": true, "нельзя": true,
-	"когда": true, "почему": true, "зачем": true, "какой": true, "какая": true,
-	"какие": true, "этот": true, "эта": true, "это": true, "тот": true,
-	"такой": true, "также": true, "тоже": true, "очень": true, "просто": true,
-	"сейчас": true, "сделать": true, "делать": true, "сделай": true,
-	"работает": true, "работать": true, "показать": true, "посмотреть": true,
-	"давай": true, "было": true, "были": true, "будет": true, "быть": true,
-	"есть": true, "нет": true, "если": true, "или": true, "как": true,
-	"что": true, "где": true, "там": true, "тут": true, "уже": true, "ещё": true,
+	"работает": true, "работать": true,
 	// In live prompts, about a third of the terms
 	// extracted from a Russian question were words like these, and in the worst
 	// case four of five — `напомни, что мы уже выясняли про офсеты в kafka
@@ -675,17 +671,14 @@ var cyrPromptStop = map[string]bool{
 	// The English half of this list covers its own language well — the negative
 	// controls built from "can you run the tests again" fire on nothing. These
 	// are the Russian equivalents of exactly those words.
-	"погоди": true, "подожди": true, "смотри": true, "слушай": true,
-	"напомни": true, "покажи": true, "ответь": true, "скажи": true,
-	"объясни": true, "проверь": true, "дальше": true, "через": true,
-	"снова": true, "опять": true, "потом": true, "теперь": true,
-	"вообще": true, "своего": true, "свои": true, "текущую": true,
-	"текущий": true, "хочу": true, "можешь": true, "нашел": true,
+	"проверь": true,
+	"текущую": true,
+	"текущий": true, "хочу": true, "нашел": true,
 	"нашёл": true, "выясняли": true, "разбирались": true,
 	// The closed class a three-letter floor lets through. Measured rather than
 	// guessed: these are the words that appeared when the floor came down over
 	// live questions from this machine.
-	"про": true, "вот": true, "раз": true, "еще": true, "чтоб": true,
+	"раз": true,
 	// "в итоге" is how a question asks for the outcome, not a thing to search
 	// for; it also sits in the decision markers, so keeping it made a line
 	// count as a conclusion because the asker had used the phrase.
@@ -694,7 +687,7 @@ var cyrPromptStop = map[string]bool{
 	// store, "продолжай рефактор виджет-сервиса" matched a session on "продолжай" and
 	// showed "продолжай и не отключай больше сборку"; five messages of 142
 	// got a block whose only terms were words of this kind.
-	"продолжай": true, "продолжи": true, "хорошо": true,
+	"хорошо": true,
 	"хотели": true, "хочется": true, "разобрать": true, "порядку": true,
 	"проблемы": true, "проблема": true, "улучшения": true, "улучшить": true,
 	"интереснее": true, "вариантом": true, "вариант": true, "варианты": true,
@@ -704,13 +697,8 @@ var cyrPromptStop = map[string]bool{
 	"приоритетно": true, "остальном": true, "остальное": true, "заменить": true,
 	"изменить": true, "исправить": true, "починить": true, "умнее": true,
 	"эффективнее": true, "инструментом": true, "инструмент": true, "схему": true,
-	"схема": true, "найти": true, "может": true, "либо": true, "даже": true, "хотя": true,
-	"для": true, "при": true, "над": true, "под": true, "без": true,
-	"она": true, "они": true, "оно": true, "был": true, "была": true,
-	"мне": true, "нам": true, "вам": true,
-	"его": true, "чем": true, "чём": true, "том": true, "тем": true,
-	"так": true, "нас": true, "вас": true, "все": true, "всё": true,
-	"два": true, "три": true, "оба": true, "иначе": true,
+	"схема": true, "найти": true,
+	"два": true, "три": true,
 	// Conversational process framing and workflow verbs observed in live
 	// Russian prompts ("сначала проверим что происходит в проекте", "посмотрим
 	// последние коммиты и разберемся что сломалось", "ничего не пушить пока я
@@ -721,10 +709,9 @@ var cyrPromptStop = map[string]bool{
 	"проекте": true, "проект": true, "посмотрим": true, "посмотрю": true,
 	"последние": true, "последний": true, "разберемся": true,
 	"разберёмся": true, "сломалось": true, "сломался": true, "забыли": true,
-	"перед": true, "пока": true, "сам": true, "сама": true, "сами": true,
-	"ничего": true, "пушить": true, "пуш": true, "коммиты": true, "коммит": true,
+	"пушить": true, "пуш": true, "коммиты": true, "коммит": true,
 	"коммитом": true, "файлы": true, "файл": true, "изменения": true,
-	"выводы": true, "вывод": true, "делай": true,
+	"выводы": true, "вывод": true,
 	"короткими": true, "коротко": true, "лишней": true, "воды": true,
 }
 
