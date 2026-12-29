@@ -41,3 +41,25 @@ func ModeUnreadable(path string, fi fs.FileInfo) bool {
 	}
 	return refused && syscall.Access(path, 4) != nil
 }
+
+// DirModeUnreadable reports whether this process lacks read or search permission on directory path.
+func DirModeUnreadable(path string, fi fs.FileInfo) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	uid, groups := ids()
+	perm := fi.Mode().Perm()
+	var refused bool
+	switch {
+	case uid == 0:
+		return false
+	case int(st.Uid) == uid:
+		refused = perm&0o500 != 0o500
+	case slices.Contains(groups, int(st.Gid)):
+		refused = perm&0o050 != 0o050
+	default:
+		refused = perm&0o005 != 0o005
+	}
+	return refused && syscall.Access(path, 5) != nil
+}

@@ -319,6 +319,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	// are durable continuation state and must survive every replacement.
 	compactions := compactionsForRebuild(dir, dead)
 	priorRemotes := priorSessionRemotes(dir)
+	priorDirsMap := priorWalkDirs(dir)
 	initialBuild := !HasManifest(dir)
 	writtenMessages := 0
 	imported, impErr := importedSessions(dir)
@@ -546,6 +547,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	sp.cleanup()
 	if m.PartialOf == 0 {
 		applyDatabaseStoreCursors(m.Files, preCursors)
+		m.Dirs = mergedWalkDirs(priorDirsMap, false)
 	}
 	setDatabaseStoreWatermarks(m.Files, m.Sessions)
 	m.RecordStrings = tbl.strs
@@ -911,6 +913,7 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 	sp.cleanup()
 	if m.PartialOf == 0 {
 		captureDatabaseStoreCursors(m.Files)
+		m.Dirs = mergedWalkDirs(priorWalkDirs(dir), false)
 	}
 	setDatabaseStoreWatermarks(m.Files, m.Sessions)
 	m.RecordStrings = tbl.strs

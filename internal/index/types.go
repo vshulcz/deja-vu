@@ -492,6 +492,9 @@ type Manifest struct {
 	// resume stub's row carries its span and file to the transcript that
 	// takes the id later, as a rebuild reading both gives (#4213).
 	Empty map[string]SessionMeta `json:"empty,omitempty"`
+	// Dirs holds the directory mtimes observed on the last store walk so cold
+	// subtrees can skip listing on search staleness checks (#7026).
+	Dirs map[string]int64 `json:"-"`
 
 	vaultDir string
 }
@@ -569,6 +572,7 @@ type manifestCore struct {
 	PartialOf          int
 	SearchOnly         bool
 	Empty              map[string]gobSessionMeta
+	Dirs               map[string]int64
 }
 
 // RedactionStats counts what redaction masked, in total, per file and per

@@ -3169,6 +3169,15 @@ func TestProjectExperienceSkipsAuditBugProseAndMetaCritique(t *testing.T) {
 			{Role: "assistant", Text: "Active constraints refresh: we dropped retry_guard because it repeats prompt.", Time: t0.Add(4 * time.Minute)},
 			{Role: "assistant", Text: "likely target: always use stale_router because it points to wrong files.", Time: t0.Add(5 * time.Minute)},
 			{Role: "assistant", Text: "recall radar: removed bad_widget because it injected unrelated card.", Time: t0.Add(6 * time.Minute)},
+			{Role: "assistant", Text: "Active project invariants:\n- active: foo_bar (replaces old_widget — noise)\n- settled: bar_baz (deja:abc123)", Time: t0.Add(6*time.Minute + 10*time.Second)},
+			{Role: "assistant", Text: "We replaced user with admin_role because permissions were flat.", Time: t0.Add(6*time.Minute + 20*time.Second)},
+			{Role: "assistant", Text: "We replaced assistant with worker_agent because replies stalled.", Time: t0.Add(6*time.Minute + 30*time.Second)},
+			{Role: "assistant", Text: "We replaced system with kernel_role because hooks ran early.", Time: t0.Add(6*time.Minute + 40*time.Second)},
+			{Role: "assistant", Text: "Заменили old_parser на чтение потому что так проще.", Time: t0.Add(6*time.Minute + 50*time.Second)},
+			{Role: "assistant", Text: "We dropped legacy_cache for anything an abandoned parse_frame reports.", Time: t0.Add(6*time.Minute + 55*time.Second)},
+			{Role: "assistant", Text: "It checks every bigram of a removed cjk_bigram message before pruning.", Time: t0.Add(6*time.Minute + 58*time.Second)},
+			{Role: "assistant", Text: "For the fail-before check I temporarily reverted guard_fix and will restore it.", Time: t0.Add(6*time.Minute + 59*time.Second)},
+			{Role: "assistant", Text: "Для проверки временно убрали retry_patch и верну обратно.", Time: t0.Add(6*time.Minute + 59*time.Second)},
 			{Role: "assistant", Text: "We removed legacy_router in favor of chi_router because subrouter middleware panicked.", Time: t0.Add(7 * time.Minute)},
 			{Role: "assistant", Text: "Switched to pgxpool instead of pq_driver because prepared statements deadlocked.", Time: t0.Add(8 * time.Minute)},
 		},
@@ -3189,11 +3198,22 @@ func TestProjectExperienceSkipsAuditBugProseAndMetaCritique(t *testing.T) {
 		"retry_guard":  true,
 		"stale_router": true,
 		"bad_widget":   true,
+		"old_widget":   true,
+		"user":         true,
+		"assistant":    true,
+		"system":       true,
+		"parse_frame":  true,
+		"cjk_bigram":   true,
+		"guard_fix":    true,
+		"retry_patch":  true,
 	}
 	var gotLegacy, gotPQ bool
 	for _, it := range items {
 		if banned[it.Subject] {
 			t.Errorf("audit/meta sentence mined as experience item: %+v", it)
+		}
+		if it.Subject == "old_parser" && it.Replacement != "" {
+			t.Errorf("expected unquoted prose replacement cleared for old_parser, got %+v", it)
 		}
 		if it.Kind == ExperienceAbandoned && it.Subject == "legacy_router" && it.Replacement == "chi_router" {
 			gotLegacy = true

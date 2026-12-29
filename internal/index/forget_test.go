@@ -538,6 +538,7 @@ func TestReadManifestCachedAllowlist(t *testing.T) {
 		"loadRecordTables":       true,
 		"manualCheck":            true,
 		"priorToolFingerprint":   true,
+		"priorWalkDirs":          true,
 		"readVisibleManifest":    true,
 		"searchOnlyFor":          true,
 		"servable":               true,

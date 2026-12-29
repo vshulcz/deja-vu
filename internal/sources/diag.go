@@ -33,6 +33,10 @@ var diagStalled = map[string]time.Duration{}
 // the new walk records whatever still fails.
 var diagWalkFailed = map[string]string{}
 
+// diagWalkDirs records the mtime of each directory visited or verified
+// unchanged since BeginWalk so cold subtrees can skip re-listing (#7026).
+var diagWalkDirs = map[string]int64{}
+
 func diagMalformedLine(path string) {
 	if isAbandoned(path) {
 		return
@@ -141,7 +145,29 @@ func BeginWalk() {
 		delete(diagFailed, p)
 	}
 	diagWalkFailed = map[string]string{}
+	diagWalkDirs = map[string]int64{}
 	diagMu.Unlock()
+}
+
+// NoteWalkDir records a directory visited (or verified unchanged) during the current store walk.
+func NoteWalkDir(path string, mtime int64) {
+	diagMu.Lock()
+	diagWalkDirs[path] = mtime
+	diagMu.Unlock()
+}
+
+// DropWalkDir removes a directory from the current store walk's visited directory table.
+func DropWalkDir(path string) {
+	diagMu.Lock()
+	delete(diagWalkDirs, path)
+	diagMu.Unlock()
+}
+
+// WalkDirs returns the directory mtimes recorded since BeginWalk.
+func WalkDirs() map[string]int64 {
+	diagMu.Lock()
+	defer diagMu.Unlock()
+	return maps.Clone(diagWalkDirs)
 }
 
 // WalkFailures returns the paths the walk since BeginWalk could not read.
@@ -177,6 +203,7 @@ type DiagState struct {
 	records   map[string]map[string]string
 	noZstd    map[string]bool
 	stalled   map[string]time.Duration
+	walkDirs  map[string]int64
 }
 
 // DiagSave copies everything a pass has reported so far, for a manifest write
@@ -197,6 +224,7 @@ func DiagSave() DiagState {
 		records:   records,
 		noZstd:    maps.Clone(diagZstdMissing),
 		stalled:   maps.Clone(diagStalled),
+		walkDirs:  maps.Clone(diagWalkDirs),
 	}
 }
 
@@ -216,6 +244,8 @@ func DiagRestore(s DiagState) {
 	maps.Copy(diagZstdMissing, s.noZstd)
 	clear(diagStalled)
 	maps.Copy(diagStalled, s.stalled)
+	clear(diagWalkDirs)
+	maps.Copy(diagWalkDirs, s.walkDirs)
 }
 
 // DiagPathState is a saved snapshot of per-path diagnostics held aside by DiagSavePath.

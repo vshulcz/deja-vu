@@ -3,9 +3,11 @@ package index
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,6 +134,9 @@ func TestReadStatsManifestLoadSessionsAndSpans(t *testing.T) {
 	if _, loadErr := LoadSessionsForKeys(dir, []string{key1}, query.Options{}); !IsCorrupt(loadErr) {
 		t.Fatalf("LoadSessionsForKeys after truncate err = %v, want IsCorrupt", loadErr)
 	}
+	if _, spanErr := SpanInventoryForKeys(dir, []string{key1}); !IsCorrupt(spanErr) {
+		t.Fatalf("SpanInventoryForKeys after truncate err = %v, want IsCorrupt", spanErr)
+	}
 }
 
 func TestSidecarGobPlainDefaultDirAndVault(t *testing.T) {
@@ -197,5 +202,83 @@ func TestSidecarGobPlainDefaultDirAndVault(t *testing.T) {
 	}
 	if writeErr := WriteSidecarGob(vdir, "stats-cache.gob", wantVault); !errors.Is(writeErr, vault.ErrLocked) {
 		t.Fatalf("WriteSidecarGob(locked) err = %v, want vault.ErrLocked", writeErr)
+	}
+}
+
+func TestSpanInventoryForKeysUsesAddressedOffsets(t *testing.T) {
+	tmp := t.TempDir()
+	setHome(t, filepath.Join(tmp, "home"))
+	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(tmp, "codex"))
+	t.Setenv("DEJA_OPENCODE_DB", filepath.Join(tmp, "opencode.db"))
+
+	proj := filepath.Join(claudeRoot, "-tmp-span-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		sid := fmt.Sprintf("sess-%02d", i)
+		var toolUses string
+		switch i {
+		case 1:
+			toolUses = `[{"type":"tool_use","id":"tu1","name":"Edit","input":{"file_path":"b.go","old_string":"o1","new_string":"n1"}},` +
+				`{"type":"tool_use","id":"tu2","name":"Edit","input":{"file_path":"a.go","old_string":"o2","new_string":"n2"}},` +
+				`{"type":"tool_use","id":"tu3","name":"Edit","input":{"file_path":"a.go","old_string":"o3","new_string":"n3"}}]`
+		case 5:
+			toolUses = `[{"type":"text","text":"no edits here"}]`
+		default:
+			toolUses = fmt.Sprintf(`[{"type":"tool_use","id":"tu1","name":"Edit","input":{"file_path":"f%02d.go","old_string":"old","new_string":"new"}}]`, i)
+		}
+		body := fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":"2026-08-01T10:0%d:00Z","message":{"role":"user","content":"q-%02d"}}`+"\n"+
+			`{"type":"assistant","sessionId":%q,"timestamp":"2026-08-01T10:0%d:01Z","message":{"role":"assistant","content":%s}}`+"\n",
+			sid, i, i, sid, i, toolUses)
+		if err := os.WriteFile(filepath.Join(proj, sid+".jsonl"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dir := filepath.Join(tmp, "index.db")
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Empty and missing-only calls must return without opening records.bin.
+	scansBefore := RecordLogScans()
+	if gotEmpty, errEmpty := SpanInventoryForKeys(dir, nil); errEmpty != nil || len(gotEmpty) != 0 {
+		t.Fatalf("SpanInventoryForKeys(nil) = (%v, %v), want empty", gotEmpty, errEmpty)
+	}
+	if gotMissing, errMissing := SpanInventoryForKeys(dir, []string{"missing:key"}); errMissing != nil || len(gotMissing) != 0 {
+		t.Fatalf("SpanInventoryForKeys(missing) = (%v, %v), want empty", gotMissing, errMissing)
+	}
+	if RecordLogScans() != scansBefore {
+		t.Fatalf("empty/missing SpanInventoryForKeys opened records.bin (scansDelta=%d)", RecordLogScans()-scansBefore)
+	}
+
+	// Request 3 of 10 sessions (plus a duplicate and a missing key): old
+	// EachRecordOfRoleWhere falls back to a full log walk past 1/offsetsWalkShare.
+	// eachRecordForKeysInRolesWindowedHeadTail bumps recordLogScans once per
+	// batched call and recordOffsetReads once when recoffsets.bin answers.
+	scansBefore = RecordLogScans()
+	offBefore := atomic.LoadInt64(&recordOffsetReads)
+	got, err := SpanInventoryForKeys(dir, []string{"claude:sess-01", "claude:sess-01", "claude:sess-03", "claude:sess-05", "missing:key"})
+	if err != nil {
+		t.Fatalf("SpanInventoryForKeys: %v", err)
+	}
+	if delta := atomic.LoadInt64(&recordOffsetReads) - offBefore; delta != 1 {
+		t.Fatalf("SpanInventoryForKeys recoffsets.bin reads = %d, want 1", delta)
+	}
+	if delta := RecordLogScans() - scansBefore; delta != 1 {
+		t.Fatalf("SpanInventoryForKeys keyed passes = %d, want 1", delta)
+	}
+	if len(got) != 2 {
+		t.Fatalf("len(got) = %d, want 2: %+v", len(got), got)
+	}
+	if sp := got["claude:sess-01"]; sp.Spans != 3 || !slices.Equal(sp.Files, []string{"a.go", "b.go"}) {
+		t.Fatalf("sess-01 = %+v, want Spans=3 Files=[a.go b.go]", sp)
+	}
+	if sp := got["claude:sess-03"]; sp.Spans != 1 || !slices.Equal(sp.Files, []string{"f03.go"}) {
+		t.Fatalf("sess-03 = %+v, want Spans=1 Files=[f03.go]", sp)
 	}
 }

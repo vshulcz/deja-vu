@@ -1067,7 +1067,10 @@ func walkedThisPass(files map[string]FileState) func() {
 		return func() {}
 	}
 	passWalked = maps.Clone(files)
-	return func() { passWalked = nil }
+	return func() {
+		passWalked = nil
+		clearLastWalkDirs()
+	}
 }
 
 // foldDeferred updates the transcripts held as waiting for zstd. A file this
