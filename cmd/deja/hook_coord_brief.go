@@ -533,6 +533,27 @@ func coordSubagentBriefForStart(dir, childID, parentID, parentTranscript, cwd st
 	return brief
 }
 
+// antigravityStepCommandFailed reports whether a PLANNER_RESPONSE step's
+// run_command failed based on the GENERIC result steps that immediately follow
+// it chronologically (lower indices in newest-first order).
+func antigravityStepCommandFailed(steps []transcriptStep, plannerIdx int) bool {
+	sawResult := false
+	for j := plannerIdx - 1; j >= 0; j-- {
+		next := steps[j]
+		if next.Type == "USER_INPUT" || next.Type == "PLANNER_RESPONSE" {
+			break
+		}
+		if next.Type != "GENERIC" {
+			continue
+		}
+		sawResult = true
+		if isAntigravityToolFailureStep(next) || coordHasFriction(next.Content) {
+			return true
+		}
+	}
+	return !sawResult && coordHasFriction(steps[plannerIdx].Content)
+}
+
 // coordRecordAntigravitySteps records file reads/edits from earlier steps in an
 // Antigravity transcript tail plus passing verify commands without pre-recording
 // the latest step's EditCalls (which editFileCallLines sends through runHookTool).
@@ -582,8 +603,8 @@ func coordRecordAntigravitySteps(dir, workspace, conversationID string, steps []
 			name, _ := call["name"].(string)
 			args, _ := call["args"].(map[string]any)
 			if name == "run_command" && args != nil {
-				cmd := firstJSONString(args, "CommandLine", "Cmd", "command", "cmd")
-				if cmd != "" && isCoordVerifyCommand(cmd) && !coordHasFriction(step.Content) {
+				cmd := antigravityDecodeCallArg(firstJSONString(args, "CommandLine", "Cmd", "command", "cmd"))
+				if cmd != "" && isCoordVerifyCommand(cmd) && !antigravityStepCommandFailed(steps, i) {
 					if norm := normalizeVerifyCmdForBrief(cmd, workspace); norm != "" {
 						verifyCmd = norm
 					}
