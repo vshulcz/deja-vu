@@ -501,6 +501,15 @@
       "indexed_sessions": 0
     },
     {
+      "name": "pi-desktop",
+      "state": "missing",
+      "paths": [
+        "<tmp>/home/.pi-desktop/sessions"
+      ],
+      "files": 0,
+      "indexed_sessions": 0
+    },
+    {
       "name": "pi-roam",
       "state": "missing",
       "paths": [

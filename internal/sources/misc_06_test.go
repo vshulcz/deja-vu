@@ -2059,7 +2059,7 @@ func TestFormatRegistryConformance(t *testing.T) {
 		"CURSOR_CONFIG_DIR", "DEJA_AIDER_ROOTS", "DEJA_AMP_ROOT", "DEJA_ANTIGRAVITY_ROOT",
 		"DEJA_CLAUDE_ROOT", "DEJA_CODEX_ROOT", "DEJA_TRAE_ROOT", "TRAE_HOME", "TRAECLI_HOME", "DEJA_CURSOR_CLI_ROOT",
 		"DEJA_CURSOR_ROOT", "DEJA_GEMINI_ROOT", "DEJA_GROK_ROOT", "DEJA_GOOSE_ROOT", "DEJA_GOOSE_DB",
-		"DEJA_PI_ROOT", "DEJA_PI_ROAM_ROOT", "DEJA_OMP_ROOT", "DEJA_QWEN_ROOT", "DEJA_GIGACODE_ROOT", "GIGACODE_HOME", "DEJA_QODER_ROOT", "DEJA_KIMI_ROOT", "KIMI_CODE_HOME",
+		"DEJA_PI_ROOT", "DEJA_PI_DESKTOP_ROOT", "PI_DESKTOP_DATA_DIR", "DEJA_PI_ROAM_ROOT", "DEJA_OMP_ROOT", "DEJA_QWEN_ROOT", "DEJA_GIGACODE_ROOT", "GIGACODE_HOME", "DEJA_QODER_ROOT", "DEJA_KIMI_ROOT", "KIMI_CODE_HOME",
 		"DEJA_CLINE_ROOT", "DEJA_CLINE_ROOTS", "CLINE_DIR", "CLINE_DATA_DIR",
 		"CLINE_SESSION_DATA_DIR", "CLINE_MCP_SETTINGS_PATH", "DEJA_ROO_ROOTS",
 		"DEJA_COPILOT_CHAT_ROOTS",
@@ -2431,6 +2431,8 @@ func parseRegistryFixtureIn(t *testing.T, id, path, work string) []model.Session
 		sessions, err = ParseQwenFile(path)
 	case "gigacode":
 		sessions, err = ParseGigaCodeFile(path)
+	case "pi-desktop":
+		sessions, err = ParsePiDesktopFile(path)
 	case "pi":
 		sessions, err = ParsePiFile(path)
 	case "omp":
@@ -2547,7 +2549,7 @@ func parseRegistryFixtureIn(t *testing.T, id, path, work string) []model.Session
 
 // registryFixturesWithCalls are the registry fixtures whose tool calls are
 // read into work records.
-var registryFixturesWithCalls = map[string]bool{"clawcode": true, "deepseek": true, "continue": true, "trae": true, "muse": true, "codebuddy": true, "devin": true, "junie": true, "jetbrains": true, "kimi": true, "mcode": true, "gemini": true, "omnigent": true, "orca": true, "ante": true, "zenflow": true, "pi-roam": true}
+var registryFixturesWithCalls = map[string]bool{"pi-desktop": true, "clawcode": true, "deepseek": true, "continue": true, "trae": true, "muse": true, "codebuddy": true, "devin": true, "junie": true, "jetbrains": true, "kimi": true, "mcode": true, "gemini": true, "omnigent": true, "orca": true, "ante": true, "zenflow": true, "pi-roam": true}
 
 func validateRegistrySessions(t *testing.T, id string, sessions []model.Session) {
 	t.Helper()

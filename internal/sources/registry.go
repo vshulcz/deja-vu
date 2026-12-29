@@ -800,6 +800,13 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			}},
 		},
 		{
+			Name: "pi-desktop", Load: LoadPiDesktop, Files: PiDesktopSessionFiles,
+			Kinds: []FileKind{{
+				Name: "pi-desktop", Match: isPiDesktopFile,
+				Parse: fullParse(ParsePiDesktopFile), Sidecar: piDesktopSidecar,
+			}},
+		},
+		{
 			Name: "prime", Load: LoadPrime, Files: PrimeSessionFiles,
 			Kinds: []FileKind{{
 				Name:      "prime",
