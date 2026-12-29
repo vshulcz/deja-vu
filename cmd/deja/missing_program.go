@@ -7,6 +7,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // Pre-tool detection for missing binaries. Session-start warnings about
@@ -29,7 +30,10 @@ const (
 // machine, or "" when every program in it has run here.
 func missingProgramLine(dir, cmd string) string {
 	pol := policy.Load()
-	allow := func(project string) bool { return pol.Allows(policy.ActivationAuto, project) }
+	ex := sources.NewExcluder()
+	allow := func(project string) bool {
+		return !ex.Match(project) && policyAllowsProject(pol, policy.ActivationAuto, project)
+	}
 	for _, prog := range commandPrograms(cmd) {
 		// Installed since. The sightings stay on file, and the line went on
 		// saying the program was missing: over one machine's transcripts every
