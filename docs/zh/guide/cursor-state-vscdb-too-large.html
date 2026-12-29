@@ -35,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Cursor 的 state.vscdb 太大：是什么塞满了它，以及怎么安全瘦身", "description": "Cursor 的 state.vscdb 膨胀到 30–125 GB：两条只读 SQLite 查询找出哪些对话占满了空间，按最安全顺序瘦身，并保留删掉的聊天记录。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/cursor-state-vscdb-too-large.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/cursor-state-vscdb-too-large.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-05", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Cursor 的 state.vscdb 太大：是什么塞满了它，以及怎么安全瘦身", "description": "Cursor 的 state.vscdb 膨胀到 30–125 GB：两条只读 SQLite 查询找出哪些对话占满了空间，按最安全顺序瘦身，并保留删掉的聊天记录。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/cursor-state-vscdb-too-large.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/cursor-state-vscdb-too-large.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-05", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "state.vscdb 太大", "item": "https://vshulcz.github.io/deja-vu/zh/guide/cursor-state-vscdb-too-large.html"}]}</script>
 </head>
 <body>
@@ -85,7 +85,7 @@
 
 <div class="save-first"><b>在删除对话或移走 <code>state.vscdb</code> 之前：</b>Cursor 没有归档机制，为了腾空间删掉的任何对话都会永久消失。先用 <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> 建一份索引：它通过 <code>sqlite3</code> 只读读取 <code>state.vscdb</code>，在你瘦身或重置数据库之后，仍然在本地保留所有历史对话的可搜索索引。<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>brew install deja-vu &amp;&amp; deja index</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu index</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">GitHub 上的 deja-vu</a><a class="save-demo" href="getting-started.html">快速开始 &rarr;</a></div></div>
 
-<h2>文件在哪里</h2>
+<h2 id="where-the-file-is">文件在哪里</h2>
 <pre># macOS
 ~/Library/Application Support/Cursor/User/globalStorage/state.vscdb
 # Linux
@@ -94,7 +94,7 @@
 %APPDATA%\Cursor\User\globalStorage\state.vscdb</pre>
 <p>它是一个 SQLite 数据库。对话存在 <code>cursorDiskKV</code> 表里：每个会话一条 <code>composerData:&lt;id&gt;</code>，每条消息一条 <code>bubbleId:&lt;chat&gt;:&lt;bubble&gt;</code>，再加上 Agent 检查点和大对象的 <code>checkpointId:</code> 与 <code>agentKv:</code>。<a href="delete-cursor-chat-history.html">删除 Cursor 聊天记录</a>那一页有完整的表结构说明。</p>
 
-<h2>先不改文件，只读查出是谁占了空间</h2>
+<h2 id="check-sizes-read-only">先不改文件，只读查出是谁占了空间</h2>
 <p>退出 Cursor，或者直接带 <code>-readonly</code> 查询。两条查询都会扫全表，50 GB 的文件大约需要几分钟。</p>
 <p>看哪一类键占了空间：</p>
 <pre data-nosnippet>sqlite3 -readonly state.vscdb "
@@ -113,7 +113,7 @@ SELECT json_extract(value, '$.name') FROM cursorDiskKV
 WHERE key = 'composerData:&lt;chat id&gt;';"</pre>
 <p>通常结果都是少数几个极长的 Agent 会话占掉了大半个文件，而不是几千个小对话。</p>
 
-<h2>按最安全的顺序瘦身</h2>
+<h2 id="shrink-safely">按最安全的顺序瘦身</h2>
 <ul>
 <li><b>如果有 <code>state.vscdb.backup</code>，先删它。</b>Cursor 早就不再更新这个文件了，它只是残留的旧副本，有时超过 10 GB；退出 Cursor 后直接删掉，不会碰任何聊天记录。</li>
 <li><b>在 Cursor 界面里删掉最大的几个会话。</b>通过界面删除能让 Cursor 自己清理关联行；在 Cursor 运行时直接用 SQL 改表，往往会把窗口状态一起搞坏。</li>
@@ -121,7 +121,7 @@ WHERE key = 'composerData:&lt;chat id&gt;';"</pre>
 <li><b>彻底重建。</b>退出 Cursor，把 <code>state.vscdb</code>、<code>state.vscdb-wal</code> 和 <code>state.vscdb-shm</code> 移到别的目录（先别进废纸篓），再启动 Cursor：它会建一个全新的空库。确认旧库里没有什么遗漏之前，先留着备份文件。</li>
 </ul>
 
-<h2>保住你删掉的那些对话</h2>
+<h2 id="keep-deleted-chats">保住你删掉的那些对话</h2>
 <p>无论用哪种方式瘦身，里面那些对话都是你排查问题、跑通命令的记录，而 Cursor 自己没有归档。</p>
 <p><a href="https://github.com/vshulcz/deja-vu">deja-vu</a> 通过 <code>sqlite3</code> 只读索引 Cursor 的对话，并和本机上 Claude Code、Codex 等其他智能体的历史放进同一个本地索引。已经被索引过的对话，就算从 <code>state.vscdb</code> 里删掉甚至整个数据库被移走，依然能搜到。所以在动手清理前先跑一次：</p>
 <pre>deja index

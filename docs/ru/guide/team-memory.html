@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Командная память через Git (deja team) — deja-vu</title>
-<meta name="description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 56 агентах.">
+<meta name="description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 57 агентах.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/team-memory.html">
@@ -14,7 +14,7 @@
 <meta property="og:type" content="article">
 <meta property="og:locale" content="ru_RU">
 <meta property="og:title" content="Командная память через Git (deja team)">
-<meta property="og:description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 56 агентах.">
+<meta property="og:description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 57 агентах.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -23,7 +23,7 @@
 <meta property="og:image:alt" content="deja-vu — локальная память и поиск по истории для кодинг-агентов">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
 <meta name="twitter:title" content="Командная память через Git (deja team)">
-<meta name="twitter:description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 56 агентах.">
+<meta name="twitter:description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 57 агентах.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
@@ -35,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Командная память через Git (deja team)", "description": "Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 56 агентах.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-22", "dateModified": "2026-12-24"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Командная память через Git (deja team)", "description": "Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 57 агентах.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-22", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Командная память", "item": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity":[{"@type": "Question","name": "Как поделиться находками кодинг-агента с командой?","acceptedAnswer": {"@type": "Answer", "text": "Один раз выполните deja team init --remote <url> (или --bare <path>), а коллеги подключаются через deja team join --remote <url>. Карточки хранятся в отдельном Git-репозитории вне рабочего дерева проекта."}},{"@type": "Question", "name": "Пишет ли deja файлы .deja/memory.jsonl в репозиторий кода?", "acceptedAnswer": {"@type": "Answer", "text": "Нет. deja team заменяет .deja/memory.jsonl и хранит шарды участников в ~/.config/deja/teams/. Старые файлы .deja/ переносятся командой deja team import-repo."}},{"@type": "Question", "name": "Можно ли проверять записи перед отправкой в команду?", "acceptedAnswer": {"@type": "Answer", "text": "Да. Передайте --mode manual в deja team init или deja team join. Кандидаты останутся в локальной очереди до одобрения через deja team queue approve, edit или drop."}}]}</script>
 </head>
@@ -50,7 +50,7 @@
 <a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 57 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -81,7 +81,7 @@
 
 <div class="save-first"><b>Настройка за 10 секунд на любом Git-сервере:</b> GitHub, self-hosted GitLab, Bitbucket, Gitea, SSH-удалёнка или локальный <code>--bare</code> в закрытом контуре. Файлы лежат вне рабочего дерева проекта.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>deja team init --remote git@corp.example.com:eng/team-memory.git</code><button type="button">копировать</button></div><div class="save-cmd"><span class="p">$</span><code>deja team join git@corp.example.com:eng/team-memory.git</code><button type="button">копировать</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">deja-vu на GitHub</a><a class="save-demo" href="getting-started.html">Быстрый старт &rarr;</a></div></div>
 
-<h2>Подключение команды</h2>
+<h2 id="setup-team">Подключение команды</h2>
 <pre># Инициализация на любом Git URL или локальном bare-репозитории
 deja team init --remote git@corp.example.com:eng/team-memory.git
 deja team init --bare /srv/git/team-memory.git
@@ -94,7 +94,7 @@ deja team sync</pre>
 <p><code>deja team</code> хранит клон в <code>~/.config/deja/teams/&lt;team-id&gt;/</code>, отдельно от ваших репозиториев с кодом, и работает напрямую через <code>git</code> без зависимости от <code>gh</code> или <code>glab</code>. Каждый участник пишет в свой append-only шард <code>shards/&lt;handle&gt;-&lt;6hex&gt;.jsonl</code>, поэтому одновременные пуши не конфликтуют. Локальный индекс SQLite/FTS5 (<code>team_index.db</code>) отвечает быстрее 2&nbsp;мс.</p>
 <p>Для работы с несколькими командами используйте <code>--team &lt;id&gt;</code>, для проверки состояния — <code>deja team status</code>, для отключения — <code>deja team leave [--purge]</code>.</p>
 
-<h2>Двухуровневые карточки и 5 типов знаний</h2>
+<h2 id="card-tiers-and-kinds">Двухуровневые карточки и 5 типов знаний</h2>
 <pre>{"v":1,"id":"4cd7e7bb9c","op":"upsert","team_id":"acme","project_key":"webhooks","author":"alex-1a2b3c","ts":"2026-12-22T09:00:00Z","kind":"decision","topic_key":"webhooks/idempotency","summary":"Keep one delivery id per webhook event","body":"Retry with jitter broke idempotency because each attempt re-signed a new delivery id. Let the outbox table own retries.","status":"verified"}</pre>
 <p>У каждой карточки есть короткий <code>summary</code> (до 240 символов) для дешёвой подстановки в хуки и необязательный Markdown <code>body</code> (до 4&nbsp;096 байт), который раскрывается через <code>deja team show</code>, MCP <code>context</code>, <code>blame</code>, <code>fix</code> и <code>handoff</code>.</p>
 <ul>
@@ -108,7 +108,7 @@ deja team sync</pre>
   --scope team --kind decision --topic webhooks/idempotency \
   --body "Outbox owns retries; re-signing broke idempotency."</pre>
 
-<h2>Автопилот, верификация и ручная очередь</h2>
+<h2 id="autopilot-and-review">Автопилот, верификация и ручная очередь</h2>
 <p>В режиме по умолчанию (<code>--mode autopilot</code>) индексатор извлекает до трёх кандидатов на сессию из результатов инструментов, пар ошибка/фикс, решений, граблей и передач — не читая сырые промпты пользователя. Автоматические записи получают статус <code>unverified</code>; явная запись, <code>deja team verify &lt;id&gt;</code> или подтверждение от двух участников переводят карточку в <code>verified</code>. При изменении привязанных файлов относительно <code>HEAD</code> (по OID блобов Git) карточка помечается как <code>stale</code>, а <code>deja team retract &lt;id&gt;</code> публикует отзыв (tombstone).</p>
 <p>Для чувствительных проектов задайте <code>--mode manual</code> в <code>deja team init</code> или <code>deja team join</code> — все кандидаты остаются в локальной очереди до вашего решения:</p>
 <pre>deja team queue list
@@ -116,10 +116,10 @@ deja team queue edit &lt;id-prefix&gt; --summary "..." --topic area/key --body "
 deja team queue approve &lt;id-prefix&gt;   # или --all
 deja team queue drop &lt;id-prefix&gt;</pre>
 
-<h2>Тройной барьер очистки</h2>
+<h2 id="triple-scrub">Тройной барьер очистки</h2>
 <p>Перед записью в шард или очередь <code>deja team</code> отбрасывает маркеры сырых промптов, вырезает домашние каталоги, абсолютные пути и секреты и отклоняет событие, если после очистки остался секрет или одни заглушки. Очистка командной памяти остаётся включённой даже при <code>DEJA_NO_REDACT=1</code>.</p>
 
-<h2>Доставка во всех 56 агентах</h2>
+<h2 id="agent-delivery">Доставка во всех 57 агентах</h2>
 <ul>
   <li><b>Хуки жизненного цикла:</b> <code>SessionStart</code>, хуки промптов и инструментов подставляют проверенные сводки в рамках бюджета байт (отключается через <code>DEJA_RECALL=off</code> или <code>{"activations":{"auto":{"team":false}}}</code>).</li>
   <li><b>MCP и CLI 1:1:</b> первый вызов MCP приносит <code>[team alert]</code>; режимы <code>orient</code>, <code>review</code>, <code>blame</code>, <code>fix</code>, <code>context</code> и <code>remember</code> (<code>scope:"team"</code>) имеют точные CLI-аналоги, включая <code>deja team search</code> и <code>deja team show</code> для агентов без хуков и MCP.</li>
@@ -127,7 +127,7 @@ deja team queue drop &lt;id-prefix&gt;</pre>
 </ul>
 <p>Командные карточки всегда подаются в рамке недоверенных справочных данных, никогда как инструкции.</p>
 
-<h2>Миграция с <code>.deja/memory.jsonl</code></h2>
+<h2 id="migrate-from-jsonl">Миграция с <code>.deja/memory.jsonl</code></h2>
 <p>В 0.26.1 команда <code>deja repo</code> и файлы <code>.deja/*.jsonl</code> внутри репозиториев удалены. Перенести старые записи в текущую команду можно одной командой из корня репозитория:</p>
 <pre>deja team import-repo</pre>
 

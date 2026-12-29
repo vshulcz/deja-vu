@@ -83,7 +83,9 @@
 
 <p>Claude Code 没有归档。什么都不会被挪到一边，也没有回收站，更没有可以修剪的保留视图：<code>claude --resume</code> 里的列表是每次读 <code>~/.claude/projects</code> 现生成的，所以一次会话从列表里消失，就是那个文件从磁盘上消失。因此“把归档的会话删掉”只可能是两种意思之一——删掉早于某个日期的，或者删掉体积大的。</p>
 
-<h2>按时间删</h2>
+<div class="save-first"><b>在清理 <code>~/.claude/projects</code> 或调小 <code>cleanupPeriodDays</code> 之前：</b>Claude Code 没有回收站或归档。先跑 <code>deja doctor</code> 看会话占用，并用 <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> 建立本地索引，确保旧对话删后仍可搜索和写回。<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu doctor</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ 在 GitHub 点 Star</a><a class="save-demo" href="getting-started.html">其他安装方式 &rarr;</a></div></div>
+
+<h2 id="delete-by-age">按时间删</h2>
 <p>一条命令。建议先不带 <code>-delete</code> 跑一遍，看看它会动哪些文件。</p>
 <pre data-nosnippet># 会删哪些：所有最后写入时间超过 30 天的会话记录
 find ~/.claude/projects -name '*.jsonl' -mtime +30
@@ -97,12 +99,12 @@ find ~/.claude/projects -name '*.jsonl' -mtime +30 -delete</pre>
 
 <p>如果想整个项目一起删，而不是只删旧会话，<code>claude purge &lt;path&gt;</code>（Claude Code 2.1.126 加入时叫 <code>claude project purge</code>，2.1.288 更名为 <code>claude purge</code>；不带参数会打开交互式选择）会把该项目的所有会话记录连同记忆目录、任务列表、调试日志、提示词历史行和文件编辑历史一起删掉；<code>--dry-run</code> 会先列出来。只删一次会话的情况见<a href="session-files-on-disk.html">会话文件怎么删</a>。</p>
 
-<h2>让 Claude Code 自己删</h2>
+<h2 id="let-claude-code-do-it">让 Claude Code 自己删</h2>
 <p>同样的清理也可以是一个设置。<code>~/.claude/settings.json</code> 里的 <code>cleanupPeriodDays</code> 是保留天数，不设就是 30，超过这个天数的会话记录会自动删除。</p>
 <pre>{ "cleanupPeriodDays": 90 }</pre>
-<p>调大就保留得更久；调小就是按时间定时清理。这个设置只管 <code>~/.claude/projects</code>——你的提示词历史 <code>~/.claude/history.jsonl</code> 是另一个文件，不受影响。</p>
+<p>调大就保留得更久；调小就是按时间定时清理。它不止管 <code>~/.claude/projects</code>：超过 <code>cleanupPeriodDays</code> 后，Claude Code 还会自动删除 <code>file-history/&lt;session&gt;/</code>、<code>plans/</code>、<code>debug/</code>、<code>paste-cache/</code>、<code>uploads/&lt;session&gt;/</code> 和 <code>tasks/</code> 里的过期文件。调小之前，先备份要保留的文件快照、计划或附件。你的提示词历史 <code>~/.claude/history.jsonl</code> 是另一个文件，不受影响。</p>
 
-<h2>按时间删，腾不出多少空间</h2>
+<h2 id="why-age-frees-little">按时间删，腾不出多少空间</h2>
 <p>在一台机器上实测，21 个项目目录下共 1,320 份会话记录：</p>
 <pre>全部会话                  1,320 个文件    2.73 GB
 超过 30 天                  368 个文件    0.11 GB   （占 4% 的字节）
@@ -113,7 +115,7 @@ find ~/.claude/projects -name '*.jsonl' -mtime +30 -delete</pre>
 find ~/.claude/projects -name '*.jsonl' -exec du -m {} + | sort -rn | head</pre>
 <p><code>ls -S</code> 看起来是更短的写法，但用在这里是错的：<code>-exec … +</code> 是一批一批把文件交给命令的，每一批各自排序，前十行只是第一批里最大的。排序放在 exec 之后，顺序才是全局的。</p>
 
-<h2>你会失去什么</h2>
+<h2 id="what-you-lose">你会失去什么</h2>
 <p>删掉的会话记录会立刻从 <code>claude --resume</code> 里消失，智能体本身不会出任何问题。随之而去的是那份记录：那次会话里你试过什么，最后终于跑通的那条命令，某个决定为什么那样做。这些没法从代码仓库里找回，因为大部分内容从来没有提交过——清理之前做的备份快照，就成了唯一的副本。会话已经删掉之后还能找回什么，见<a href="recover-a-deleted-session.html">找回被删掉的会话</a>。</p>
 <p>在文件还在时建好的索引，在文件被删之后仍然能回答，这是清理之后唯一按设计保留下来的副本。<a href="../../">deja</a> 就是这样的东西：它把会话记录读一遍，在 <code>~/.cache/deja</code> 下保存自己的索引，并从索引里回答——所以你可以放心跑上面的 <code>find</code>，而不会丢掉那些会话里的内容。在直接运行 <code>deja</code> 打开的界面里，被清掉的会话列在“已删除”标签页下，按 <code>R</code> 会把其中一个写回去，让 <code>claude --resume</code> 重新找到它，带回的是对话，不包括工具调用。</p>
 

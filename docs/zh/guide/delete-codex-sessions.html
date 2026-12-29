@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "怎么删除 Codex CLI 的会话，以及会失去什么", "description": "怎么删除 Codex CLI 的会话——删一次 rollout、删一天，或者删掉整个 ~/.codex/sessions——以及为什么 ~/.codex/history.jsonl 无论如何都留着你的提示词。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/delete-codex-sessions.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/delete-codex-sessions.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-15", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "怎么删除 Codex CLI 的会话，以及会失去什么", "description": "怎么删除 Codex CLI 的会话——删一次 rollout、删一天，或者删掉整个 ~/.codex/sessions——以及为什么 ~/.codex/history.jsonl 无论如何都留着你的提示词。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/delete-codex-sessions.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/delete-codex-sessions.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-15", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "删除 Codex 的会话", "item": "https://vshulcz.github.io/deja-vu/zh/guide/delete-codex-sessions.html"}]}</script>
 </head>
 <body>
@@ -83,29 +83,29 @@
 
 <p>Codex 会把每个会话在进行时写到磁盘上。存储位置是 <code>${CODEX_HOME:-~/.codex}</code>，里面有两样彼此独立的东西：rollout，也就是对话；以及 <code>history.jsonl</code>，也就是你敲过的提示词。删其中一个不会碰另一个——这正是人们容易弄错的地方。</p>
 
-<h2>怎么删除 Codex 的会话</h2>
-<p>现在的 Codex 有一个针对单个会话的命令 <code>codex delete &lt;id&gt;</code>，以及 <code>codex archive &lt;id&gt;</code>，把一个会话藏起来而不删除。除此之外，会话就是文件。路径按日期分，所以一天的工作就是一个目录；而超过一周的 rollout 已经被压缩成 <code>.jsonl.zst</code>，以 <code>.jsonl</code> 结尾的模式匹配不到它。</p>
-<pre data-nosnippet># 有什么，最新在前
+<div class="save-first"><b>在删除 <code>~/.codex/sessions</code> 之前：</b>先跑 <code>deja doctor</code> 查看 rollout 体积，并用 <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> 在本地建立索引。单个会话优先用 <code>codex delete &lt;id&gt;</code>（或先 <code>codex archive &lt;id&gt;</code> 隐藏）；如果文件已不在 <code>codex resume</code> 里，<code>deja resume &lt;id&gt; --write-back</code> 或 Deleted 标签页里的 <code>R</code> 可以写回对话。<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu doctor</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ 在 GitHub 点 Star</a><a class="save-demo" href="getting-started.html">其他安装方式 &rarr;</a></div></div>
+
+<h2 id="how-to-delete-them">怎么删除 Codex 的会话</h2>
+<p>删除单个会话优先用 <code>codex delete &lt;id&gt;</code>（或用 <code>codex archive &lt;id&gt;</code> 隐藏而不删除）。不要把手动 <code>rm</code> 当成等价方式或用来绕过 <code>codex delete</code> 的拒绝：Codex 会检查是否有分叉历史或关联线程仍在引用该会话，手动删掉 <code>rollout-*&lt;id&gt;.jsonl*</code> 或整个日期目录可能会破坏仍在依赖它的分支。</p>
+<p>路径按日期分，一天的工作就是一个目录；rollout 最后修改时间（<code>mtime</code>）超过七天后，Codex 会在后台把它压缩成 <code>.jsonl.zst</code>。近期恢复过的旧会话可能仍未压缩，而以 <code>.jsonl</code> 结尾的模式匹配不到已压缩文件。</p>
+<pre data-nosnippet># 单个会话优先（会检查分叉和关联线程）
+codex delete &lt;id&gt;
+
+# 查看磁盘上有什么，最新在前
 ls -t ~/.codex/sessions/*/*/*/rollout-*.jsonl* | head
 
-# 一个会话
-rm ~/.codex/sessions/2026/09/15/rollout-*&lt;id&gt;.jsonl*
-
-# 一天
-rm -rf ~/.codex/sessions/2026/09/15
-
-# 所有会话，包括被 Codex 归档的
+# 清空所有会话，包括已归档的（手动、不可逆）
 rm -rf ~/.codex/sessions ~/.codex/archived_sessions
 
 # 你的提示词，上面的命令都碰不到
 rm ~/.codex/history.jsonl</pre>
 <p>如果设置了 <code>CODEX_HOME</code>，以上路径都跟着它走。在 Xcode 里跑的 Codex 有自己独立的一套，位于 <code>~/Library/Developer/Xcode/CodingAssistant/codex</code>，删掉命令行的会话不会动它。</p>
 
-<h2>一个 rollout 里有什么</h2>
+<h2 id="whats-in-a-rollout">一个 rollout 里有什么</h2>
 <p>JSON Lines，随会话进行不断追加。第一条记录是 <code>session_meta</code>，带着会话 id 和工作目录；其余是事件，事件的 payload 里有角色和内容。因为文件是在会话进行时追加的，被打断的会话最后一行可能是断的——读它的程序要能容忍这一点，<code>rm</code> 则无所谓。</p>
 <p>它是纯文本，而且是逐字的：命令打印进对话里的任何东西都在文件里。像对待你的 shell 历史一样对待这个目录。<a href="../../registry/codex.html">格式登记表</a>记录了每个字段。</p>
 
-<h2>你会失去什么</h2>
+<h2 id="what-you-lose">你会失去什么</h2>
 <p>rollout 是之后任何对自己工作的搜索要读的东西——包括 <code>codex resume</code>，它列出的就是磁盘上有的东西。删掉它们，智能体做过什么的记录也就跟着没了：命令、它们的输出、以及那些编辑，没有一样能从摘要里还原。</p>
 <p>deja 会把这些文件连同这台机器上其他每个智能体的历史一起建索引，所以在 Codex 里做出的决定能回答在 Claude Code 或 Cursor 里提出的问题。已经索引过的会话，在文件没了之后仍然搜得到；只有 <code>deja forget</code> 会有意丢掉一个。在裸 <code>deja</code> 打开的界面里，被删掉的会话在 Deleted 标签下，按 <code>R</code> 会把它写回去，让 <code>codex resume</code> 重新打开它，带回的是对话，不包括工具调用。这是「删之前先建索引」的理由，不是「留着几个 GB」的理由。</p>
 

@@ -400,7 +400,7 @@ go run ./scripts/bench read       # benchmark de escala para lectores SQLite
 <summary>Resultados medidos y comparativa arquitectónica</summary>
 
 - **LongMemEval-S / LoCoMo:** los artefactos JSON en [`docs/benchmarks/`](../benchmarks/) registran `88.9% hit@1` (470 preguntas), `88.2% hit@1` / `97.2% R@5` (500 preguntas) y `71.9% hit@1` en LoCoMo.
-- **Costo en tokens (`Bench` A/B):** 53,558 vs 126,222 tokens sin memoria; 52,815 vs 103,443 en una serie alternada de 11 ejecuciones (**`58%` menos tokens**).
+- **Costo en tokens (`Bench` A/B):** 53,558 vs 126,222 tokens sin memoria (**`58%` menos tokens**); 52,815 vs 103,443 en una serie alternada de 11 ejecuciones (**`~49%` menos tokens**).
 - **Latencia medida en almacenes reales (2,419–2,754 sesiones, 179k–358k mensajes, 1.9–5.7 GB):** 0.7–0.8 ms mediana en proceso (~15 ms en el conjunto LongMemEval-S), `~0.2–0.25 s` CLI de extremo a extremo con comprobación de cambios, `~50 ms` sin cambios nuevos, ~`4%` del tamaño original (232 MB sobre 5.7 GB; 185 MB compactado para 19k sesiones).
 
 | Modelo | Historial previo a instalar | Paso de captura | Dependencia en tiempo de ejecución | Recuperación de archivos |
@@ -452,4 +452,4 @@ Reporta fallos en [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) y p
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0fde5d46c4d9ebdb -->
+<!-- source-sha256: fbedb50a27996275 -->

@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "上下文窗口满了", "description": "压缩保留了 77% 的决定和 0.2% 的命令——实测。与其为不断增长、直到崩掉的窗口持续付账，不如换个做法。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/context-window-full.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/context-window-full.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-08-25", "dateModified": "2026-11-05"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "上下文窗口满了", "description": "压缩保留了 77% 的决定和 0.2% 的命令——实测。与其为不断增长、直到崩掉的窗口持续付账，不如换个做法。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/context-window-full.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/context-window-full.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-08-25", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "上下文窗口满了", "item": "https://vshulcz.github.io/deja-vu/zh/guide/context-window-full.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "上下文窗口满了会怎样？", "acceptedAnswer": {"@type": "Answer", "text": "智能体会提议压缩。对 43 次压缩实测下来，摘要保留了 77% 的决定和 0.2% 跑过的命令。"}}, {"@type": "Question", "name": "怎么避开压缩？", "acceptedAnswer": {"@type": "Answer", "text": "把上下文取过来，而不是一直带着：召回注入上限是每次提问 1,536 字节、每次召回调用约 4 KB，这是一个固定开销，而窗口本来会不断增长。"}}, {"@type": "Question", "name": "压缩丢掉的东西能拿回来吗？", "acceptedAnswer": {"@type": "Answer", "text": "能。压缩重写的是智能体的上下文，不是它的转录，所以那些命令和报错还在磁盘上、还搜得到。"}}]}</script>
 </head>
@@ -84,22 +84,22 @@
 
 <p>警告来得总是时候不好：窗口快满了，智能体提议压缩。你答应了，因为不这么做就得从头开始，于是会话以一种更稀薄的形态继续下去。</p>
 
-<h2>摘要留住什么，丢掉什么</h2>
+<h2 id="what-a-summary-keeps">摘要留住什么，丢掉什么</h2>
 <p>对这个仓库自身历史里 43 次真实压缩做过统计：摘要留下了 <b>77% 的决定</b>和 <b>0.2% 实际跑过的命令</b>。推理能活下来，因为它是散文。那条带正确参数、跑通的调用，那段确切的报错文本，一次编辑替换掉的那段范围——这些是摘要当作噪音的部分，恰恰也正是你没法凭记忆重建的部分。</p>
 <p>所以窗口满了并不是真正的问题。问题是这个解法朝着一个没人会主动选的方向有损。</p>
 
-<h2>有意识地让窗口保持小</h2>
+<h2 id="keep-the-window-small">有意识地让窗口保持小</h2>
 <pre>deja install --auto</pre>
 <p>不用把所有东西都带在上下文里，另一种做法是在需要时把需要的那部分取过来。召回会在会话开始时、每次提问时、编辑或执行命令之前、以及一条命令失败之后到来——每一次都有上限：注入被限制在每次提问 1,536 字节、每次召回调用约 4 KB。面对一个本来会不断增长直到崩掉的窗口，这只是一笔固定而很小的开销。<a href="../../guide/token-cost.html">记忆要花多少 token</a>有实测数据。</p>
 
-<h2>已经压缩过之后</h2>
+<h2 id="after-it-compacts">已经压缩过之后</h2>
 <pre>deja ctx "what we were doing"</pre>
 <p>压缩之前的那些轮次仍然完整地在磁盘上——压缩重写的是智能体的上下文，不是它的转录。deja 读的是转录，所以摘要丢掉的命令、报错和编辑仍然搜得到，而<a href="../../guide/after-compaction.html">把它们找回来</a>只需要一次查询：<code>deja ctx</code> 会打印那次会话的摘要和它改过的代码。</p>
 
-<h2>为什么不用更大的窗口</h2>
+<h2 id="why-not-a-bigger-window">为什么不用更大的窗口</h2>
 <p>更大的窗口只是把墙往后挪，并没有拆掉它，而且上下文里的每一个 token 都会在会话的每一轮里被计费。一份 5 GB、能在毫秒内搜完、并以 1.5 KB 摘要返回的历史，和一面 200k token、装着同一段历史并持续收费的窗口，是两种形状不同的答案。</p>
 
-<h2>与此无关的那一半</h2>
+<h2 id="the-half-unrelated">与此无关的那一半</h2>
 <p>索引覆盖这台机器上每个智能体的转录——<a href="where-sessions-are-stored.html">各有各的格式</a>——包括 deja 装上之前的会话。建索引和检索都在本地：不需要模型（embedding 是可选的，用 <code>deja embed</code> 打开），什么都不离开这台机器（<a href="privacy.html">隐私</a>）。</p>
 
 <p><a href="getting-started.html">快速开始</a> · <a href="../../guide/token-cost.html">记忆要花多少 token</a> · <a href="../../guide/after-compaction.html">压缩丢掉了什么</a></p>

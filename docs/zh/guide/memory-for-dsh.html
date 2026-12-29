@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "给 DeepSeek Harness 加记忆", "description": "如何让 dsh 能查到这台机器上每个编程智能体已经写下的会话记录：插件怎么装、装完多了哪些工具，以及它和 CLI 安装并存时的行为。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-dsh.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-dsh.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "给 DeepSeek Harness 加记忆", "description": "如何让 dsh 能查到这台机器上每个编程智能体已经写下的会话记录：插件怎么装、装完多了哪些工具，以及它和 CLI 安装并存时的行为。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-dsh.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-dsh.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "给 dsh 加记忆", "item": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-dsh.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "DeepSeek Harness 记得之前的会话吗？", "acceptedAnswer": {"@type": "Answer", "text": "它可以通过内置的 session-query 子系统搜自己的会话，但读不到这台机器上其他智能体记录的内容；而且新会话默认不会去查。"}}, {"@type": "Question", "name": "怎么给 dsh 加上跨智能体的记忆？", "acceptedAnswer": {"@type": "Answer", "text": "dsh plugin --profile web add dsh-deja，或者在装了 CLI 的情况下用 deja install dsh-auto。两种方式都会给模型一批工具，查的是本机所有智能体转录构成的本地索引，并在系统提示里带上召回。"}}, {"@type": "Question", "name": "DeepSeek Harness 的会话存在哪里？", "acceptedAnswer": {"@type": "Answer", "text": "在 $DSH_HOME 下（默认 ~/.dsh），格式是 zstd 分帧的 JSONL，一个会话一个文件——所以读它们需要 zstd。"}}]}</script>
 </head>
@@ -87,10 +87,10 @@
 <p>dsh 本来就能回答关于它自己对话的问题——内置的 <code>session-query</code> 子系统就是干这个的。这一页讲的是另一个问题：在同一台机器上，你在 Claude Code、Codex、Cursor、opencode 或 Zed 里做过什么，包括 dsh 还没装上来之前。</p>
 <div class="term-shot"><img src="../../assets/demo.gif" alt="同一问题问两次：没有记忆时智能体一无所知，接入 deja 后直接引用 8 个月前敲定的方案" loading="lazy"><p class="cap">接入 deja 前后同一提示词的对比 —— 本地 BM25 跨会话召回，不调用任何模型</p></div>
 
-<h2>dsh 已经有的部分</h2>
+<h2 id="what-dsh-already-has">dsh 已经有的部分</h2>
 <p>会话放在 <code>$DSH_HOME</code>（默认 <code>~/.dsh</code>）下，格式是 zstd 分帧的 JSONL，一个会话一个文件，<code>session-query</code> 搜的就是它们。两个限制：只有 dsh 自己的历史，而且新会话不会主动去查，除非你开口。</p>
 
-<h2>接上召回</h2>
+<h2 id="wire-in-recall">接上召回</h2>
 <pre>dsh plugin --profile web add dsh-deja</pre>
 <p>插件跑的是 <a href="https://github.com/vshulcz/deja-vu">deja</a> 二进制，索引由它来建。npm 会随包装一份，但 PATH 上已有的 <code>deja</code> 优先，<code>DEJA_BIN</code> 又能覆盖这两者——所以版本由你自己的 <code>deja update</code> 或 <code>brew upgrade</code> 决定，而不是某个插件版本冻住的那一份。</p>
 <p>如果用 CLI：</p>
@@ -98,15 +98,15 @@
 <p>这条命令把 MCP 服务器和 <code>/deja</code> 命令写进 profile 的补丁层，并装上那个把召回放到模型前面的插件。<code>deja install --auto</code> 一次过对这台机器上其他每个智能体做同样的事。</p>
 <p>两种方式一起用也没问题：包会去看安装器在 <code>$DSH_HOME/plugins/deja/</code> 里写了什么，只补缺的那部分，所以不会出现两个 <code>/deja</code> 命令或者同一段召回来两次。</p>
 
-<h2>装完多了什么</h2>
+<h2 id="what-you-get">装完多了什么</h2>
 <p>六个模型可以调用的工具——搜历史会话、完整读一个会话、看某个文件的改动史、问某个报错最后是怎么修好的、问某条命令在这台机器上实际怎么跑、记下一个结论——一个直接提问用的 <code>/deja</code> 命令，以及会自己到场的召回：每次组装之前，插件会问这台机器的历史能不能回答当前提问，能就加进去。多数情况下它什么也不说。</p>
 <p>如果你自己写 dsh 插件，有个实现细节值得知道：召回走的是 <code>ctx.systemPrompt.context</code>，不是 <code>agent/pre-step</code> 上的中间件。那个看起来更顺的写法能正常加载、能跑完一轮，但永远到不了模型——瀑布流里后面的监听器会用 payload 重建自己的回答，插进去的消息被丢掉，而且什么都不报。这个结论是靠读 dsh 实际发出的请求定下来的。</p>
 
-<h2>和这个 harness 无关的那一半</h2>
+<h2 id="the-harness-independent-half">和这个 harness 无关的那一半</h2>
 <p>索引覆盖这台机器上每个智能体的转录——今天是五十七个，<a href="../../guide/where-sessions-are-stored.html">各有各的格式</a>——所以在一个工具里找到的修法，能回答在另一个工具里提的问题，包括这一切装上来之前的会话。这就是选择索引、而不是选择边用边记的原因。</p>
 <p>这里没有任何东西在写记忆，所以也就没有什么能凭空编进你的历史里；建索引和检索都在本地，凭据在建索引时就被脱敏（<a href="privacy.html">隐私说明</a>）。每次提问注入上限 1536 字节，每次工具调用约 4 KB——<a href="../../guide/token-cost.html">记忆要花多少 token</a> 里有实测对比。</p>
 
-<h2>仓库共享记忆与跨智能体交接</h2>
+<h2 id="team-memory-and-handoff">仓库共享记忆与跨智能体交接</h2>
 <p>通过独立的团队 Git 仓库共享已验证的工程决策、踩坑与交接记录（<code>deja team init --remote &lt;url&gt;</code>、<code>deja remember --scope team</code>、<code>deja team sync</code>）。条目写入前自动脱敏，保存在 <code>~/.config/deja/teams/</code> 下的按成员分片 JSONL 中；也可在信任策略中配置 <code>{"activations":{"auto":{"team":false}}}</code> 关闭自动钩子注入。见<a href="team-memory.html">团队共享记忆</a>。</p>
 <p>中途切换工具时，运行 <code>deja handoff --to &lt;agent&gt;</code>（或通过 MCP 调用 <code>handoff</code>）即可把当前目标、已定决策、改动文件、已通过检查和待办事项直接交给另一个智能体。</p>
 

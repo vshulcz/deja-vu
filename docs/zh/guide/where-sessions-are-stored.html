@@ -8,6 +8,7 @@
 <meta name="description" content="五十七个编程智能体各自把会话记录写在磁盘的哪个位置、用的是什么格式，以及怎么自己读它们。表格来自 deja 解析器所依据的同一份格式登记表。">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/where-sessions-are-stored.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/where-sessions-are-stored.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/where-sessions-are-stored.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html">
 <meta property="og:type" content="article">
@@ -34,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "每个编程智能体把会话历史存在哪里", "description": "五十七个编程智能体各自把会话记录写在磁盘的哪个位置、用的是什么格式，以及怎么自己读它们。表格来自 deja 解析器所依据的同一份格式登记表。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/where-sessions-are-stored.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/where-sessions-are-stored.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-11-16"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "每个编程智能体把会话历史存在哪里", "description": "五十七个编程智能体各自把会话记录写在磁盘的哪个位置、用的是什么格式，以及怎么自己读它们。表格来自 deja 解析器所依据的同一份格式登记表。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/where-sessions-are-stored.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/where-sessions-are-stored.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "历史文件在哪里", "item": "https://vshulcz.github.io/deja-vu/zh/guide/where-sessions-are-stored.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Claude Code 的会话记录在哪里？", "acceptedAnswer": {"@type": "Answer", "text": "默认在 ~/.claude/projects 下，每个工作目录一个子目录，每个会话一个 .jsonl 文件，一行一条记录。CLAUDE_CONFIG_DIR 可以改这个位置。"}}, {"@type": "Question", "name": "这些文件可以直接删掉吗？", "acceptedAnswer": {"@type": "Answer", "text": "可以，它们是各个工具自己写的日志。删掉之后那次会话就没有记录了；deja 的索引是可重建的缓存，删掉源文件也不会把它们找回来。"}}, {"@type": "Question", "name": "为什么有的工具用的是数据库而不是文件？", "acceptedAnswer": {"@type": "Answer", "text": "opencode、Hermes、Zed 和 Goose 把会话放进 SQLite；Zed 还把每条正文压成 zstd 帧，所以只用 sqlite3 看到的是二进制。Cursor 更麻烦：老版本把内容塞在 state.vscdb 的键值里，命令行版才是 JSONL。"}}]}</script>
 </head>
@@ -84,7 +85,7 @@
 
 <p>每一个编程智能体都会把你说过的话、它做过的事写到本机的文件里。格式各不相同，位置各不相同，而且没有任何一处把它们写在一起——所以这里就是那一处。表格来自 deja 的解析器所依据的同一份格式登记表。</p>
 
-<h2>各自写在哪里</h2>
+<h2 id="where-each-writes">各自写在哪里</h2>
 <table>
 <thead><tr><th>智能体</th><th>会话记录的位置</th><th>格式</th></tr></thead>
 <tbody>
@@ -140,13 +141,13 @@
 </table>
 <p>每一行都链到<a href="../../registry/README.html">会话格式登记表</a>里对应的页面：记录的字段结构、角色怎么映射、有哪些环境变量可以改路径，以及 deja 没能核实的部分。每条记录都带着最后一次对着真实存储核对的日期。</p>
 
-<h2>自己读它们</h2>
+<h2 id="read-them-yourself">自己读它们</h2>
 <p>多数是 JSONL —— 一行一个 JSON 对象，会话进行时不断追加：</p>
 <pre>ls -t ~/.claude/projects/*/*.jsonl | head -1 | xargs tail -5 | jq -r '.message.content'</pre>
 <p>有几个是数据库而不是文件。opencode 用 <code>opencode.db</code>，Hermes 用 <code>~/.hermes/state.db</code>（旧版本每个 profile 一个），Zed 把所有会话放进一个 SQLite 库、并把每条正文压成 zstd 帧——所以光用 <code>sqlite3</code> 看到的是一堆二进制，要读正文还需要 <code>zstd</code>。Cursor 最别扭：旧版本把内容塞进 <code>state.vscdb</code> 的键值里，命令行版写的才是 JSONL。</p>
 <p>两点实用提醒。路径是会变的：Claude Code 认 <code>CLAUDE_CONFIG_DIR</code>，Codex 认 <code>CODEX_HOME</code>，Kimi 认 <code>KIMI_CODE_HOME</code>，Goose 和 opencode 跟随 <code>XDG_DATA_HOME</code>。另外，这些文件里有什么，取决于当时会话里有什么——包括粘贴进去或打印出来的密钥，所以请把它们当日志对待。</p>
 
-<h2>然后能拿它们做什么</h2>
+<h2 id="what-you-can-do-with-them">然后能拿它们做什么</h2>
 <p>读一个文件回答的是「那次会话我做了什么」。真正常问的是另一个问题——「是哪一次会话」——而这需要一份跨越全部存储的索引。<a href="https://github.com/vshulcz/deja-vu">deja</a> 建的就是这个：在本机为上面每一个存储建一份索引，命令行能查，智能体也能通过 MCP 自己查。不带参数运行 <code>deja</code>，打开的是它的全屏搜索，边打字边出结果。</p>
 <pre>curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
 deja "connection pool exhausted"</pre>

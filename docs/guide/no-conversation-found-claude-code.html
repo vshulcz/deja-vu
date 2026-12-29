@@ -203,12 +203,12 @@
 <article>
 
 <h1>No conversation found with session ID: what Claude Code is telling you</h1>
-<p class="pagelede">the file for that id is not where <code>claude --resume</code> looks, and there are five ways that happens<span class="mins" data-mins></span></p>
+<p class="pagelede">the file for that id is not uniquely where <code>claude --resume</code> looks, and there are six ways that happens<span class="mins" data-mins></span></p>
 
 <p>The full message is one line:</p>
 <pre>$ claude --resume 7b1d2c3e-1111-4222-8333-444455556666
 No conversation found with session ID: 7b1d2c3e-1111-4222-8333-444455556666</pre>
-<p>Claude Code keeps each conversation as one file, <code>&lt;session-id&gt;.jsonl</code>, in a directory per project under <code>~/.claude/projects</code>. Resuming by id means finding that file. The error says it found none, or found one with no conversation in it. It never means the session is stored somewhere Claude Code forgot about: there is no database behind the list, only those files.</p>
+<p>Claude Code keeps each conversation as one file, <code>&lt;session-id&gt;.jsonl</code>, in a directory per project under <code>~/.claude/projects</code>. Resuming by id means finding that file unambiguously. The error says it found none, found duplicate copies for the same id, or found one with no conversation in it. It never means the session is stored somewhere Claude Code forgot about: there is no database behind the list, only those files.</p>
 <p>Everything below was reproduced on Claude Code 2.1.295 with a throwaway <code>CLAUDE_CONFIG_DIR</code>.</p>
 
 <div class="save-first"><b>File already swept?</b> If <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> indexed the transcript before Claude Code's 30-day sweep removed it, find the session and write the conversation back to <code>~/.claude/projects</code>, so <code>claude --resume</code> works again.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>deja search "&lt;term&gt;"</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>deja resume &lt;id&gt; --write-back</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">deja-vu on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
@@ -216,19 +216,20 @@ No conversation found with session ID: 7b1d2c3e-1111-4222-8333-444455556666</pre
 <h2>What it is not: the wrong directory</h2>
 <p>The usual advice is to <code>cd</code> into the project the session ran in. For a resume by id that does not matter on current versions: the lookup searches every project directory under <code>~/.claude/projects</code>, and a session started in one repository resumed by id from another. The interactive picker, <code>claude --resume</code> with no id, is different: it lists the sessions of the directory you are in, so a session from a renamed or moved project is missing from the list while its id still works.</p>
 
-<h2>The five causes</h2>
+<h2>The six causes</h2>
 <ol>
 <li><b>The file was swept.</b> <code>cleanupPeriodDays</code> in <code>~/.claude/settings.json</code> defaults to 30 days, and Claude Code deletes transcripts older than that without saying so. An id from last month's notes is the most common way to hit this error. <a href="session-files-on-disk.html">How the sweep works</a>.</li>
 <li><b>The file was deleted.</b> By hand, by <code>claude purge</code> (formerly <code>claude project purge</code>), or by a cleanup script that removed old <code>.jsonl</code> files.</li>
 <li><b>A different config directory.</b> With <code>CLAUDE_CONFIG_DIR</code> set, Claude Code reads <code>$CLAUDE_CONFIG_DIR/projects</code> and nothing under <code>~/.claude</code>. A shell, a container or an IDE task that sets it differently from the one that wrote the session gets this error for every id from the other tree.</li>
 <li><b>The session was headless.</b> Sessions written by SDK-driven and headless clients can land in <code>&lt;config&gt;/transcripts/</code> instead of <code>projects/</code>. A file there is not found by <code>--resume</code>; in the test it gave exactly this message until it was moved under <code>projects/</code>.</li>
 <li><b>The file holds no conversation.</b> An empty <code>.jsonl</code>, or one with only a summary line and no messages, gives the same error even though the file is right there.</li>
+<li><b>Duplicate copies across project directories.</b> A hand-copied duplicate of the same <code>&lt;session-id&gt;.jsonl</code> makes Claude Code report not-found rather than resume an arbitrary copy.</li>
 </ol>
 <p>A near miss prints something else: with <code>-p</code>, a short id prefix is refused with <code>--resume requires a valid session ID or session title</code>, because <code>claude -p --resume</code> takes a full UUID or a session title, not a prefix.</p>
 <p>A program that drives Claude Code, such as the Agent SDK or an editor extension, runs the same CLI underneath, so the same message and the same causes apply when it surfaces as part of a longer error.</p>
 
 <h2>Find the file</h2>
-<pre># is it anywhere under the default tree, transcripts/ included
+<pre># is it anywhere under the default tree, transcripts/ included (also catches duplicates)
 find ~/.claude -name '&lt;session-id&gt;.jsonl' -ls
 
 # which config directory this shell uses
@@ -236,10 +237,10 @@ echo "${CLAUDE_CONFIG_DIR:-~/.claude}"
 
 # the id mentioned inside another file, e.g. a subagent or a renamed copy
 grep -rl '&lt;session-id&gt;' ~/.claude 2&gt;/dev/null</pre>
-<p>If <code>find</code> lists a file with a size of zero, or a few hundred bytes, it is cause 5 and there is nothing to resume. If it is under <code>transcripts/</code>, move it into any project directory and resume by id:</p>
+<p>Check for duplicates in other project directories before moving or copying anything. If <code>find</code> lists more than one non-empty copy of the same UUID, remove or relocate the extra copy (or resume the exact file with <code>claude --resume /absolute/path/to/&lt;session-id&gt;.jsonl</code> on current CLI). If <code>find</code> lists a file with a size of zero, or a few hundred bytes, it is cause 5 and there is nothing to resume. If it is under <code>transcripts/</code>, move it into any project directory and resume by id:</p>
 <pre>mv ~/.claude/transcripts/&lt;session-id&gt;.jsonl ~/.claude/projects/&lt;project-dir&gt;/
 claude --resume &lt;session-id&gt;</pre>
-<p>If it is under another config directory, run <code>claude --resume</code> with that <code>CLAUDE_CONFIG_DIR</code>, or copy the file across. If <code>find</code> prints nothing, the file is gone: a Time Machine or other snapshot taken before the sweep is the only copy Claude Code itself can use.</p>
+<p>If it is under another config directory, run <code>claude --resume</code> with that <code>CLAUDE_CONFIG_DIR</code>, pass the absolute transcript path (<code>claude --resume &lt;transcript-path&gt;</code>), or copy the file across without leaving a duplicate. If <code>find</code> prints nothing, the file is gone: a Time Machine or other snapshot taken before the sweep is the only copy Claude Code itself can use.</p>
 
 <h2>Keep it from happening again</h2>
 <p>Raise the retention so the sweep stops taking sessions you still reference:</p>

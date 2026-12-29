@@ -8,6 +8,7 @@
 <meta name="description" content="安装 deja、确认它认出了哪些工具、在 Claude Code 与 Codex 的历史里搜索，并把自动召回接到智能体上。索引与搜索不走网络，也不需要账号。">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/getting-started.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/getting-started.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/getting-started.html">
 <meta property="og:type" content="article">
@@ -34,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "deja 快速开始：让编程智能体能搜自己的会话历史", "description": "安装 deja、确认它认出了哪些工具、在 Claude Code 与 Codex 的历史里搜索，并把自动召回接到智能体上。索引与搜索不走网络，也不需要账号。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "deja 快速开始：让编程智能体能搜自己的会话历史", "description": "安装 deja、确认它认出了哪些工具、在 Claude Code 与 Codex 的历史里搜索，并把自动召回接到智能体上。索引与搜索不走网络，也不需要账号。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "快速开始", "item": "https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "怎么安装 deja？", "acceptedAnswer": {"@type": "Answer", "text": "一条 curl 安装脚本，然后 deja install --auto。也可以用 Homebrew 安装，或从 GitHub releases 下载二进制。安装约十秒，首次建索引约十秒。"}}, {"@type": "Question", "name": "deja 需要联网或者 API key 吗？", "acceptedAnswer": {"@type": "Answer", "text": "不需要。索引和检索都在本地，默认没有账号、没有网络调用，也不需要模型。"}}, {"@type": "Question", "name": "deja 能搜到安装之前的会话吗？", "acceptedAnswer": {"@type": "Answer", "text": "能。它索引的是各个工具本来就写在磁盘上的会话记录，所以第一次建完索引，安装之前的历史就已经可以搜到了。"}}]}</script>
 </head>
@@ -84,18 +85,18 @@
 <h1>快速开始</h1>
 <p class="pagelede">装十秒，建索引十秒，然后智能体就能查自己的历史了<span class="mins" data-mins></span></p>
 
-<h2>安装</h2>
+<h2 id="install">安装</h2>
 <pre>curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
 deja install --auto</pre>
 <p>第二条命令做三件事：把 MCP 召回接到它在这台机器上找到的每一个智能体，在支持的地方打开会话启动时的自动召回，并建好第一份索引。也可以用 Homebrew（<code>brew install deja-vu</code>）或从 <a href="https://github.com/vshulcz/deja-vu/releases">releases</a> 直接下二进制。</p>
 <p>建索引读的是你磁盘上<b>已经有</b>的会话记录，所以第一次跑完，你几个月前的工作就已经能搜到了——不需要提前记录任何东西。想先在不安装的情况下试试？可以打开<a href="../../view/">浏览器交互演示</a>，或运行只读检查 <code>npx @vshulcz/deja-vu doctor --sources</code> 看看本机磁盘上已经有几个智能体、多少条会话。</p>
 
-<h2>先确认它看到了什么</h2>
+<h2 id="check-what-it-sees">先确认它看到了什么</h2>
 <pre>deja doctor --sources
 deja stats</pre>
 <p><code>doctor --sources</code> 列出它在每个工具下找到的路径和会话数；<code>stats</code> 给出索引里有多少会话、来自哪些项目、活跃度如何。如果某个工具没被认出来，<a href="../../guide/harnesses.html">支持矩阵</a>里有它期望的路径和对应的环境变量。</p>
 
-<h2>自己搜一下</h2>
+<h2 id="search-it">自己搜一下</h2>
 <p>在终端里直接运行 <code>deja</code>，不带参数。第一次运行时它先建索引，进度界面会逐个列出正在读取的智能体，最新的会话能搜了就让你先进去。之后打开的是一个搜索界面：最上面是跟你未提交改动有关的会话，下面是这个项目最近的会话。</p>
 <p>边打字边出结果。<code>↵</code> 在匹配处打开会话阅读，<code>r</code> 回到写下它的那个智能体里恢复，<code>o</code> 换一个智能体接着做，<code>?</code> 列出其余按键，<code>esc</code> 或 <code>q</code> 退出。同样的搜索也能当普通命令用，方便脚本和管道：</p>
 <pre>$ deja "refresh token"
@@ -113,14 +114,14 @@ deja stats</pre>
 <li><code>deja blame &lt;文件&gt;</code> —— 哪些会话动过这个文件、当时在做什么。</li>
 </ul>
 
-<h2>让智能体自己去查</h2>
+<h2 id="let-the-agent-ask">让智能体自己去查</h2>
 <p><code>deja install --auto</code> 已经把这条路接好了。之后是智能体自己发起召回，不用你开口：会话开始时、提问命中过去的工作时、改文件或执行命令之前、命令失败之后。哪个工具支持哪一个时机，见<a href="../../guide/agents.html">agents 指南</a>。</p>
 <p>只想手动用也完全可以：不接自动召回，deja 就只是一个命令行搜索工具。</p>
 
-<h2>关于隐私</h2>
+<h2 id="privacy">关于隐私</h2>
 <p>索引和检索都在本地，没有网络路径，也不需要账号或 API key。建索引时凭据会被脱敏。会联网的只有你自己运行的 <code>deja update</code>、<code>deja sync ssh</code>、<code>doctor</code> 的版本检查和 <code>deja embed</code>（把文本发给你自己配置的嵌入服务），以及终端里敲的命令每天最多一次在后台查最新版本号，<code>DEJA_NO_UPDATE_NOTICE=1</code> 可以关掉——细节见<a href="privacy.html">隐私说明</a>。</p>
 
-<h2>不想要了</h2>
+<h2 id="uninstall">不想要了</h2>
 <pre>deja uninstall --all
 rm -rf ~/.cache/deja</pre>
 <p>会话记录本来就是各个工具自己写的，deja 不动它们。</p>

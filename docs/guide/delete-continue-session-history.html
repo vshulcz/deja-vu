@@ -27,7 +27,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Delete Continue session history","description":"Continue keeps one JSON file per session plus a sessions.json list the history view reads. How to remove one session or all, and why the list has to go too.","url":"https://vshulcz.github.io/deja-vu/guide/delete-continue-session-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-09-26","dateModified": "2026-11-18","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Delete Continue session history","description":"Continue keeps one JSON file per session plus a sessions.json list the history view reads. How to remove one session or all, and why the list has to go too.","url":"https://vshulcz.github.io/deja-vu/guide/delete-continue-session-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-09-26","dateModified": "2026-12-28","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -203,9 +203,11 @@
 <h2>How to delete one session</h2>
 <p>The simplest way is Continue's own history view. Deleting a session there removes its file <em>and</em> its entry in <code>sessions.json</code> (<a href="https://github.com/continuedev/continue/blob/ae32a1b865002c5438fa5e08d0141f33a7c3b034/core/util/history.ts"><code>HistoryManager.delete</code></a>).</p>
 <p>By hand, close the editor first, then do both halves yourself:</p>
-<pre data-nosnippet>cd "${CONTINUE_GLOBAL_DIR:-$HOME/.continue}/sessions"
-rm &lt;sessionId&gt;.json
-jq 'map(select(.sessionId != "&lt;sessionId&gt;"))' sessions.json &gt; sessions.json.new &amp;&amp; mv sessions.json.new sessions.json</pre>
+<pre data-nosnippet>cd "${CONTINUE_GLOBAL_DIR:-$HOME/.continue}/sessions" &amp;&amp; {
+  ls -l &lt;sessionId&gt;.json sessions.json
+  rm &lt;sessionId&gt;.json
+  jq 'map(select(.sessionId != "&lt;sessionId&gt;"))' sessions.json &gt; sessions.json.new &amp;&amp; mv sessions.json.new sessions.json
+}</pre>
 <p><code>sessions.json</code> holds each session's title, so it is also where to find the id of the one you want gone.</p>
 <p>Two things go wrong if only the file goes. The history view keeps showing the session, because it only reads the list, and opening it shows an empty chat titled "New Session", because loading a missing file falls back to a blank one. Deleting that entry from the history view then fails, because Continue's delete checks for the file first and stops before it updates the list. At that point, editing <code>sessions.json</code> is the only way to remove the entry.</p>
 

@@ -8,6 +8,7 @@
 <meta name="description" content="如何让 Claude Code 查到这台机器上每个编程智能体的会话：MCP 服务器、SessionStart 钩子和插件市场。">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/memory-for-claude-code.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/memory-for-claude-code.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-claude-code.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html">
 <meta property="og:type" content="article">
@@ -34,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "给 Claude Code 加记忆", "description": "如何让 Claude Code 查到这台机器上每个编程智能体的会话：MCP 服务器、SessionStart 钩子和插件市场。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-claude-code.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-claude-code.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-10-15", "dateModified": "2026-12-21"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "给 Claude Code 加记忆", "description": "如何让 Claude Code 查到这台机器上每个编程智能体的会话：MCP 服务器、SessionStart 钩子和插件市场。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-claude-code.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-claude-code.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-10-15", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "给 Claude Code 加记忆", "item": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-claude-code.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "怎么给 Claude Code 加记忆？", "acceptedAnswer": {"@type": "Answer", "text": "运行 deja install claude-auto，它会写入 MCP 服务器、/deja 命令，以及从 SessionStart 开始的七个钩子；或者用 claude plugin marketplace add vshulcz/deja-vu 把这个仓库作为插件市场加入。"}}, {"@type": "Question", "name": "Claude Code 的会话存在哪里？", "acceptedAnswer": {"@type": "Answer", "text": "以 JSONL 格式存在 ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/ 下，而且一个会话对应一个文件——deja 建索引读的就是它。"}}, {"@type": "Question", "name": "MCP 服务器和插件都装，会不会把工具重复一份？", "acceptedAnswer": {"@type": "Answer", "text": "不会。Claude 按名字索引 MCP 服务器，且交付的每份清单都把它叫作 deja，所以两边会合成同一个服务器。"}}]}</script>
 </head>
@@ -86,14 +87,14 @@
 <p>Claude Code 会把每个会话都写到磁盘上，然后把下一个会话开成空的。你的那些工作还在，同一周里你在 Cursor、Codex，或任何当时开着的智能体里做的事，也都还在。</p>
 <div class="term-shot"><img src="../../assets/demo.gif" alt="同一问题问两次：没有记忆时智能体一无所知，接入 deja 后直接引用 8 个月前敲定的方案" loading="lazy"><p class="cap">接入 deja 前后同一提示词的对比 —— 本地 BM25 跨会话召回，不调用任何模型</p></div>
 
-<h2>在这里，人们说的「记忆」其实是两件事</h2>
+<h2 id="two-things">在这里，人们说的「记忆」其实是两件事</h2>
 <p>Claude Code 自己只有一种记忆面。包括你自己写的文件。你仓库里的 <code>CLAUDE.md</code>、对整台机器生效的 <code>~/.claude/CLAUDE.md</code>、用来引入更多内容的 <code>@path</code> 导入、改它们用的 <code>/memory</code>，以及不用离开会话就能追加一行、以 <code>#</code> 开头的消息。它在每个会话开始时都会被整份读进去——这既让它适合放长期指令（构建命令、约定、不要动的目录），也正是它不适合放历史的原因。每一行都在每一轮里消耗上下文，而一条已经不成立的规则，和一条仍然成立的规则带着同样的权重抵达。<a href="../../guide/rules-files.html">CLAUDE.md 长起来之后</a>讲的正是这个权衡。</p>
 <p>人们说的另一件事，是你上周二那次会话：那个你早就诊断出来的报错、那条终于跑通的命令、那个你放弃某个思路的原因。没有任何东西会把它写进 <code>CLAUDE.md</code>，你也不会想让它待在那儿。它早就在磁盘上的转录里了，缺的是没有东西把它读回来。</p>
 
-<h2>Claude Code 已经有的部分</h2>
+<h2 id="what-claude-code-already-has">Claude Code 已经有的部分</h2>
 <p>转录会以 JSONL 格式存放在 <code>${CLAUDE_CONFIG_DIR:-~/.claude}/projects/</code> 下，一个会话对应一个文件，细到每一次工具调用。没有任何东西读它，包括 Claude Code 自己的下一个会话。在<a href="../../registry/claude-code.html">Claude 的会话文件是怎么读的</a>里有格式、坑，以及最后一次对着真实存储核对是哪一天。</p>
 
-<h2>接上召回</h2>
+<h2 id="wire-in-recall">接上召回</h2>
 <pre>deja install claude-auto</pre>
 <p>这会写入三样东西：把 deja MCP 服务器写进 <code>~/.claude.json</code>，在 <code>~/.claude/commands/deja.md</code> 放一个 <code>/deja</code> 命令，以及在 <code>~/.claude/settings.json</code> 里写入七个钩子：SessionStart，让新会话一开就带着前面几个会话已经定下来的东西；UserPromptSubmit，就着这次提问的内容去搜；PreToolUse，在动作发生之前说出某个文件或某条命令此前的结论；PostToolUse 和 PostToolUseFailure，用一个命令失败后紧接着跑过什么来回答这次的同一类失败；PreCompact；还有 SessionEnd，让刚关掉的那个会话能被下一个会话的 MCP 召回回答到。只装 MCP 服务器就运行 <code>deja install claude-code</code>。</p>
 <p>这个仓库同时也是一个 Claude 插件市场——如果你更想用 Claude Code 装其他东西的方式来安装的话：</p>
@@ -105,14 +106,14 @@ claude plugin install deja-vu@deja-vu</pre>
 # 或者
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh</pre>
 
-<h2>那个钩子到底改变了什么</h2>
+<h2 id="what-the-hook-changes">那个钩子到底改变了什么</h2>
 <p>如果没有它的话，能不能召回取决于智能体自己决定去不去搜。钩子把这个决定提前了：会话一开就带着这个项目已经定下来的东西，于是第一轮不用花在重新推导上。Claude Code 还会在压缩之前把会话记录交给钩子，而那是唯一一道让工作上下文能被救回来的缝：deja 留下任务、结论、每条命令以及它是否通过、还有什么没结，并在摘要落地之后交还一次。<a href="../../guide/after-compaction.html">压缩之后</a>讲的是这一半。</p>
 
-<h2>和这个 harness 无关的部分</h2>
+<h2 id="the-harness-independent-half">和这个 harness 无关的部分</h2>
 <p>索引覆盖这台机器上每个智能体的转录——今天是五十七个，<a href="where-sessions-are-stored.html">而且各有各的格式</a>——所以在一个工具里找到的修法，能回答在另一个工具里提的问题，包括这一切装上来之前的会话。这就是选择索引、而不是选择边用边记的原因。</p>
 <p>这里没有任何东西在写记忆，所以也就没有什么能凭空编进你的历史里；建立索引和检索都在本地，凭据在建索引时就被脱敏（<a href="../../guide/privacy.html">隐私说明</a>）。每次提问注入上限 1536 字节，每次工具调用约 4 KB——<a href="../../guide/token-cost.html">记忆要花多少 token</a> 里有实测对比。</p>
 
-<h2>仓库共享记忆与跨智能体交接</h2>
+<h2 id="team-memory-and-handoff">仓库共享记忆与跨智能体交接</h2>
 <p>通过独立的团队 Git 仓库共享已验证的工程决策、踩坑与交接记录（<code>deja team init --remote &lt;url&gt;</code>、<code>deja remember --scope team</code>、<code>deja team sync</code>）。条目写入前自动脱敏，保存在 <code>~/.config/deja/teams/</code> 下的按成员分片 JSONL 中；也可在信任策略中配置 <code>{"activations":{"auto":{"team":false}}}</code> 关闭自动钩子注入。见<a href="team-memory.html">团队共享记忆</a>。</p>
 <p>中途切换工具时，运行 <code>deja handoff --to &lt;agent&gt;</code>（或通过 MCP 调用 <code>handoff</code>）即可把当前目标、已定决策、改动文件、已通过检查和待办事项直接交给另一个智能体。</p>
 

@@ -400,7 +400,7 @@ go run ./scripts/bench read       # SQLite 儲存庫解析擴展性基準
 <summary>量測數據與架構比較</summary>
 
 - **LongMemEval-S / LoCoMo：** 儲存庫 [`docs/benchmarks/`](../benchmarks/) 中的 JSON 產物紀錄顯示：470 題清理集 `88.9% hit@1`、500 題完整集 `88.2% hit@1` / `97.2% R@5`，以及 LoCoMo `71.9% hit@1`。
-- **任務 token 成本（`Bench` A/B 對照）：** 53,558 对比無記憶 126,222 tokens；在交替進行的 11 輪實驗中為 52,815 對比 103,443 tokens（**減少 `58%`**）。
+- **任務 token 成本（`Bench` A/B 對照）：** 53,558 對比無記憶 126,222 tokens（**減少 `58%`**）；在交替進行的 11 輪實驗中為 52,815 對比 103,443 tokens（**減少 `~49%`**）。
 - **實測儲存延遲（2,419–2,754 個工作階段、179k–358k 則訊息、1.9–5.7 GB）：** 程序內檢索中位數 0.7–0.8 ms（LongMemEval-S 長語料約 ~15 ms）、CLI 端到端（含新鮮度檢查）約 `~0.2–0.25 s`、無變更時檢查約 `~50 ms`、索引體積佔 `4%`（5.7 GB 上佔 232 MB；19k 工作階段壓縮後為 185 MB）。
 
 | 模型架構 | 安裝前既有紀錄 | 擷取步驟 | 執行期相依 | 檔案恢復 |
@@ -452,4 +452,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0fde5d46c4d9ebdb -->
+<!-- source-sha256: fbedb50a27996275 -->

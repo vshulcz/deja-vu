@@ -401,7 +401,7 @@ go run ./scripts/bench read       # SQLite okuyucu ölçekleme testi
 <summary>Ölçüm sonuçları ve mimari karşılaştırma</summary>
 
 - **LongMemEval-S / LoCoMo:** [`docs/benchmarks/`](../benchmarks/) altındaki JSON çıktıları `88.9% hit@1` (470 soru), `88.2% hit@1` / `97.2% R@5` (500 soru) ve LoCoMo `71.9% hit@1` gösterir.
-- **Token maliyeti (`Bench` A/B):** belleksiz 126,222 token'a karşı 53,558; 11 dönüşümlü koşuda 103,443'e karşı 52,815 (**`58%` daha az token**).
+- **Token maliyeti (`Bench` A/B):** belleksiz 126,222 token'a karşı 53,558 (**`58%` daha az token**); 11 dönüşümlü koşuda 103,443'e karşı 52,815 (**`~49%` daha az token**).
 - **Gerçek depo gecikmesi (2,419–2,754 oturum, 179k–358k ileti, 1.9–5.7 GB):** 0.7–0.8 ms süreç içi medyan arama (LongMemEval-S yığınlarında ~15 ms), tazelik denetimi dahil CLI uçtan uca `~0.2–0.25 s`, değişiklik yokken `~50 ms`, ham boyutun ~`4%`ü kadar dizin (5.7 GB üzerinde 232 MB; 19k oturumda sıkıştırılmış 185 MB).
 
 | Model | Kurulum öncesi geçmiş | Yakalama adımı | Çalışma zamanı bağımlılığı | Dosya kurtarma |
@@ -453,4 +453,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0fde5d46c4d9ebdb -->
+<!-- source-sha256: fbedb50a27996275 -->

@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "找回解决问题的那次会话", "description": "怎么在整台机器的所有智能体里同时搜聊天记录：按你记得的那个词搜，而不是按你记不清的话题搜，然后用会话 id 继续那次对话。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/find-a-session.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/find-a-session.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-12-29"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "找回解决问题的那次会话", "description": "怎么在整台机器的所有智能体里同时搜聊天记录：按你记得的那个词搜，而不是按你记不清的话题搜，然后用会话 id 继续那次对话。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/find-a-session.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/find-a-session.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "找回解决问题的那次会话", "item": "https://vshulcz.github.io/deja-vu/zh/guide/find-a-session.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "怎么找到修复某个问题时的那次会话？", "acceptedAnswer": {"@type": "Answer", "text": "按你记得最清楚的东西搜——一条报错原文、一个函数名、一个文件路径或一个旗标。这些内容在会话记录里是原样保存的，哪怕你已经忘了当时用的是哪个工具、哪个项目、哪个月。"}}, {"@type": "Question", "name": "能在跑那次会话的智能体里重新打开它吗？", "acceptedAnswer": {"@type": "Answer", "text": "deja 读的五十七个智能体里有四十三个可以：deja resume <id> 把 id 交回给那个智能体，对话就在那里继续。其余的没有自己的恢复入口。"}}, {"@type": "Question", "name": "只记得大概是什么时候怎么办？", "acceptedAnswer": {"@type": "Answer", "text": "时间只是提示，不是过滤器：查询里带日期会把最近的会话往前排，但不会藏掉更早的；deja last 还能按项目、角色或智能体列出最近的会话。"}}]}</script>
 </head>
@@ -85,7 +85,7 @@
 
 <p>问题修好了，报错也记得大概。但不记得当时用的是 Claude Code 还是 Codex、在哪个项目下、是三周前还是三个月前——而智能体自己的历史列表只是一堵标题墙，一次只有一个工具，倒序排着。整台机器上没有任何东西能把它们全部放在一起搜。</p>
 
-<h2>按记得最清楚的那个词搜</h2>
+<h2 id="search-by-word">按记得最清楚的那个词搜</h2>
 <p>不是话题，是词。一条报错原文、一个函数名、一个文件路径、一个旗标。这些内容在会话记录里是原样保存的，也正是它们能把你要的那次会话，从几十个讨论同一主题的会话里分出来：</p>
 <pre>$ deja "refresh token"
 [claude] api   · Jul 8 · 8f31c0a9 — 2 matches
@@ -95,10 +95,10 @@
   refresh token cookie needed SameSite=Lax in local callback flow</pre>
 <p>多个词之间是 AND 关系，加引号要求整句完全一致，而没有精确命中时，搜索会退回到词形变化和近似拼写，而不是直接返回空。工具那一列比看上去更重要：你要找的那次会话，往往就在你没想起来的那个工具里。</p>
 
-<h2>或者边打字边搜</h2>
+<h2 id="search-as-you-type">或者边打字边搜</h2>
 <p>在终端里单独运行 <code>deja</code>，打开的是同一个搜索的全屏界面。每敲一个字结果就更新一次，顶上那排智能体标签显示每个智能体各命中多少，按 <code>a</code> 只看其中一个。<code>tab</code> 在「这个项目」「所有项目」和「Deleted」之间切换，Deleted 里是智能体自己已经删掉、deja 还留着的会话。输入框也认筛选词：<code>codex:</code> 只看一个智能体，<code>today</code>、<code>yesterday</code>、<code>week</code>、<code>month</code> 限定时间，<code>in:api</code> 只看一个项目。这里什么都没搜到时，界面会列出搜得到的其他项目，或者给出你历史里用的拼写。打开一个会话后，<code>/</code> 在会话里找词，<code>]</code> 和 <code>[</code> 在你问过的问题之间跳。输入框为空时按 <code>↑</code>，能找回之前搜过的内容。</p>
 
-<h2>不靠猜地收窄范围</h2>
+<h2 id="narrow-it-down">不靠猜地收窄范围</h2>
 <ul>
 <li><code>--harness claude</code>、<code>--project api-gateway</code>——确定的时候再用，而且只在确定的时候用。</li>
 <li><code>--since 30d</code>——硬过滤器。查询里带日期是更柔和的版本：它把最近的会话往前排，但不藏掉更早的，因为「我记得大概是春天」只是个提示，如果其实是四月，它不该把这个答案扔掉。</li>
@@ -106,7 +106,7 @@
 <li><code>deja last 20 --project api</code>——不带查询，只是列出一个项目里最近的会话。</li>
 </ul>
 
-<h2>读完，然后接着聊</h2>
+<h2 id="read-and-resume">读完，然后接着聊</h2>
 <p>一条命中会给你一个会话 id，拿它可以这样用：</p>
 <pre>deja show 8f31c0a9      # 读那次会话
 deja ctx  8f31c0a9      # 一份 Markdown 摘要，粘到你正在做的事情里
@@ -114,7 +114,7 @@ deja resume 8f31c0a9    # 在跑那次会话的智能体里重新打开</pre>
 <p><code>resume</code> 把 id 交回给拥有那次会话的智能体，并带上项目目录，让那个智能体自己的列表收窄到这一个。deja 读的五十七个智能体里有四十三个可以这样恢复。剩下十四个——aider、CodeArts Desktop、Cherry Studio、DeepSeek Harness、Doubao、FreeHand、JetBrains AI Assistant、PI-Desktop、Pi Roam、TeleAgent、VS Code Copilot Chat、Windsurf / Devin Desktop、Zenflow 和 Zed——deja 给不出它们的恢复命令，会直说，而不是假装可以。Roo Code 一半一半：它命令行创建的任务用 <code>roo --session-id</code>，编辑器里的任务回到编辑器里打开。Reasonix 能恢复它的命令行在某个工作区里开的会话，桌面应用里的会话要回桌面应用打开。</p>
 <p>id 按前缀匹配，所以结果里打印的八个字符就够输入了。在界面里连这个都不用敲：<code>↵</code> 在匹配处打开会话，<code>r</code> 在它原来的智能体里恢复，<code>o</code> 换一个智能体接着做。</p>
 
-<h2>答案是一条命令而不是一次会话的时候</h2>
+<h2 id="when-its-a-command">答案是一条命令而不是一次会话的时候</h2>
 <p>很多时候你要的不是那段对话，而是里面的一句话：</p>
 <pre>deja how "docker compose up"    # 这个项目实际用的启动命令
 deja fix "pq: too many connections"   # 那个报错之后跑过什么、在哪里真正修好了

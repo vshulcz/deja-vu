@@ -8,6 +8,7 @@
 <meta name="description" content="Claude Code 的会话记录在 ~/.claude/projects 下：怎么删一个、删一个项目、全删，cleanupPeriodDays 会自动删掉什么，以及删掉之后失去什么。">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/session-files-on-disk.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/session-files-on-disk.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
 <meta property="og:type" content="article">
@@ -34,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "怎么删 Claude Code 的会话文件", "description": "Claude Code 的会话记录在 ~/.claude/projects 下：怎么删一个、删一个项目、全删，cleanupPeriodDays 会自动删掉什么，以及删掉之后失去什么。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/session-files-on-disk.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/session-files-on-disk.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "怎么删 Claude Code 的会话文件", "description": "Claude Code 的会话记录在 ~/.claude/projects 下：怎么删一个、删一个项目、全删，cleanupPeriodDays 会自动删掉什么，以及删掉之后失去什么。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/session-files-on-disk.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/session-files-on-disk.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "会话文件怎么删", "item": "https://vshulcz.github.io/deja-vu/zh/guide/session-files-on-disk.html"}]}</script>
 </head>
 <body>
@@ -84,7 +85,7 @@
 <p>智能体跑的每一次会话，都会在进行时写到磁盘上。Claude Code 把 JSONL 放在 <code>~/.claude/projects</code>，一个项目一个目录、一个会话一个文件；Codex 写在 <code>~/.codex/sessions/**/rollout-*.jsonl</code>；Cursor 把聊天放进 SQLite 数据库。其余工具见<a href="where-sessions-are-stored.html">历史文件在哪里</a>。</p>
 <p>在它们变大之前，没有人会告诉你这些文件存在——下面那台笔记本上是 875 个文件、1.6 GB，其中单个文件有 586 MB。</p>
 
-<h2>怎么删</h2>
+<h2 id="how-to-delete-them">怎么删</h2>
 <p>没有专门的命令：会话就是文件，删掉文件就是全部操作。目录名是把工作目录的斜杠换成短横线，文件名就是会话 id。</p>
 <pre data-nosnippet># 先看看有什么，最新的在前
 ls -t ~/.claude/projects/-Users-you-project/*.jsonl
@@ -103,7 +104,7 @@ rm -rf ~/.claude/projects/*
 { "cleanupPeriodDays": 7 }</pre>
 <p>三件事和多数人的预期不一样。删掉的会话会立刻从 <code>claude --resume</code> 的列表里消失——那个列表就是读这些文件生成的。你的提问历史是另一个文件 <code>~/.claude/history.jsonl</code>，不删它就还在。而且没有归档：<code>--resume</code> 里不见了的会话，是被 <code>cleanupPeriodDays</code> 清掉的，文件是删了，不是存到别处了。</p>
 
-<h2>它们到底能长到多大</h2>
+<h2 id="how-big-they-get">它们到底能长到多大</h2>
 <p>一位开发者的 <code>~/.claude/projects</code>：十三个项目，两个月的高强度日常使用。</p>
 <table>
 <tr><th>指标</th><th>数值</th></tr>
@@ -118,17 +119,17 @@ rm -rf ~/.claude/projects/*
 <pre>du -sh ~/.claude/projects
 find ~/.claude/projects -name '*.jsonl' -size +50M</pre>
 
-<h2>文件里面是什么</h2>
+<h2 id="whats-inside">文件里面是什么</h2>
 <p>Claude Code 的会话文件是 JSON Lines：一行一个 JSON 对象，会话进行时不断追加。每条记录带着角色、时间戳、会话 id 和内容——你的提问、助手的回复，或者一次工具调用及其结果。Codex、Copilot CLI 和 Antigravity 用的是同样的一行一条结构、不同的字段名；Cursor、Zed、Goose 和 Hermes 用的是 SQLite。<a href="../../registry/README.html">格式登记表</a>逐字段记录了每一种。</p>
 <p>两个值得知道的后果。它是纯文本，所以 <code>grep</code> 能用，你自己写的工具也能用。以及它是原样记录：终端里滚过去的东西都在里面，包括命令打印出来的任何内容——请把这个目录当成你的 shell 历史来对待。</p>
 
-<h2>Claude Code 会替你删</h2>
+<h2 id="claude-code-deletes-them">Claude Code 会替你删</h2>
 <p>默认情况下，Claude Code 只保留 <b>30 天</b>，之后自行删除——设置项是 <code>~/.claude/settings.json</code> 里的 <code>cleanupPeriodDays</code>。清理时不会有任何提示；人们通常是在 <code>--resume</code> 里找不到六月那次会话时才发现。想让文件留下来，就在这个月过去之前把数字调大：</p>
 <pre>{ "cleanupPeriodDays": 3650 }</pre>
 <p>deja 索引过的内容会留下：被清理掉的记录仍然可以搜到，因为索引不跟着某一个文件一起消失——只有 <code>deja forget</code> 会有意地把一个会话丢掉。但文件本身确实没了，<code>--resume</code> 也跟着没了，除非你把它放回去：交互界面（不带参数运行 <code>deja</code>）的 Deleted 标签列出 deja 还留着的会话，按 <code>R</code> 就把一个会话写回 <code>--resume</code> 能找到的地方，<code>deja resume &lt;id&gt; --write-back</code> 也一样。</p>
 <p>这个清理是 Claude Code 自己做的，不是 cron，而且在客户端无法确定保留期时会暂停——这就是为什么上面那台按默认设置的机器上，仍然留着 69 个超过 31 天的文件。别把这当成安全：文档写的行为是 30 天后删除，清理真正跑起来的那天，六月那次会话就没了。</p>
 
-<h2>自己删可以吗</h2>
+<h2 id="safe-to-delete">自己删可以吗</h2>
 <p>可以，智能体不会因此出问题。你失去的是：</p>
 <ul>
 <li><b>恢复会话。</b><code>claude --resume</code> 的列表就是读这些文件来的，删一个就少一个。</li>
@@ -143,7 +144,7 @@ find ~/.claude/projects -name '*.jsonl' -size +100M -ls
 rm -rf ~/.claude/projects/-Users-you-old-project</pre>
 <p>按时间删是最诱人也最该避免的做法：越老的会话恰恰是你已经不记得的那些，按每字节的价值算，它们最值钱。</p>
 
-<h2>让它们有用，而不只是占地方</h2>
+<h2 id="make-them-useful">让它们有用，而不只是占地方</h2>
 <p>这些文件已经是你解决过的每一个问题的完整记录，缺的只是一个入口——从 875 个文件里找出该打开的那 300 KB，没人会手动做这件事。</p>
 <pre>curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
 deja install --auto</pre>

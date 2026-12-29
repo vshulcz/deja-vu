@@ -36,8 +36,23 @@
   });
 
   /* anchors on h2 */
-  art.querySelectorAll('h2').forEach(function(h){
-    if(!h.id)h.id=h.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  function slugifyHeading(text,used,idx){
+    var base=(text||'').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'');
+    if(!base)base='section-'+idx;
+    var id=base,n=2;
+    while(used[id]){id=base+'-'+n;n++}
+    used[id]=true;
+    return id;
+  }
+  var usedHeadIDs={};
+  art.querySelectorAll('h2').forEach(function(h,idx){
+    var label=h.textContent.trim();
+    h.setAttribute('data-toc-label',label);
+    if(!h.id||usedHeadIDs[h.id]){
+      h.id=slugifyHeading(h.id||label,usedHeadIDs,idx+1);
+    }else{
+      usedHeadIDs[h.id]=true;
+    }
     var a=document.createElement('a');
     a.className='hlink';a.href='#'+h.id;a.textContent=' #';a.setAttribute('aria-label','link to section');
     h.appendChild(a);
@@ -94,6 +109,9 @@
   /* ── say that the guide can be searched ────────────────────────────── */
   var docLang=(document.documentElement.lang||'en').toLowerCase();
   var isRu=docLang.indexOf('ru')===0,isZh=docLang.indexOf('zh')===0;
+  var brandLink=document.querySelector('nav a.brand');
+  var rootPrefix=brandLink?brandLink.getAttribute('href'):'../';
+  if(rootPrefix.slice(-1)!=='/')rootPrefix+='/';
   (function(){
     var nav=document.querySelector('nav .spacer');
     if(!nav)return;
@@ -110,9 +128,6 @@
     if(gh){
       gh.className='nav-cta';
       gh.innerHTML='<span class="star-ic" aria-hidden="true">★</span>GitHub';
-      var homeLink=nav.parentNode.querySelector('a.brand');
-      var rootPrefix=homeLink?homeLink.getAttribute('href'):'../';
-      if(rootPrefix.slice(-1)!=='/')rootPrefix+='/';
       if(!nav.parentNode.querySelector('a[href*="view/"]')){
         var demo=document.createElement('a');
         demo.className='lnk';
@@ -131,9 +146,6 @@
       cta.className='star-cta';
       art.appendChild(cta);
     }
-    var homeLink=document.querySelector('nav a.brand');
-    var rootPrefix=homeLink?homeLink.getAttribute('href'):'../';
-    if(rootPrefix.slice(-1)!=='/')rootPrefix+='/';
     var cmdText='npx @vshulcz/deja-vu install --auto';
     var leadTxt=isRu?'Установка за 10 секунд, индекс за 10.':isZh?'十秒安装，十秒建索引。':'Ten seconds to install, ten to index.';
     var starTxt=isRu?'★ Поставить звезду на GitHub':isZh?'★ 在 GitHub 上点 Star':'★ Star deja-vu on GitHub';
@@ -263,11 +275,20 @@
     var toc=document.createElement('div');
     toc.className='toc';toc.setAttribute('role','navigation');
     toc.setAttribute('aria-label','on this page');
-    toc.innerHTML='<div class="grp">On this page</div>'+heads.map(function(h){
-      return '<a href="#'+h.id+'">'+h.firstChild.textContent.trim()+'</a>';
-    }).join('')+
-    '<div class="toc-cta"><a class="toc-gh" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a>'+
-    '<a class="toc-demo" href="'+rootPrefix+'view/">Live browser demo →</a></div>';
+    var grp=document.createElement('div');
+    grp.className='grp';grp.textContent='On this page';
+    toc.appendChild(grp);
+    heads.forEach(function(h){
+      var a=document.createElement('a');
+      a.href='#'+h.id;
+      a.textContent=h.getAttribute('data-toc-label')||h.textContent.replace(/\s*#$/,'').trim();
+      toc.appendChild(a);
+    });
+    var ctaBox=document.createElement('div');
+    ctaBox.className='toc-cta';
+    ctaBox.innerHTML='<a class="toc-gh" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a>'+
+      '<a class="toc-demo" href="'+rootPrefix+'view/">Live browser demo →</a>';
+    toc.appendChild(ctaBox);
     document.querySelector('.doc').appendChild(toc);
 
     var links=[].slice.call(toc.querySelectorAll('a'));
@@ -324,12 +345,24 @@
           var d=new DOMParser().parseFromString(html,'text/html');
           var a=d.querySelector('.doc article');
           if(!a)return [];
+          var pUsed={},h2Idx=0;
           return [].slice.call(a.querySelectorAll('h1,h2')).map(function(h){
             var body='',n=h.nextElementSibling;
             while(n&&!/^H[12]$/.test(n.tagName)){body+=' '+n.textContent;n=n.nextElementSibling}
-            var id=h.id||h.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-            return {page:pair[1],url:pair[0]+(h.tagName==='H1'?'':'#'+id),
-                    title:h.textContent.replace(/\s*#$/,'').trim(),body:body.slice(0,600)};
+            var title=h.textContent.replace(/\s*#$/,'').trim();
+            var url=pair[0];
+            if(h.tagName==='H2'){
+              h2Idx++;
+              var id=h.id;
+              if(!id||pUsed[id]){
+                id=slugifyHeading(id||title,pUsed,h2Idx);
+              }else{
+                pUsed[id]=true;
+              }
+              url+='#'+id;
+            }
+            return {page:pair[1],url:url,
+                    title:title,body:body.slice(0,600)};
           });
         }).catch(function(){return []});
       })).then(function(all){docs=[].concat.apply([],all).concat(sidePages);return docs});

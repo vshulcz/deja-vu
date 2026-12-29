@@ -2,6 +2,8 @@ package main
 
 import (
 	"html"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -162,6 +164,25 @@ func inline(s string) string {
 	s = reLink.ReplaceAllStringFunc(s, func(m string) string {
 		g := reLink.FindStringSubmatch(m)
 		href := g[2]
+		// Registry pages sit at docs/registry/*.html, so links escaping above
+		// docs/ break on GitHub Pages. Point them at the GitHub tree/blob.
+		if strings.HasPrefix(href, "../../") && !strings.Contains(href, "://") {
+			pathPart, frag, hasFrag := strings.Cut(strings.TrimPrefix(href, "../../"), "#")
+			cleanRel := strings.TrimSuffix(pathPart, "/")
+			kind := "blob"
+			if info, err := os.Stat(filepath.FromSlash(cleanRel)); err == nil {
+				if info.IsDir() {
+					kind = "tree"
+				}
+			} else if filepath.Ext(cleanRel) == "" {
+				kind = "tree"
+			}
+			target := "https://github.com/vshulcz/deja-vu/" + kind + "/main/" + pathPart
+			if hasFrag {
+				target += "#" + frag
+			}
+			return `<a href="` + target + `">` + g[1] + "</a>"
+		}
 		// Registry pages link to each other as .md; the reader is on HTML.
 		if strings.HasSuffix(href, ".md") && !strings.Contains(href, "://") {
 			href = strings.TrimSuffix(href, ".md") + ".html"

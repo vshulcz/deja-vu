@@ -224,7 +224,7 @@
 </ul>
 
 <h2>The part that is not about this harness</h2>
-<p>The index covers all 56 supported coding agents on the machine — <a href="where-sessions-are-stored.html">each in its own format</a> — so a decision or fix from Claude Code, Codex, Cursor, or opencode answers a question asked in FreeHand. Indexing and search stay local, and credentials are stripped as the index is built (<a href="privacy.html">privacy</a>).</p>
+<p>The index covers all 57 supported coding agents on the machine — <a href="where-sessions-are-stored.html">each in its own format</a> — so a decision or fix from Claude Code, Codex, Cursor, or opencode answers a question asked in FreeHand. Indexing and search stay local, and credentials are stripped as the index is built (<a href="privacy.html">privacy</a>).</p>
 
 <h2>Repository memory &amp; handoff</h2>
 <p>Share vetted project decisions, gotchas, and handoffs through a dedicated team git repository (<code>deja team init --remote &lt;url&gt;</code>, <code>deja remember --scope team</code>, <code>deja team sync</code>). Entries are scrubbed before write, stored in per-member JSONL shards under <code>~/.config/deja/teams/</code>, and loaded with trust tiers (<code>{"activations":{"auto":{"team":false}}}</code> in the trust policy keeps them out of hooks). See <a href="team-memory.html">team memory</a>.</p>

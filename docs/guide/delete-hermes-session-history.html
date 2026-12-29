@@ -31,7 +31,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Delete Hermes session history", "description": "Hermes stores its conversations in ~/.hermes/state.db and profile state.db files. Remove one session with hermes sessions delete or clear the database cleanly.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-hermes-session-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-hermes-session-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Delete Hermes session history", "description": "Hermes stores its conversations in ~/.hermes/state.db and profile state.db files. Remove one session with hermes sessions delete or clear the database cleanly.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-hermes-session-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-hermes-session-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Delete Hermes session history", "item": "https://vshulcz.github.io/deja-vu/guide/delete-hermes-session-history.html"}]}</script>
 </head>
 <body>
@@ -220,10 +220,13 @@ hermes -p &lt;profile&gt; sessions delete &lt;session-id&gt;</pre>
 
 <h2>How to delete all of it</h2>
 <p>With Hermes closed, removing <code>state.db</code> (and any <code>-wal</code> or <code>-shm</code> files beside it) clears every session in the default store:</p>
-<pre data-nosnippet>cd "${HERMES_HOME:-$HOME/.hermes}"
-rm -f state.db state.db-wal state.db-shm</pre>
-<p>To clear every named profile's history as well:</p>
-<pre data-nosnippet>rm -f "${HERMES_HOME:-$HOME/.hermes}"/profiles/*/state.db*</pre>
+<pre data-nosnippet>cd "${HERMES_HOME:-$HOME/.hermes}" &amp;&amp; {
+  ls -l state.db state.db-wal state.db-shm 2&gt;/dev/null
+  rm -f state.db state.db-wal state.db-shm
+}</pre>
+<p>To clear a single named profile (or inspect every profile first before deleting), list only the SQLite database and its WAL/SHM files — avoid <code>state.db*</code> so a backup like <code>state.db.bak</code> beside the database is not swept up, and keep backups outside the profile directory:</p>
+<pre data-nosnippet>ls -l "${HERMES_HOME:-$HOME/.hermes}"/profiles/&lt;profile&gt;/state.db "${HERMES_HOME:-$HOME/.hermes}"/profiles/&lt;profile&gt;/state.db-wal "${HERMES_HOME:-$HOME/.hermes}"/profiles/&lt;profile&gt;/state.db-shm 2&gt;/dev/null
+rm -f "${HERMES_HOME:-$HOME/.hermes}"/profiles/&lt;profile&gt;/state.db "${HERMES_HOME:-$HOME/.hermes}"/profiles/&lt;profile&gt;/state.db-wal "${HERMES_HOME:-$HOME/.hermes}"/profiles/&lt;profile&gt;/state.db-shm</pre>
 <p>Removing <code>state.db</code> does not touch <code>config.yaml</code>, your installed plugins under <code>~/.hermes/plugins/</code>, or the curated notes in <code>MEMORY.md</code>. <code>deja delete</code> refuses Hermes sessions rather than editing <code>state.db</code>; use <code>hermes sessions delete</code> for the source store and <code>deja forget &lt;id&gt;</code> to drop a session from deja's index.</p>
 
 <h2>What you lose</h2>

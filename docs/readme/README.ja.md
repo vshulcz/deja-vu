@@ -400,7 +400,7 @@ go run ./scripts/bench read       # SQLite ストアパーサスケーリング�
 <summary>実測結果と方式比較</summary>
 
 - **LongMemEval-S / LoCoMo：** [`docs/benchmarks/`](../benchmarks/) のチェックイン済み JSON 結果で、88.9% hit@1（470 問）、88.2% hit@1 / 97.2% R@5（500 問）、LoCoMo `71.9% hit@1` を記録。
-- **タスク別トークンコスト（`Bench` A/B）：** メモリなし 126,222 tokens に対し 53,558 tokens、交互 11 試行でも 52,815 vs 103,443 tokens（**`58%` 削減**）。
+- **タスク別トークンコスト（`Bench` A/B）：** メモリなし 126,222 tokens に対し 53,558 tokens（**`58%` 削減**）、交互 11 試行では 52,815 vs 103,443 tokens（**`~49%` 削減**）。
 - **実測ストア遅延（2,419–2,754 セッション・179k–358k メッセージ・1.9–5.7 GB）：** プロセス内検索中央値 0.7–0.8 ms（LongMemEval-S 長大コーパスで約 ~15 ms）、CLI 全体（鮮度確認込み）`~0.2–0.25 s`、差分なし鮮度確認 `~50 ms`、インデックス容量比 `4%`（5.7 GB に対し 232 MB、19k セッション圧縮後 185 MB）。
 
 | アーキテクチャ | 導入前の既存履歴 | キャプチャ処理 | ランタイム依存 | ファイル復元 |
@@ -452,4 +452,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0fde5d46c4d9ebdb -->
+<!-- source-sha256: fbedb50a27996275 -->

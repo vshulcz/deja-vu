@@ -392,7 +392,7 @@ go run ./scripts/bench read       # SQLite store parser scaling benchmark
 <summary>Measurements and architectural comparison</summary>
 
 - **LongMemEval-S / LoCoMo:** Checked-in JSON artifacts under [`docs/benchmarks/`](docs/benchmarks/) record `88.9% hit@1` (470-question), `88.2% hit@1` / `97.2% R@5` (500-question), and LoCoMo `71.9% hit@1`.
-- **Task token cost (`Bench` A/B):** 53,558 vs 126,222 tokens without memory; 52,815 vs 103,443 in alternated 11-run trials (`58%` fewer tokens).
+- **Task token cost (`Bench` A/B):** 53,558 vs 126,222 tokens without memory (`58%` fewer tokens); 52,815 vs 103,443 in alternated 11-run trials (`~49%` fewer tokens).
 - **Measured store latency (2,419–2,754 sessions, 179k–358k messages, 1.9–5.7 GB):** 0.7–0.8 ms median in-process lookup (`~15 ms` on LongMemEval-S haystacks), `~0.2–0.25 s` CLI end-to-end (including store freshness check), `~50 ms` no-op freshness check, `4%` index footprint (232 MB on 5.7 GB; 185 MB compressed on 19k sessions).
 
 | Model | History before install | Capture step | Runtime dependency | File recovery |

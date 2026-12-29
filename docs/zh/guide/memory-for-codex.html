@@ -8,6 +8,7 @@
 <meta name="description" content="如何让 Codex CLI 查到这台机器上每个编程智能体的会话：MCP 服务器、需要你批准的钩子，以及插件市场。">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/memory-for-codex.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/memory-for-codex.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-codex.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/memory-for-codex.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/memory-for-codex.html">
 <meta property="og:type" content="article">
@@ -34,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "给 Codex CLI 加记忆", "description": "如何让 Codex CLI 查到这台机器上每个编程智能体的会话：MCP 服务器、需要你批准的钩子，以及插件市场。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-codex.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-codex.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "给 Codex CLI 加记忆", "description": "如何让 Codex CLI 查到这台机器上每个编程智能体的会话：MCP 服务器、需要你批准的钩子，以及插件市场。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-codex.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-codex.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "给 Codex CLI 加记忆", "item": "https://vshulcz.github.io/deja-vu/zh/guide/memory-for-codex.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "怎么给 Codex CLI 加记忆？", "acceptedAnswer": {"@type": "Answer", "text": "跑 deja install codex-auto，把 MCP 服务器连同钩子一起写进 ~/.codex/config.toml，然后在 /hooks 里批准一次钩子。"}}, {"@type": "Question", "name": "Codex CLI 的会话存在哪里？", "acceptedAnswer": {"@type": "Answer", "text": "在 ${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*.jsonl 下，你敲过的提示词放在旁边的 history.jsonl 里。"}}, {"@type": "Question", "name": "装好 Codex 钩子之后为什么什么都没发生？", "acceptedAnswer": {"@type": "Answer", "text": "Codex 不会运行没给它看过的钩子。打开 Codex，在 /hooks 里批准一次；在那之前什么都不会跑，codex exec 也一样。"}}]}</script>
 </head>
@@ -86,13 +87,13 @@
 <p>Codex CLI 会记下每个会话，然后把下一个会话开成空的。rollout 文件还在磁盘上，同一周里你在另一个智能体里做的事也还在。</p>
 <div class="term-shot"><img src="../../assets/demo.gif" alt="同一问题问两次：没有记忆时智能体一无所知，接入 deja 后直接引用 8 个月前敲定的方案" loading="lazy"><p class="cap">接入 deja 前后同一提示词的对比 —— 本地 BM25 跨会话召回，不调用任何模型</p></div>
 
-<h2>全部记忆就是 AGENTS.md</h2>
+<h2 id="agents-md">全部记忆就是 AGENTS.md</h2>
 <p>Codex 在会话开始时读 <code>AGENTS.md</code>——仓库里的那份，以及对所有项目生效的 <code>~/.codex/AGENTS.md</code>——这就是它仅有的记忆。它没有自动提炼记忆的功能，也不会替你追加任何内容；除了你自己写进那个文件的，什么都带不到下一个会话。</p>
 
-<h2>Codex 已经有的部分</h2>
+<h2 id="what-codex-already-has">Codex 已经有的部分</h2>
 <p>rollout 放在 <code>${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*.jsonl</code> 下，你敲过的提示词放在旁边的 <code>history.jsonl</code> 里。完整，但没有任何东西读它。<a href="../../registry/codex.html">Codex 的会话文件是怎么读的</a>里有格式，以及解析它时踩过的坑。</p>
 
-<h2>接上召回</h2>
+<h2 id="wire-in-recall">接上召回</h2>
 <pre>deja install codex-auto</pre>
 <p>这会把 deja MCP 服务器写进 <code>~/.codex/config.toml</code>，同时写入把召回送进会话的钩子：会话开始时、每次提问时、执行命令或补丁之前、命令失败之后、压缩之前，以及会话结束时。只装服务器用 <code>deja install codex</code>。</p>
 <p>在你怀疑有 bug 之前先知道一点：Codex 不会运行没给它看过的钩子。打开 Codex，在 <code>/hooks</code> 里批准一次，否则磁盘上的文件看起来全都对，记忆却一条也送不到——<code>codex exec</code> 也一样。</p>
@@ -105,15 +106,15 @@ codex plugin add deja-vu@deja-vu</pre>
 # 或者
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh</pre>
 
-<h2>为什么这在 Codex 里比多数智能体更要紧</h2>
+<h2 id="why-this-matters-more-in-codex">为什么这在 Codex 里比多数智能体更要紧</h2>
 <p>Codex 的会话短而多——一天的活分散在十几个 rollout 文件里，而不是一条长线程。于是你周二定下的那件事，靠翻很难找到，靠搜索却很容易。<a href="find-a-session.html">找回解决问题的那次会话</a>讲的就是命令这一侧。</p>
 <p>Codex 还会在压缩之前把会话记录交给钩子，所以这里的工作上下文可以恢复：deja 留下任务、涉及的文件，以及每条命令和它是否成功，并在摘要之后的下一轮交还一次。见<a href="../../guide/after-compaction.html">压缩之后</a>。</p>
 
-<h2>和这个 harness 无关的那一半</h2>
+<h2 id="the-harness-independent-half">和这个 harness 无关的那一半</h2>
 <p>索引覆盖这台机器上每个智能体的转录——今天是五十七个，<a href="where-sessions-are-stored.html">各有各的格式</a>——所以在一个工具里找到的修法，能回答在另一个工具里提的问题，包括这一切装上来之前的会话。这就是选择索引、而不是选择边用边记的原因。</p>
 <p>这里没有任何东西在写记忆，所以也就没有什么能凭空编进你的历史里；建索引和检索都在本地，凭据在建索引时就被脱敏（<a href="../../guide/privacy.html">隐私说明</a>）。每次提问注入上限 1536 字节，每次工具调用约 4 KB——<a href="../../guide/token-cost.html">记忆要花多少 token</a> 里有实测对比。</p>
 
-<h2>仓库共享记忆与跨智能体交接</h2>
+<h2 id="team-memory-and-handoff">仓库共享记忆与跨智能体交接</h2>
 <p>通过独立的团队 Git 仓库共享已验证的工程决策、踩坑与交接记录（<code>deja team init --remote &lt;url&gt;</code>、<code>deja remember --scope team</code>、<code>deja team sync</code>）。条目写入前自动脱敏，保存在 <code>~/.config/deja/teams/</code> 下的按成员分片 JSONL 中；也可在信任策略中配置 <code>{"activations":{"auto":{"team":false}}}</code> 关闭自动钩子注入。见<a href="team-memory.html">团队共享记忆</a>。</p>
 <p>中途切换工具时，运行 <code>deja handoff --to &lt;agent&gt;</code>（或通过 MCP 调用 <code>handoff</code>）即可把当前目标、已定决策、改动文件、已通过检查和待办事项直接交给另一个智能体。</p>
 

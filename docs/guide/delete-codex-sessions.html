@@ -210,17 +210,15 @@
 <div class="save-first"><b>Before you delete <code>~/.codex/sessions</code>:</b> run <code>deja doctor</code> to check rollout sizes, then index locally with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> before removing files. Use <code>D</code> in the TUI or <code>deja delete &lt;id&gt;</code> for safe single-session deletion; once a rollout is gone from <code>codex resume</code>, <code>deja resume &lt;id&gt; --write-back</code> or <code>R</code> in the Deleted tab puts it back.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu doctor</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
 
 <h2 id="how-to-delete-codex-sessions">How to delete or purge Codex sessions</h2>
-<p>Unlike Claude Code's <code>claude purge</code> (formerly <code>claude project purge</code>), Codex CLI has no <code>codex purge</code> command for a whole directory. Current Codex has a command for one session, <code>codex delete &lt;id&gt;</code>, and <code>codex archive &lt;id&gt;</code> to hide one without deleting it. Beyond that the sessions are files. The path is dated, so a day of work is a directory, and a rollout older than a week has been compressed to <code>.jsonl.zst</code>, which a pattern ending in <code>.jsonl</code> does not match.</p>
-<pre data-nosnippet># what is there, newest first
+<p>Unlike Claude Code's <code>claude purge</code> (formerly <code>claude project purge</code>), Codex CLI has no <code>codex purge</code> command for a whole directory. For one session, use <code>codex delete &lt;id&gt;</code> on supporting versions, or <code>codex archive &lt;id&gt;</code> to hide it without deleting it. Do not treat manual file removal as an equivalent or a workaround when <code>codex delete</code> refuses: Codex checks for forked histories and attached threads that still reference the session, so deleting <code>rollout-*&lt;id&gt;.jsonl*</code> or a whole date directory by hand can break surviving branches that share that history.</p>
+<p>The path is dated, so a day of work is a directory, and a rollout goes seven days without modification (<code>mtime</code>) before Codex compresses it to <code>.jsonl.zst</code>. A recently resumed older rollout stays uncompressed, and a pattern ending in <code>.jsonl</code> misses compressed files.</p>
+<pre data-nosnippet># preferred for one session (checks forks and attached threads)
+codex delete &lt;id&gt;
+
+# inspect what is on disk, newest first
 ls -t ~/.codex/sessions/*/*/*/rollout-*.jsonl* | head
 
-# one session
-rm ~/.codex/sessions/2026/09/15/rollout-*&lt;id&gt;.jsonl*
-
-# one day
-rm -rf ~/.codex/sessions/2026/09/15
-
-# every session, including the ones Codex archived
+# wipe every session, including archived ones (manual, destructive)
 rm -rf ~/.codex/sessions ~/.codex/archived_sessions
 
 # your prompts, which the lines above do not touch
