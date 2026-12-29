@@ -41,7 +41,7 @@ sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 56 のコーディングエージェントを横断する語彙＋構造検索
+$ deja "jwt refresh token"             # 57 のコーディングエージェントを横断する語彙＋構造検索
 $ deja handoff --to codex              # 目標・合意事項・残タスクを別エージェントへ引き継ぎ
 $ deja sync ssh devbox                 # 暗号化されたセッション履歴と記憶を SSH でマシン間同期
 $ deja restore internal/auth/jwt.go    # git commit 前に上書きされた編集スパンを復元
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # 該当行を記述・変更したセッ
 
 コーディングエージェントはすでにローカルの JSONL や SQLite（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes ほか対応エージェント）へ会話ログを書き出しています。`deja` はそれらをそのまま索引化して `~/.cache/deja` 配下の追記型転置インデックスへ格納し、ターミナル TUI、CLI、MCP サーバー、ライフサイクルフックから瞬時に引き出せるようにします。
 
-- **初日から過去履歴を遡及検索。** 常駐キャプチャデーモンも API キーも不要で、全 [56 のコーディングエージェント](#supported-harnesses) の既存セッションを即座に検索できます。
+- **初日から過去履歴を遡及検索。** 常駐キャプチャデーモンも API キーも不要で、全 [57 のコーディングエージェント](#supported-harnesses) の既存セッションを即座に検索できます。
 - **`/compact` やコンテキスト初期化後も文脈を維持。** コンパクション開始時にタスク・決定事項・変更ファイル・検証コマンドを記録し、次のターンで境界付きの復旧パケットを再注入します（[詳細](../compaction.md)）。
 - **エージェント間ハンドオフ（`deja handoff`）。** 目標・制約・変更ファイル・通過済みチェック・未完了作業を別ツールへ引き継ぎます。
 - **マシン間暗号化 SSH 同期（`deja sync ssh`）。** 1 つの SSH コマンドで手元の開発環境とリモート機の間で暗号化セッション差分・固定メモリ・削除マーカーを同期します。
@@ -239,7 +239,7 @@ $ deja "jwt refresh token"
 
 ## 対応エージェント
 
-全 56 のコーディングエージェントが同一のインデックス・CLI・MCP サーバーを共有します（`DEJA_*_ROOT` や各ツール独自の環境変数を尊重、[セッション形式レジストリ](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE のログは暗号化 DB にあるため、`deja install trae-ide` は会話ログを読み込まず MCP とスキル（IDE 設定後に `trae-ide-auto` でフック）を配線します。
+全 57 のコーディングエージェントが同一のインデックス・CLI・MCP サーバーを共有します（`DEJA_*_ROOT` や各ツール独自の環境変数を尊重、[セッション形式レジストリ](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE のログは暗号化 DB にあるため、`deja install trae-ide` は会話ログを読み込まず MCP とスキル（IDE 設定後に `trae-ide-auto` でフック）を配線します。
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; PI-Desktop &middot; Pi Roam &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
@@ -405,7 +405,7 @@ go run ./scripts/bench read       # SQLite ストアパーサスケーリング�
 
 | アーキテクチャ | 導入前の既存履歴 | キャプチャ処理 | ランタイム依存 | ファイル復元 |
 | --- | --- | --- | --- | --- |
-| **deja-vu**（ログ直接索引） | 56 のコーディングエージェント全履歴 | 不要 | 単一 Go バイナリ | `deja restore <path>` |
+| **deja-vu**（ログ直接索引） | 57 のコーディングエージェント全履歴 | 不要 | 単一 Go バイナリ | `deja restore <path>` |
 | 追記記録型 MCP サーバー | 導入時は空から開始 | 明示書き込み／モデル監視フック | 常駐ワーカー／LLM 呼び出し | 不可 |
 | 生ログ grep | 全ログ対象 | 不要 | 手動検索・高ノイズ | 不可 |
 
@@ -452,4 +452,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 71bcda70e955ddd9 -->
+<!-- source-sha256: 83d6380687453ac6 -->

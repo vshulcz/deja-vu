@@ -405,7 +405,7 @@ go run ./scripts/bench read       # benchmark de montée en charge des lecteurs 
 
 | Modèle | Historique antérieur à l'installation | Étape de capture | Dépendance d'exécution | Restauration de fichiers |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (index des transcriptions) | Dépôts complets sur 56 clients | Aucune | Binaire Go unique | `deja restore <path>` |
+| **deja-vu** (index des transcriptions) | Dépôts complets sur 57 clients | Aucune | Binaire Go unique | `deja restore <path>` |
 | Serveurs MCP d'enregistrement futur | Démarrent à vide | Écritures explicites / hooks d'observation | Démon en arrière-plan / appels LLM | Non |
 | Grep brut sur les transcriptions | Journaux complets | Aucune | Recherche manuelle, beaucoup de bruit | Non |
 
@@ -452,4 +452,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 71bcda70e955ddd9 -->
+<!-- source-sha256: 83d6380687453ac6 -->

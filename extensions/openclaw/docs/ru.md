@@ -10,7 +10,7 @@
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-Подключает к [OpenClaw](https://openclaw.ai) историю сессий 53 другого кодинг-агента (Claude Code, Codex, Cursor, Gemini, Zed и др.). Использует единый Go-бинарник `deja` и локальный BM25-индекс без LLM (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
+Подключает к [OpenClaw](https://openclaw.ai) историю сессий 56 других кодинг-агентов (Claude Code, Codex, Cursor, Gemini, Zed и др.). Использует единый Go-бинарник `deja` и локальный BM25-индекс без LLM (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
 
 ## Установка
 
@@ -88,7 +88,7 @@ openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
 
 | Полнота (Recall) | Расход токенов | Индексация и поиск |
 |---|---|---|
-| **97.2% R@5** на LongMemEval-S (88.9% hit@1 на 470 вопросах) | **на 58% меньше токенов** (на повторных задачах) | **13.6 с** на индекс 19,195 сессий / **0.7 мс** на поиск по 53 кодинг-агентам |
+| **97.2% R@5** на LongMemEval-S (88.9% hit@1 на 470 вопросах) | **на 58% меньше токенов** (на повторных задачах) | **13.6 с** на индекс 19,195 сессий / **0.7 мс** на поиск по 56 кодинг-агентовм |
 
 ## Память в репозитории и передача сессии (`handoff`)
 
@@ -102,4 +102,4 @@ openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 0d30b7cc72549e22 -->
+<!-- source-sha256: 133b4ae1e0e34ea5 -->
