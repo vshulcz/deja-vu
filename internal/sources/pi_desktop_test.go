@@ -166,3 +166,21 @@ func TestPiDesktopSwitchesAndLongRow(t *testing.T) {
 		t.Fatal("long row or switches not honoured")
 	}
 }
+
+func TestPiDesktopBoundedCompactionPlan(t *testing.T) {
+	root := isolateIngestioConformanceEnv(t)
+	t.Setenv("DEJA_PI_DESKTOP_ROOT", filepath.Join(root, "sessions"))
+	p := filepath.Join(PiDesktopRoot(), "session.jsonl")
+	data, err := os.ReadFile("../../fixtures/registry/pi-desktop/session.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, p, data)
+	got, stats := compactionCandidatesByIDObserved("pi-desktop", "session")
+	if len(got) != 1 || got[0].path != p || stats.DirEntries != 0 || stats.ProbeBytes != 0 {
+		t.Fatalf("lookup=%#v stats=%#v", got, stats)
+	}
+	if got, _ := compactionCandidatesByIDObserved("pi-desktop", "../session"); len(got) != 0 {
+		t.Fatalf("unexpected path traversal match")
+	}
+}
