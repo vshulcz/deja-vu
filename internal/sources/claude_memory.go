@@ -216,7 +216,9 @@ func claudeAutoMemoryRoots() []string {
 		}
 	}
 	if !claudePinned || os.Getenv("DEJA_QODER_ROOT") != "" {
-		add(filepath.Join(QoderRoot(), "projects"))
+		for _, r := range QoderProjectRoots() {
+			add(r)
+		}
 	}
 	return roots
 }

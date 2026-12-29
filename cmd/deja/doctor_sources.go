@@ -200,7 +200,7 @@ func collectDoctorSources(dir string) []doctorSourceRow {
 		}},
 		{"qwen", filepath.Join(sources.QwenRoot(), "projects"), []string{filepath.Join(sources.QwenRoot(), "projects")}, sources.QwenSessionFiles, sources.LoadQwen},
 		{"gigacode", filepath.Join(sources.GigaCodeRoot(), "projects"), []string{filepath.Join(sources.GigaCodeRoot(), "projects")}, sources.GigaCodeSessionFiles, sources.LoadGigaCode},
-		{"qoder", filepath.Join(sources.QoderRoot(), "projects"), []string{filepath.Join(sources.QoderRoot(), "projects")}, sources.QoderSessionFiles, sources.LoadQoder},
+		{"qoder", strings.Join(sources.QoderProjectRoots(), string(os.PathListSeparator)), sources.QoderProjectRoots(), sources.QoderSessionFiles, sources.LoadQoder},
 		{"codebuddy", strings.Join(append(sources.CodeBuddyRoots(), sources.CodeBuddyIDE4Roots()...), string(os.PathListSeparator)),
 			append(sources.CodeBuddyRoots(), sources.CodeBuddyIDE4Roots()...), sources.CodeBuddyAllFiles, sources.LoadCodeBuddyAll},
 		{"codearts", sources.CodeArtsRoot(), []string{sources.CodeArtsRoot()}, sources.CodeArtsFiles, sources.LoadCodeArts},
