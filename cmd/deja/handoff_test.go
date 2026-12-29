@@ -865,9 +865,9 @@ func TestHandoffExecUsesExecInteractive(t *testing.T) {
 	}
 }
 
-func TestPrefixArgAndProjectCandidates(t *testing.T) {
-	if prefixArg("") != "" || prefixArg("abc") != " abc" {
-		t.Fatal("prefixArg formatting")
+func TestSourceArgsAndProjectCandidates(t *testing.T) {
+	if (handoffArgs{}).sourceArgs() != "" || (handoffArgs{prefix: "abc"}).sourceArgs() != " abc" {
+		t.Fatal("sourceArgs formatting")
 	}
 	names := digest.ProjectNameCandidates("/tmp/alpha")
 	if len(names) == 0 || names[0] == "" {
