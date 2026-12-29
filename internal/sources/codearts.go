@@ -21,6 +21,7 @@ package sources
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -264,10 +265,7 @@ func applyCodeArtsUsage(s *model.Session, u map[string]any) {
 	}
 	total := int64Of(u["total_tokens"])
 	if cache > 0 && total > 0 && in+out == total {
-		adj := make(map[string]any, len(u))
-		for k, v := range u {
-			adj[k] = v
-		}
+		adj := maps.Clone(u)
 		adj["prompt_tokens"] = max(0, in-cache)
 		if int64Of(u["input_tokens"]) > 0 {
 			adj["input_tokens"] = max(0, int64Of(u["input_tokens"])-cache)
