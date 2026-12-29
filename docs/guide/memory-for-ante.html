@@ -202,7 +202,7 @@
 <h1>Adding memory to Ante</h1>
 <p class="pagelede">MCP in <code>~/.ante/settings.json</code>, shared skill in <code>~/.agents/skills</code>, and <code>AGENTS.md</code> rules<span class="mins" data-mins></span></p>
 
-<p>Ante (<code>AntigmaLabs/ante</code>) records every session under <code>~/.ante/sessions</code> and opens the next one without it, or anything from the other fifty-five coding agents on the machine.</p>
+<p>Ante (<code>AntigmaLabs/ante</code>) records every session under <code>~/.ante/sessions</code> and opens the next one without it, or anything from the other fifty-six coding agents on the machine.</p>
 <div class="term-shot"><img src="../assets/demo.gif" alt="The same question put to the same agent twice: without memory it has no record of it, with deja it answers with the decision from eight months earlier" loading="lazy"><p class="cap">same prompt before and after deja — local BM25 recall across past sessions on disk, zero LLM calls</p></div>
 
 <h2>What Ante already has</h2>
@@ -228,7 +228,7 @@
 </ul>
 
 <h2>The part that is not about this harness</h2>
-<p>The index covers every agent's transcripts on the machine — fifty-six of them today, <a href="where-sessions-are-stored.html">each in its own format</a> — so a fix found in Claude Code or Cursor answers a question asked in Ante. Indexing and search are local, and credentials are stripped as the index is built (<a href="privacy.html">privacy</a>).</p>
+<p>The index covers every agent's transcripts on the machine — fifty-seven of them today, <a href="where-sessions-are-stored.html">each in its own format</a> — so a fix found in Claude Code or Cursor answers a question asked in Ante. Indexing and search are local, and credentials are stripped as the index is built (<a href="privacy.html">privacy</a>).</p>
 
 <h2>Repository memory &amp; handoff</h2>
 <p>Share vetted project decisions, gotchas, and handoffs through a dedicated team git repository (<code>deja team init --remote &lt;url&gt;</code>, <code>deja remember --scope team</code>, <code>deja team sync</code>). Entries are scrubbed before write, stored in per-member JSONL shards under <code>~/.config/deja/teams/</code>, and loaded with trust tiers (<code>{"activations":{"auto":{"team":false}}}</code> in the trust policy keeps them out of hooks). See <a href="team-memory.html">team memory</a>.</p>
