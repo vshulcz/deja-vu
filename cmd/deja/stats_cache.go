@@ -135,10 +135,11 @@ func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]statsSpanEn
 	}
 	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
+	ex := sources.NewExcluder()
 	items := make([]visibleItem, 0, len(sm.Sessions))
 	visibleSpans := make(map[string]statsSpanEntry)
 	for k, meta := range sm.Sessions {
-		if sources.HarnessExcludedIn(excluded, meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
+		if sources.HarnessExcludedIn(excluded, meta.Harness) || ex.Match(meta.Project) || pol.Ignored(meta.Path, meta.Project) {
 			continue
 		}
 		entry, ok := entries[k]
