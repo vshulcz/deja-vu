@@ -3899,6 +3899,7 @@
       "id": "pi-desktop",
       "store_paths": [
         "~/.pi-desktop/sessions/*.jsonl",
+        "storage-location.json roots.data/sessions/*.jsonl (Electron userData)",
         "${PI_DESKTOP_DATA_DIR}/sessions/*.jsonl",
         "${DEJA_PI_DESKTOP_ROOT}/*.jsonl"
       ],
@@ -4010,7 +4011,7 @@
         "reader": {
           "status": "yes",
           "proof": "fixture",
-          "note": "Reads schema-1 and schema-2 transcript JSONL and project metadata from pi.sqlite when sqlite3 is available; fixtures are synthetic"
+          "note": "Reads active storage schema-1/2 transcript JSONL and project metadata from pi.sqlite when sqlite3 is available; unassigned projects stay unscoped; fixtures are synthetic"
         }
       }
     },

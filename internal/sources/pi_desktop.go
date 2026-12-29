@@ -1,33 +1,146 @@
 package sources
 
 import (
+	"encoding/json"
+	"fmt"
 	"hash/fnv"
+	"io"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
-// PiDesktopRoot is the directory containing PI-Desktop's live transcripts, not
-// the unrelated Pi CLI store. For relocated data, follow the explicit root.
+// PiDesktopRoot returns the active PI-Desktop sessions directory, independent
+// of the Pi CLI. The Electron userData anchor is stable when the application
+// data moves to a different drive; only roots.data names the active profile.
 func PiDesktopRoot() string {
-	data := EnvPath("PI_DESKTOP_DATA_DIR", filepath.Join(Home(), ".pi-desktop"))
-	return EnvPath("DEJA_PI_DESKTOP_ROOT", filepath.Join(data, "sessions"))
+	root, _ := piDesktopRoot(false)
+	return root
+}
+
+const piDesktopPreferenceLimit = 1 << 20
+
+// Cache only the pointer resolution, never transcript contents. Refresh on
+// discovery (or after a short interval for standalone path matching). Explicit
+// environment overrides bypass the cache, and changing the OS anchor or home
+// invalidates it immediately. A new CLI invocation always sees a fresh pointer.
+var piDesktopRootCache struct {
+	sync.Mutex
+	pref, fallback, root string
+	selected             bool
+	checked              time.Time
+}
+
+func piDesktopPreferencePath(env ospaths.Env) string {
+	return env.Join(env.AppConfigDir("PI-Desktop"), "storage-location.json")
+}
+
+func piDesktopRoot(refresh bool) (root string, selected bool) {
+	if root := os.Getenv("DEJA_PI_DESKTOP_ROOT"); root != "" {
+		return root, false
+	}
+	if data := os.Getenv("PI_DESKTOP_DATA_DIR"); data != "" {
+		return filepath.Join(data, "sessions"), false
+	}
+	env := ospaths.Host()
+	if env.Home == "" {
+		return "", false
+	}
+	pref := piDesktopPreferencePath(env)
+	fallback := filepath.Join(env.Home, ".pi-desktop", "sessions")
+	c := &piDesktopRootCache
+	c.Lock()
+	defer c.Unlock()
+	if refresh || c.pref != pref || c.fallback != fallback || time.Since(c.checked) >= time.Second {
+		c.pref, c.fallback, c.root, c.selected, c.checked = pref, fallback, fallback, false, time.Now()
+		data, err := piDesktopActiveData(pref)
+		if err == nil {
+			c.root, c.selected = filepath.Join(data, "sessions"), true
+		} else if !os.IsNotExist(err) {
+			diagFileError(pref, err)
+		}
+	}
+	return c.root, c.selected
+}
+
+// Read the small owner-local pointer, not browser paths or migration backups.
+// Never fall back merely because a valid selected drive is unavailable.
+func piDesktopActiveData(pref string) (string, error) {
+	fi, err := os.Lstat(pref)
+	if err != nil {
+		return "", err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > piDesktopPreferenceLimit {
+		return "", fmt.Errorf("PI-Desktop storage preference is not a bounded regular file")
+	}
+	f, err := os.Open(pref)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, piDesktopPreferenceLimit+1))
+	if err != nil {
+		return "", err
+	}
+	var p struct {
+		Version int
+		Roots   struct{ Data string }
+	}
+	if len(raw) > piDesktopPreferenceLimit || json.Unmarshal(trimBOM(raw), &p) != nil ||
+		p.Version != 1 || !filepath.IsAbs(p.Roots.Data) || strings.ContainsRune(p.Roots.Data, 0) {
+		return "", fmt.Errorf("invalid PI-Desktop storage preference")
+	}
+	return filepath.Clean(p.Roots.Data), nil
 }
 
 func isPiDesktopFile(p string) bool {
-	root := PiDesktopRoot()
+	return isPiDesktopFileIn(p, PiDesktopRoot())
+}
+
+func isPiDesktopFileIn(p, root string) bool {
 	return ingestio.UnderRoot(p, root, ".jsonl") && filepath.Clean(filepath.Dir(p)) == filepath.Clean(root)
 }
 
 func PiDesktopSessionFiles() []string {
-	return walkFiles(PiDesktopRoot(), isPiDesktopFile)
+	root, selected := piDesktopRoot(true)
+	if root == "" {
+		return nil
+	}
+	// Only top-level live transcripts belong to this profile; do not walk
+	// nested archives or check the configuration for each directory entry.
+	files, err := Watch(root, func() ([]string, error) {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return nil, err
+		}
+		markProgress(root)
+		var out []string
+		for _, entry := range entries {
+			p := filepath.Join(root, entry.Name())
+			if isRegularWalkEntry(entry) && isPiDesktopFileIn(p, root) {
+				out = append(out, p)
+			}
+		}
+		return out, nil
+	})
+	if err != nil && (selected || !os.IsNotExist(err)) {
+		diagWalkError(root, err)
+	}
+	return files
 }
 
-func LoadPiDesktop() []model.Session { return parseFiles(PiDesktopSessionFiles(), ParsePiDesktopFile) }
+// Respect a caller lowering GOMAXPROCS for a large PI-Desktop store. Other
+// harnesses keep the existing parseFiles worker selection.
+func LoadPiDesktop() []model.Session {
+	return parseFilesWithWorkers(PiDesktopSessionFiles(), ParsePiDesktopFile, runtime.GOMAXPROCS(0))
+}
 
 type piDesktopMeta struct {
 	ID, Title, Cwd string
@@ -178,7 +291,6 @@ func ParsePiDesktopFile(path string) ([]model.Session, error) {
 	if !valid || len(s.Messages) == 0 {
 		return nil, err
 	}
-	resolveHomeOrEmptyProject(&s)
 	return []model.Session{s}, err
 }
 
