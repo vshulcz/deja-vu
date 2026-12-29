@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -358,11 +359,13 @@ func (r *piRoamReader) input(e piRoamEntry, msg map[string]any) {
 // position, as Pi Roam's saidParts does it (plugins/harness/contract.ts).
 func piRoamSaid(e piRoamEntry, parts []any) []any {
 	from, to := 1, len(parts)
-	if len(e.Data.Chat) > 0 {
+	if chat := bytes.TrimSpace(e.Data.Chat); len(chat) > 0 && !bytes.Equal(chat, []byte("null")) {
 		from = 2
 	}
 	for _, m := range e.Data.Mentions {
-		to -= m.Blocks
+		if m.Blocks > 0 {
+			to -= m.Blocks
+		}
 	}
 	if from > to {
 		return nil
