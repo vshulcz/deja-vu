@@ -422,6 +422,41 @@ func codeBuddyRawExit(m map[string]any) (code int, ok, known bool) {
 	return n, true, true
 }
 
+// codeBuddyResultFailed reports whether a function_call_result record ended in
+// failure across WorkBuddy/CodeBuddy's status and rawResponse error markers.
+func codeBuddyResultFailed(m map[string]any, exitCode int, hasExit bool) bool {
+	if hasExit && exitCode != 0 {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(str(m["status"]))) {
+	case "incomplete", "failed", "error", "cancelled":
+		return true
+	}
+	pd, _ := m["providerData"].(map[string]any)
+	tr, _ := pd["toolResult"].(map[string]any)
+	raw, _ := tr["rawResponse"].(map[string]any)
+	if raw == nil {
+		return false
+	}
+	if b, _ := raw["is_error"].(bool); b {
+		return true
+	}
+	if b, _ := raw["sandboxDenied"].(bool); b {
+		return true
+	}
+	switch c := raw["tool_error_code"].(type) {
+	case string:
+		c = strings.TrimSpace(c)
+		return c != "" && c != "0"
+	case json.Number:
+		n, err := c.Int64()
+		return err == nil && n != 0
+	case float64:
+		return c != 0
+	}
+	return false
+}
+
 // ParseCodeBuddyFile reads one CodeBuddy or WorkBuddy transcript.
 func ParseCodeBuddyFile(path string) ([]model.Session, error) {
 	return parseCodeBuddy(path, func(fn func(map[string]any)) error { return scanJSONL(path, fn) })
@@ -492,6 +527,9 @@ func parseCodeBuddy(path string, scan func(func(map[string]any)) error) ([]model
 			recordCodeBuddyUsageAndModel(&s, m, seenUsage)
 			name, _ := m["name"].(string)
 			id, _ := m["callId"].(string)
+			if name != "" {
+				s.AddToolCall(name, false)
+			}
 			in := map[string]any{}
 			switch a := m["arguments"].(type) {
 			case string:
@@ -510,13 +548,17 @@ func parseCodeBuddy(path string, scan func(func(map[string]any)) error) ([]model
 				}
 			}
 		case "function_call_result":
+			code, exitOK, known := codeBuddyRawExit(m)
+			body := codeBuddyOutput(m["output"])
+			if !known {
+				code, exitOK = codeBuddyExitCode(body)
+			}
+			if codeBuddyResultFailed(m, code, exitOK) {
+				s.ToolErrors++
+			}
 			if id, _ := m["callId"].(string); id != "" {
 				if _, ok := exits[id]; ok {
-					code, ok, known := codeBuddyRawExit(m)
-					if !known {
-						code, ok = codeBuddyExitCode(codeBuddyOutput(m["output"]))
-					}
-					if ok {
+					if exitOK {
 						exits.stamp(s.Messages, id, "", code)
 					}
 					delete(exits, id)
@@ -525,7 +567,7 @@ func parseCodeBuddy(path string, scan func(func(map[string]any)) error) ([]model
 			if !IndexToolOutput() {
 				return
 			}
-			if body := strings.TrimSpace(codeBuddyOutput(m["output"])); body != "" {
+			if body = strings.TrimSpace(body); body != "" {
 				s.Touch(t)
 				s.Messages = append(s.Messages, model.Message{Role: RoleToolOutput, Text: capParsedMessage(body), Time: t})
 			}
