@@ -8,6 +8,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/stats"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -38,7 +39,10 @@ type weekUsedSession struct {
 // whether they were credited; failing that, the ones recalled twice or more.
 func weekUsed(dir string, now time.Time) ([]weekUsedSession, bool) {
 	pol := policy.Load()
-	allow := func(project string) bool { return pol.Allows(policy.ActivationSearch, project) }
+	ex := sources.NewExcluder()
+	allow := func(project string) bool {
+		return !ex.Match(project) && policyAllowsProject(pol, policy.ActivationSearch, project)
+	}
 	metas, err := index.AllMeta(dir)
 	if err != nil || len(metas) == 0 {
 		return nil, false
@@ -62,7 +66,7 @@ func weekUsed(dir string, now time.Time) ([]weekUsedSession, bool) {
 		var hit *index.SessionMeta
 		n := 0
 		for i := range metas {
-			if !metaVisibleAllow(pol, nil, metas[i]) {
+			if ex.Match(metas[i].Project) || !metaVisibleAllow(pol, nil, metas[i]) {
 				continue
 			}
 			if strings.HasPrefix(metas[i].ID, ref) || (metas[i].OrigID != "" && strings.HasPrefix(metas[i].OrigID, ref)) {
@@ -111,7 +115,7 @@ func weekUsed(dir string, now time.Time) ([]weekUsedSession, bool) {
 	}
 	byID := map[string][]int{}
 	for i := range metas {
-		if !metaVisibleAllow(pol, nil, metas[i]) {
+		if ex.Match(metas[i].Project) || !metaVisibleAllow(pol, nil, metas[i]) {
 			continue
 		}
 		byID[metas[i].ID] = append(byID[metas[i].ID], i)
