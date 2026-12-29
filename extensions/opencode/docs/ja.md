@@ -10,7 +10,7 @@
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-[opencode](https://opencode.ai) から同じマシン上の他 53 エージェント（Claude Code・Codex・Cursor・Gemini・Hermes・Zed など）の履歴を参照できるようにするプラグインです。単一 Go バイナリ `deja` によるローカル BM25 検索で動作し、LLM やクラウド API は不要（`DEJA_OFFLINE=1` で更新チェックも無効可）。
+[opencode](https://opencode.ai) から同じマシン上の他 56 エージェント（Claude Code・Codex・Cursor・Gemini・Hermes・Zed など）の履歴を参照できるようにするプラグインです。単一 Go バイナリ `deja` によるローカル BM25 検索で動作し、LLM やクラウド API は不要（`DEJA_OFFLINE=1` で更新チェックも無効可）。
 
 ## インストール
 
@@ -82,4 +82,4 @@
 
 MIT
 
-<!-- source-sha256: e9f82c174b2b7249 -->
+<!-- source-sha256: daadcdd4f431337c -->

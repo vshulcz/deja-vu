@@ -667,6 +667,7 @@ var compactionPlanBuilders = map[string]func(id string, safeID bool) compactionS
 	"crush":        compactionPlanCrush,
 	"continue":     compactionPlanContinue,
 	"pi":           compactionPlanPi,
+	"pi-desktop":   compactionPlanPiDesktop,
 	"prime":        compactionPlanPrime,
 	"omp":          compactionPlanOmp,
 	"openclaw":     compactionPlanOpenClaw,
@@ -1078,6 +1079,13 @@ func compactionPlanContinue(id string, safeID bool) compactionSearchPlan {
 	}
 }
 
+func compactionPlanPiDesktop(id string, safeID bool) compactionSearchPlan {
+	if !safeID {
+		return compactionSearchPlan{}
+	}
+	return compactionSearchPlan{direct: []string{filepath.Join(PiDesktopRoot(), id+".jsonl")}}
+}
+
 func compactionPlanPi(id string, safeID bool) compactionSearchPlan {
 	var p compactionSearchPlan
 	root := PiRoot()
@@ -1450,6 +1458,8 @@ func compactionDBContainsID(harness, path, id string) (checked, found bool) {
 // read where each store keeps it — the same places resume reads it from.
 func compactionSessionWorkspace(harness, path string, s model.Session) string {
 	switch harness {
+	case "pi-desktop":
+		return piDesktopMetadata(path).Cwd
 	case "pi", "gjc", "kimchi", "senpi", "omp", "openclaw":
 		return PiHeaderCwd(path)
 	case "cherrystudio":

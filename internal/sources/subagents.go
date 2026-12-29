@@ -141,6 +141,11 @@ func switchedLoad(f func() []model.Session) func() []model.Session {
 func applyReadSwitches(ss []model.Session) []model.Session {
 	ss = ApplyHeadlessSwitch(ss)
 	for i := range ss {
+		// PI-Desktop has an authoritative project catalog. A missing or
+		// unassigned row must stay unscoped, not inherit a touched repository.
+		if ss[i].Harness == "pi-desktop" && isHomeOrEmptyProject(ss[i].Project) {
+			continue
+		}
 		resolveFallbackProject(&ss[i])
 		resolveSessionRemote(&ss[i])
 	}

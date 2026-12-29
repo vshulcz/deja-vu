@@ -707,6 +707,10 @@ func safeParse(path string, parse func(string) ([]model.Session, error)) (ss []m
 }
 
 func parseFiles(files []string, parse func(string) ([]model.Session, error)) []model.Session {
+	return parseFilesWithWorkers(files, parse, runtime.NumCPU())
+}
+
+func parseFilesWithWorkers(files []string, parse func(string) ([]model.Session, error), workers int) []model.Session {
 	files = append([]string(nil), files...)
 	sort.Strings(files)
 	type job struct {
@@ -719,7 +723,7 @@ func parseFiles(files []string, parse func(string) ([]model.Session, error)) []m
 		ss []model.Session
 	})
 	var wg sync.WaitGroup
-	n := min(len(files), runtime.NumCPU())
+	n := min(len(files), max(1, workers))
 	if n == 0 {
 		return nil
 	}

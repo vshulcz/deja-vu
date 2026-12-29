@@ -8,7 +8,7 @@
 
 Часть **[deja-vu](https://github.com/vshulcz/deja-vu)** (**97.2% R@5** на LongMemEval-S) · [Документация](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [Живое демо](https://vshulcz.github.io/deja-vu/view/) · [Бенчмарки](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-[deja](https://github.com/vshulcz/deja-vu) индексирует файлы сессий, которые кодинг-агенты уже записывают на диск — Claude Code, Codex, Cursor, opencode и ещё 49 инструментов — и отвечает по ним. Это расширение подключает такой индекс к панели агентов Zed как context server, позволяя искать прошлую работу даже за период до установки deja.
+[deja](https://github.com/vshulcz/deja-vu) индексирует файлы сессий, которые кодинг-агенты уже записывают на диск — Claude Code, Codex, Cursor, opencode и ещё 53 инструментов — и отвечает по ним. Это расширение подключает такой индекс к панели агентов Zed как context server, позволяя искать прошлую работу даже за период до установки deja.
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -65,4 +65,4 @@
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 5114b72d2161addc -->
+<!-- source-sha256: 77ec303d7f100127 -->

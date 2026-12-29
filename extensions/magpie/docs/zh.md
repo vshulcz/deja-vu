@@ -8,11 +8,11 @@
 
 **[★ vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)** 扩展 · [中文主文档](../../../docs/readme/README.zh.md) · [在线文档](https://vshulcz.github.io/deja-vu/zh/) · [在线演示](https://vshulcz.github.io/deja-vu/view/) · [评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html) · [与同类对比](https://vshulcz.github.io/deja-vu/guide/compare.html)
 
-> 面向 Claude Code、Codex、Cursor、Gemini CLI、OpenClaw、Hermes 及其他五十五个智能体的本机跨工具会话记忆索引（零大模型依赖、单 Go 二进制）。
+> 面向 Claude Code、Codex、Cursor、Gemini CLI、OpenClaw、Hermes 及其他五十六个智能体的本机跨工具会话记忆索引（零大模型依赖、单 Go 二进制）。
 
 ![deja-vu 演示](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-> 在所有通过 [Magpie](https://github.com/yetone/magpie) 发往上游模型的对话请求里，自动附带来自本地 54 款其他编程智能体（Claude Code、Codex、Cursor、Gemini CLI、OpenClaw、Hermes 等）的跨智能体历史记忆。
+> 在所有通过 [Magpie](https://github.com/yetone/magpie) 发往上游模型的对话请求里，自动附带来自本地 56 款其他编程智能体（Claude Code、Codex、Cursor、Gemini CLI、OpenClaw、Hermes 等）的跨智能体历史记忆。
 
 基于单文件 Go 二进制 `deja` 与本地 BM25 全文索引运行，支持 OpenAI（`chat`、`responses`）、Anthropic（`anthropic`）和 Gemini（`gemini`）协议的 Magpie 请求路径，不启用任何额外大模型与云端向量库；除明确运行的命令以及可通过 `DEJA_OFFLINE=1` 关闭的每日版本检查外，扩展自身不产生外发连接。
 
@@ -22,7 +22,7 @@
 magpie plugin add @vshulcz/magpie-deja
 ```
 
-`@vshulcz/magpie-deja` 依赖 `@vshulcz/deja-vu`，若本机 `PATH` 中尚未安装 `deja`，安装插件时会自动拉取对应平台的二进制。首次使用前可执行一次 `deja index` 建立本地会话索引，或运行 `deja install --auto` 为本机五十六个编程工具配置原生 MCP 工具（`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`）与生命周期钩子；当客户端自身已通过 `deja install` 注入记忆时，网关钩子会自动让步，不会重复注入。
+`@vshulcz/magpie-deja` 依赖 `@vshulcz/deja-vu`，若本机 `PATH` 中尚未安装 `deja`，安装插件时会自动拉取对应平台的二进制。首次使用前可执行一次 `deja index` 建立本地会话索引，或运行 `deja install --auto` 为本机支持原生集成的编程工具配置 MCP 工具（`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`）与生命周期钩子；当客户端自身已通过 `deja install` 注入记忆时，网关钩子会自动让步，不会重复注入。
 
 ```sh
 # 国内 npm 镜像 / Homebrew / Windows winget / 安装脚本
@@ -84,7 +84,7 @@ deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 
 | 工具 | 已有历史（第零天） | 需要 LLM / 密钥 | MCP 工具定义开销 / 轮 | 索引 19,195 个会话 | 运行体积 |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **有** — 56 款智能体（`36/100` hit@5） | **无需**（`$0`） | **477 tokens**（1 个工具） | **13.6 秒**（中位 `97 ms`） | **18.6 MB** Go 二进制，无常驻进程 |
+| **deja-vu** | **有** — 57 款智能体（`36/100` hit@5） | **无需**（`$0`） | **477 tokens**（1 个工具） | **13.6 秒**（中位 `97 ms`） | **18.6 MB** Go 二进制，无常驻进程 |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | 无 — 从零记录（`0/100`） | 需要（模型观察器） | 2,307 tokens（15 个工具） | —（仅向后记录） | Bun 进程 + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | 需执行 `mine`（`20/100` hit@5） | 本地嵌入模型 | 8,183 tokens（45 个工具） | 约 3 小时（中位 `2.6 s`） | 312 MB + 168 MB 模型 + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | 导入 Claude JSONL（`34/100`） | 可选（无密钥 BM25） | 745 tokens（7 个工具） | 95 秒（中位 `145 ms`） | 689 MB npm + 28 MB 引擎，4 端口 |
@@ -102,4 +102,4 @@ deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: 02c425e7c1c487fb -->
+<!-- source-sha256: 76379f956b649ea8 -->

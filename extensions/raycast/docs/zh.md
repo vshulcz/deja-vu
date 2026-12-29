@@ -8,7 +8,7 @@
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** 扩展（LongMemEval-S **97.2% R@5**）· [文档](https://vshulcz.github.io/deja-vu/zh/) · [在线演示](https://vshulcz.github.io/deja-vu/view/) · [评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-在 Raycast 中搜索并恢复本地所有编程智能体历史会话，覆盖 Claude Code、Codex、Cursor、OpenCode、Gemini CLI 及另外 48 款工具。
+在 Raycast 中搜索并恢复本地所有编程智能体历史会话，覆盖 Claude Code、Codex、Cursor、OpenCode、Gemini CLI 及另外 52 款工具。
 
 ![deja-vu 演示](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -51,4 +51,4 @@ cd extensions/raycast && npm install && npx ray develop
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: 8b52fb3e42b40d0a -->
+<!-- source-sha256: 25c209bc296d2d93 -->

@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Sofortiger lokaler Speicher für Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51 weitere) — liest die Session-Logs, die bereits auf deiner Platte liegen.</b><br>
+<p align="center"><b>Sofortiger lokaler Speicher für Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+52 weitere) — liest die Session-Logs, die bereits auf deiner Platte liegen.</b><br>
 Agent-übergreifender Handoff &middot; verschlüsselter SSH-Sync zwischen Rechnern &middot; <b>0</b> LLM-Aufrufe, <b>$0</b> API-Kosten &middot; lokaler invertierter Index &middot; eine Go-Binary.</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # lexikalische & strukturelle Suche über 54 Coding-Agenten
+$ deja "jwt refresh token"             # lexikalische & strukturelle Suche über 57 Coding-Agenten
 $ deja handoff --to codex              # Ziel, Entscheidungen & offene Arbeit zwischen Agenten übergeben
 $ deja sync ssh devbox                 # verschlüsselte Sessions & Erinnerungen per SSH abgleichen
 $ deja restore internal/auth/jwt.go    # vor git commit überschriebene Edit-Spans wiederherstellen
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # verfolgen, welche Agent-Session eine Ze
 
 Coding-Agenten speichern Transkripte bereits lokal in JSONL- und SQLite-Stores (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes und die übrigen unterstützten Harnesses). `deja` indiziert diese Transkripte direkt vor Ort in einen Append-Only-Invertierten-Index unter `~/.cache/deja` und stellt den Verlauf per Terminal-TUI, CLI, MCP-Server und Lifecycle-Hooks bereit.
 
-- **Funktioniert ab Tag eins rückwirkend.** Bestehende Transkripte aller [56 Agenten](#supported-harnesses) sind sofort durchsuchbar, ohne Hintergrund-Daemon und ohne API-Keys.
+- **Funktioniert ab Tag eins rückwirkend.** Bestehende Transkripte aller [57 Agenten](#supported-harnesses) sind sofort durchsuchbar, ohne Hintergrund-Daemon und ohne API-Keys.
 - **Überlebt `/compact` und Kontext-Resets.** Erfasst vor der Komprimierung laufende Aufgaben, getroffene Entscheidungen, Dateien und Prüfkommandos und injiziert im nächsten Zug ein begrenztes Recovery-Paket ([Details](../compaction.md)).
 - **Agent-übergreifender Handoff (`deja handoff`).** Überträgt Ziel, Regeln, berührte Dateien, bestandene Checks und offene Punkte zwischen Harnesses.
 - **Verschlüsselter SSH-Sync zwischen Rechnern (`deja sync ssh`).** Synchronisiert verschlüsselte Session-Deltas, gepinnte Notizen und Tombstones per SSH zwischen Arbeitsplatz und Devbox.
@@ -76,7 +76,7 @@ Coding-Agenten speichern Transkripte bereits lokal in JSONL- und SQLite-Stores (
 
 | Tool | Bestehender Verlauf (Tag 0) | LLM / Key nötig | MCP-Schema-Overhead / Turn | 19,195 Sessions bauen | Laufzeit-Footprint |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **Ja** — 56 Agenten (`36/100` hit@5) | **Nein** (`$0`) | **477 Tokens** (1 Tool) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go-Binary, kein Daemon |
+| **deja-vu** | **Ja** — 57 Agenten (`36/100` hit@5) | **Nein** (`$0`) | **477 Tokens** (1 Tool) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go-Binary, kein Daemon |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Nein — startet leer (`0/100`) | Ja (Model-Observer) | 2,307 Tokens (15 Tools) | — (nur vorwärts) | Bun-Worker + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | Über `mine` (`20/100` hit@5) | Lokale Embeddings | 8,183 Tokens (45 Tools) | ≈3 h (`2.6 s` p50) | 312 MB + 168 MB Modell + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL Import (`34/100`) | Optional (BM25 ohne Key) | 745 Tokens (7 Tools) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB Engine, 4 Ports |
@@ -239,10 +239,10 @@ Referenz: [CLI-Befehle](https://vshulcz.github.io/deja-vu/guide/commands.html) �
 
 ## Unterstützte Agenten
 
-Alle 56 unterstützten Coding-Agenten teilen sich denselben Index, dasselbe CLI und denselben MCP-Server (`DEJA_*_ROOT` und Upstream-Umgebungsvariablen werden ausgewertet; [Session-Format-Registry](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE legt Transkripte in einer verschlüsselten Datenbank ab; `deja install trae-ide` richtet MCP und Skills ein (plus Hooks über `trae-ide-auto` nach Aktivierung in den IDE-Einstellungen), ohne Transkripte zu lesen.
+Alle 57 unterstützten Coding-Agenten teilen sich denselben Index, dasselbe CLI und denselben MCP-Server (`DEJA_*_ROOT` und Upstream-Umgebungsvariablen werden ausgewertet; [Session-Format-Registry](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE legt Transkripte in einer verschlüsselten Datenbank ab; `deja install trae-ide` richtet MCP und Skills ein (plus Hooks über `trae-ide-auto` nach Aktivierung in den IDE-Einstellungen), ohne Transkripte zu lesen.
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; Pi Roam &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; PI-Desktop &middot; Pi Roam &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
 
 <details>
 <summary>Was jeder Agent unterstützt</summary>
@@ -292,6 +292,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | opencode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| PI-Desktop | — | — | — | — | — | einfügen | sqlite3 (project metadata) |
 | Pi Roam | — | — | — | — | ✕ | einfügen | sqlite3 |
 | prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Qoder | ✅ | ✅ | ✅ | — | ✅ | einfügen | none |
@@ -404,7 +405,7 @@ go run ./scripts/bench read       # Skalierungsbenchmark der SQLite-Parser
 
 | Modell | Historie vor Installation | Capture-Schritt | Laufzeitabhängigkeit | Dateiwiederherstellung |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (Transkript-Index) | Volle Stores über 56 Harnesses | Keine | Einzelne Go-Binary | `deja restore <path>` |
+| **deja-vu** (Transkript-Index) | Volle Stores über 57 Harnesses | Keine | Einzelne Go-Binary | `deja restore <path>` |
 | Forward-Recording-MCP-Server | Startet leer | Explizite Writes / Observer-Hooks | Hintergrund-Worker / LLM-Calls | Nein |
 | Rohes Transkript-Grep | Volle Logs | Keine | Manuelle Suche, viel Rauschen | Nein |
 
@@ -451,4 +452,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 71bcda70e955ddd9 -->
+<!-- source-sha256: 0fde5d46c4d9ebdb -->

@@ -8,7 +8,7 @@
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** 확장 (LongMemEval-S **97.2% R@5**) · [문서](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [라이브 데모](https://vshulcz.github.io/deja-vu/view/) · [벤치마크](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-[deja](https://github.com/vshulcz/deja-vu)는 Claude Code, Codex, Cursor, opencode 외 49개 코딩 에이전트가 디스크에 이미 기록해 둔 세션 파일을 색인해 답변합니다. 이 확장은 해당 인덱스를 Zed의 에이전트 패널에 context server로 연결해 deja 설치 이전에 작업한 내용까지 검색할 수 있게 해 줍니다.
+[deja](https://github.com/vshulcz/deja-vu)는 Claude Code, Codex, Cursor, opencode 외 53개 코딩 에이전트가 디스크에 이미 기록해 둔 세션 파일을 색인해 답변합니다. 이 확장은 해당 인덱스를 Zed의 에이전트 패널에 context server로 연결해 deja 설치 이전에 작업한 내용까지 검색할 수 있게 해 줍니다.
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -65,4 +65,4 @@ MIT 라이선스 (deja와 동일).
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 5114b72d2161addc -->
+<!-- source-sha256: 77ec303d7f100127 -->

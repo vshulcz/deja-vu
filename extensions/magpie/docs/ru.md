@@ -10,7 +10,7 @@
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-> Автоматически добавляет в запросы через шлюз [Magpie](https://github.com/yetone/magpie) релевантную память из локальных сессий 54 других кодинг-агентов (Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes и др.).
+> Автоматически добавляет в запросы через шлюз [Magpie](https://github.com/yetone/magpie) релевантную память из локальных сессий 56 других кодинг-агентов (Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes и др.).
 
 Работает поверх протоколов OpenAI (`chat`, `responses`), Anthropic (`anthropic`) и Gemini (`gemini`) через единый Go-бинарник `deja` и локальный BM25-индекс без дополнительных LLM и эмбеддингов (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
 
@@ -20,7 +20,7 @@
 magpie plugin add @vshulcz/magpie-deja
 ```
 
-Требуются установленный бинарник `deja` (`@vshulcz/deja-vu`, `brew install deja-vu` или `install.sh`) и индекс, собранный командой `deja index`. Чтобы подключить инструменты `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember` и `handoff` ко всем 56 агентам:
+Требуются установленный бинарник `deja` (`@vshulcz/deja-vu`, `brew install deja-vu` или `install.sh`) и индекс, собранный командой `deja index`. Чтобы подключить инструменты `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember` и `handoff` к агентам, поддерживающим нативную интеграцию:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
@@ -65,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 02c425e7c1c487fb -->
+<!-- source-sha256: 76379f956b649ea8 -->

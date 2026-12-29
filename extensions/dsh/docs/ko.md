@@ -10,7 +10,7 @@
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-DeepSeek Harness(`dsh`)와 DSH Desktop(`anywhere-labs/dsh-desktop`)을 위한 `session-query` 플러그인입니다. DSH 대화 기록뿐 아니라 같은 머신의 다른 53개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini, Hermes 등) 세션 기록까지 단일 Go 바이너리 `deja`와 로컬 BM25 색인으로 조회합니다(`DEJA_OFFLINE=1`로 일일 업데이트 확인 해제 가능).
+DeepSeek Harness(`dsh`)와 DSH Desktop(`anywhere-labs/dsh-desktop`)을 위한 `session-query` 플러그인입니다. DSH 대화 기록뿐 아니라 같은 머신의 다른 56개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini, Hermes 등) 세션 기록까지 단일 Go 바이너리 `deja`와 로컬 BM25 색인으로 조회합니다(`DEJA_OFFLINE=1`로 일일 업데이트 확인 해제 가능).
 
 ## 설치
 
@@ -93,4 +93,4 @@ React 18 CDN 기반의 브라우저 테스트 파일 `extensions/dsh/test/search
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 195ca4d3c09bfeaf -->
+<!-- source-sha256: 3d54f87c12e4acae -->

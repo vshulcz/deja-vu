@@ -8,7 +8,7 @@
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** の一部（LongMemEval-S で **97.2% R@5**）· [ドキュメント](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [ライブデモ](https://vshulcz.github.io/deja-vu/view/) · [ベンチマーク](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-Raycast から Claude Code・Codex・Cursor・OpenCode・Gemini CLI を含む 53 種のコーディングエージェント（他 48 種）のセッションを横断検索して再開できます。
+Raycast から Claude Code・Codex・Cursor・OpenCode・Gemini CLI を含む 57 種のコーディングエージェント（他 52 種）のセッションを横断検索して再開できます。
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -51,4 +51,4 @@ cd extensions/raycast && npm install && npx ray develop
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 8b52fb3e42b40d0a -->
+<!-- source-sha256: 25c209bc296d2d93 -->

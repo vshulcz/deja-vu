@@ -8,7 +8,7 @@
 
 Часть **[deja-vu](https://github.com/vshulcz/deja-vu)** (**97.2% R@5** на LongMemEval-S) · [Документация](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [Живое демо](https://vshulcz.github.io/deja-vu/view/) · [Бенчмарки](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-[deja](https://github.com/vshulcz/deja-vu) индексирует файлы сессий, которые кодинг-агенты уже записывают на диск — Claude Code, Codex, Cursor, opencode и ещё 49 инструментов — и отвечает по ним. Этот плагин встраивает индекс в Kimi Code: релевантная память приходит вместе с промптом, а агент умеет сам искать по истории.
+[deja](https://github.com/vshulcz/deja-vu) индексирует файлы сессий, которые кодинг-агенты уже записывают на диск — Claude Code, Codex, Cursor, opencode и ещё 53 инструментов — и отвечает по ним. Этот плагин встраивает индекс в Kimi Code: релевантная память приходит вместе с промптом, а агент умеет сам искать по истории.
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -77,4 +77,4 @@ MIT
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 78e5a38f07ca9fc5 -->
+<!-- source-sha256: 411df2f847e81e3e -->

@@ -527,6 +527,7 @@ func doctorStoreChecks() []doctorStoreCheck {
 		{"omnigent", []string{sources.OmnigentDB()}, func() []string { return presentDoctorFile(sources.OmnigentDB()) }, sources.ParseOmnigentDB},
 		{"orca", sources.OrcaDBPaths(), sources.OrcaFiles, sources.ParseOrcaDB},
 		{"zenflow", []string{sources.ZenflowDB()}, func() []string { return presentDoctorFile(sources.ZenflowDB()) }, sources.ParseZenflowDB},
+		{"pi-desktop", []string{sources.PiDesktopRoot()}, sources.PiDesktopSessionFiles, sources.ParsePiDesktopFile},
 		{"pi-roam", []string{sources.PiRoamRoot()}, sources.PiRoamDBs, sources.ParsePiRoamDB},
 		{"deja", []string{sources.NotesFile()}, func() []string { return presentDoctorFile(sources.NotesFile()) }, sources.ParseNotesFile},
 	}

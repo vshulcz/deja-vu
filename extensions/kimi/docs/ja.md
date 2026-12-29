@@ -8,7 +8,7 @@
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** の一部（LongMemEval-S で **97.2% R@5**）· [ドキュメント](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [ライブデモ](https://vshulcz.github.io/deja-vu/view/) · [ベンチマーク](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-[deja](https://github.com/vshulcz/deja-vu) は Claude Code、Codex、Cursor、opencode など計 53 のエージェントがディスクに書き出したセッションファイルをインデックスし、そこから回答します。このプラグインはそのインデックスを Kimi Code へ組み込み、プロンプト時の自動リコールとエージェントからの履歴検索を可能にします。
+[deja](https://github.com/vshulcz/deja-vu) は Claude Code、Codex、Cursor、opencode など計 57 のエージェントがディスクに書き出したセッションファイルをインデックスし、そこから回答します。このプラグインはそのインデックスを Kimi Code へ組み込み、プロンプト時の自動リコールとエージェントからの履歴検索を可能にします。
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -77,4 +77,4 @@ MIT
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 78e5a38f07ca9fc5 -->
+<!-- source-sha256: 411df2f847e81e3e -->

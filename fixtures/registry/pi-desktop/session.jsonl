@@ -1,0 +1,7 @@
+{"type":"session","schema":2,"sessionId":"session","createdAt":"2026-12-01T09:00:00Z"}
+{"type":"message","id":"m1","role":"user","createdAt":"2026-12-01T09:00:01Z","blocks":[{"type":"text","text":"Repair synthetic parser example"}]}
+{"type":"message","id":"m2","role":"tool","toolName":"bash","createdAt":"2026-12-01T09:00:02Z","blocks":[{"type":"tool_call","callId":"c1","args":{"command":"go test ./..."},"result":{"content":[{"type":"text","text":"test result: passed"}]},"status":"success"}]}
+{"type":"message","id":"m3","role":"assistant","createdAt":"2026-12-01T09:00:03Z","blocks":[{"type":"thinking","text":"IGNORE_THINKING"},{"type":"text","text":"Old superseded response"}],"meta":{"modelId":"demo-model","providerId":"demo-provider","usage":{"inputTokens":5,"outputTokens":2}}}
+{"type":"message","id":"m3","role":"assistant","createdAt":"2026-12-01T09:00:04Z","blocks":[{"type":"text","text":"Synthetic fix complete"}],"meta":{"modelId":"demo-model","providerId":"demo-provider","usage":{"inputTokens":7,"outputTokens":3}}}
+{"type":"message","id":"sys","role":"system","createdAt":"2026-12-01T09:00:05Z","blocks":[{"type":"text","text":"IGNORE_SYSTEM"}]}
+{"type":"compaction","id":"cp1","summary":"Synthetic compaction summary","createdAt":"2026-12-01T09:00:06Z","retainedTail":[{"text":"IGNORE_RETAINED_TAIL"}]}

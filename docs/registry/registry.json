@@ -3896,6 +3896,126 @@
       }
     },
     {
+      "id": "pi-desktop",
+      "store_paths": [
+        "~/.pi-desktop/sessions/*.jsonl",
+        "storage-location.json roots.data/sessions/*.jsonl (Electron userData)",
+        "${PI_DESKTOP_DATA_DIR}/sessions/*.jsonl",
+        "${DEJA_PI_DESKTOP_ROOT}/*.jsonl"
+      ],
+      "format_kind": "jsonl",
+      "fixture_paths": [
+        "fixtures/registry/pi-desktop/session.jsonl",
+        "fixtures/registry/pi-desktop/legacy.jsonl"
+      ],
+      "parser_source": "internal/sources/pi_desktop.go",
+      "last_verified": "2026-12-29",
+      "display_name": "PI-Desktop",
+      "capabilities": {
+        "mcp": false,
+        "auto": false,
+        "skill": false,
+        "command": false,
+        "resume": false,
+        "handoff": "paste",
+        "prereq": "sqlite3 (project metadata)"
+      },
+      "gaps": {
+        "mcp": {
+          "state": "todo",
+          "why": "Native PI-Desktop integration is not included in the read-only transcript reader",
+          "source": "https://github.com/vastsa/PI-Desktop/blob/v0.25.2/docs/spec/03-runtime/04-data-storage.md"
+        },
+        "auto": {
+          "state": "todo",
+          "why": "Native PI-Desktop integration is not included in the read-only transcript reader",
+          "source": "https://github.com/vastsa/PI-Desktop/blob/v0.25.2/docs/spec/03-runtime/04-data-storage.md"
+        },
+        "skill": {
+          "state": "todo",
+          "why": "Native PI-Desktop integration is not included in the read-only transcript reader",
+          "source": "https://github.com/vastsa/PI-Desktop/blob/v0.25.2/docs/spec/03-runtime/04-data-storage.md"
+        },
+        "command": {
+          "state": "todo",
+          "why": "Native PI-Desktop integration is not included in the read-only transcript reader",
+          "source": "https://github.com/vastsa/PI-Desktop/blob/v0.25.2/docs/spec/03-runtime/04-data-storage.md"
+        },
+        "resume": {
+          "state": "todo",
+          "why": "Native PI-Desktop integration is not included in the read-only transcript reader",
+          "source": "https://github.com/vastsa/PI-Desktop/blob/v0.25.2/docs/spec/03-runtime/04-data-storage.md"
+        }
+      },
+      "surfaces": {
+        "digest": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "prompt": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "pre_tool": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "failure": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "compaction_reset": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "compaction_capture": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "compaction_packet": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "mcp": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "session_end": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "rules": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "statusline": {
+          "status": "no",
+          "proof": "todo",
+          "note": "Read-only PI-Desktop support (#7029); native integration is not implemented"
+        },
+        "handoff": {
+          "status": "partial",
+          "proof": "fixture",
+          "note": "Paste the packet into a PI-Desktop session manually"
+        },
+        "reader": {
+          "status": "yes",
+          "proof": "fixture",
+          "note": "Reads active storage schema-1/2 transcript JSONL and project metadata from pi.sqlite when sqlite3 is available; unassigned projects stay unscoped; fixtures are synthetic"
+        }
+      }
+    },
+    {
       "id": "pi-roam",
       "store_paths": [
         "~/.local/share/pi/pis/<name>/workers/<session>/store.sqlite",

@@ -82,6 +82,7 @@ func isolateIngestioConformanceEnv(t *testing.T) string {
 		"KIRO_HOME",
 		"MIMOCODE_DB",
 		"MIMOCODE_HOME",
+		"PI_DESKTOP_DATA_DIR",
 		"OMNIGENT_DATA_DIR",
 		"OPENCODE_DB",
 		"PRIME_AGENT_CODING_AGENT_DIR",
@@ -544,6 +545,14 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 				root := filepath.Join(tmp, "pi")
 				t.Setenv("DEJA_PI_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
+			},
+		},
+		"pi-desktop/pi-desktop": {
+			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
+				root := filepath.Join(tmp, "pi-desktop")
+				t.Setenv("DEJA_PI_DESKTOP_ROOT", root)
+				return root, "s1.jsonl", "s1.JSONL"
 			},
 		},
 		"prime/prime": {

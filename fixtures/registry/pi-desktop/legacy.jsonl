@@ -1,0 +1,3 @@
+{"createdAt":"2026-12-01T10:00:00Z","schema":1,"sessionId":"legacy","type":"session"}
+{"blocks":[{"text":"Synthetic legacy question","type":"text"}],"createdAt":"2026-12-01T10:00:01Z","id":"m1","role":"user","type":"message"}
+{"blocks":[{"text":"IGNORED_LEGACY_THINKING","type":"thinking"},{"text":"Synthetic legacy response","type":"text"}],"createdAt":"2026-12-01T10:00:02Z","id":"m2","meta":{"modelId":"demo-model","providerId":"demo-provider"},"role":"assistant","type":"message"}

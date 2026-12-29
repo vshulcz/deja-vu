@@ -10,7 +10,7 @@
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-Локальная память для [opencode](https://opencode.ai) по истории сессий ещё 53 кодинг-агента (Claude Code, Codex, Cursor, Gemini, Hermes, Zed и др.). Работает на едином бинарнике `deja` и локальном BM25 без LLM (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
+Локальная память для [opencode](https://opencode.ai) по истории сессий ещё 56 кодинг-агентов (Claude Code, Codex, Cursor, Gemini, Hermes, Zed и др.). Работает на едином бинарнике `deja` и локальном BM25 без LLM (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
 
 ## Установка
 
@@ -82,4 +82,4 @@
 
 MIT
 
-<!-- source-sha256: e9f82c174b2b7249 -->
+<!-- source-sha256: daadcdd4f431337c -->

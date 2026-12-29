@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Мгновенная локальная память для Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51 других) — индексирует журналы сессий, которые уже лежат на диске.</b><br>
+<p align="center"><b>Мгновенная локальная память для Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+52 других) — индексирует журналы сессий, которые уже лежат на диске.</b><br>
 Передача контекста между агентами &middot; шифрованный SSH-синк между машинами &middot; <b>0</b> вызовов LLM, <b>$0</b> на API &middot; локальный инвертированный индекс &middot; один Go-бинарник.</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # лексический и структурный поиск по 54 кодинг-агентам
+$ deja "jwt refresh token"             # лексический и структурный поиск по 57 кодинг-агентам
 $ deja handoff --to codex              # передача цели, решений и открытых задач между агентами
 $ deja sync ssh devbox                 # шифрованный обмен сессиями и памятью по SSH
 $ deja restore internal/auth/jwt.go    # восстановление правки, перезаписанной до git commit
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # поиск сессии агента, �
 
 Кодинг-агенты уже сохраняют транскрипты в локальные файлы JSONL и SQLite (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes и остальные поддерживаемые инструменты). `deja` индексирует их на месте в append-only инвертированный индекс в `~/.cache/deja` и отдаёт память через терминальный TUI, CLI, MCP-сервер и хуки жизненного цикла.
 
-- **Работает ретроактивно с первого дня.** Вся существующая история по всем [56 агентам](#supported-harnesses) доступна для поиска сразу, без фоновых демонов и API-ключей.
+- **Работает ретроактивно с первого дня.** Вся существующая история по всем [57 агентам](#supported-harnesses) доступна для поиска сразу, без фоновых демонов и API-ключей.
 - **Переживает `/compact` и сброс контекста.** До сжатия фиксирует текущую задачу, принятые решения, файлы и команды проверки и вбрасывает компактный пакет восстановления на следующем ходе ([подробнее](../compaction.md)).
 - **Межагентная передача (`deja handoff`).** Переносит цель, действующие правила, изменённые файлы, пройденные проверки и незавершённую работу в другой агент.
 - **Шифрованный SSH-синк между машинами (`deja sync ssh`).** Синхронизирует зашифрованные дельты сессий, закреплённые заметки и метки удаления между локальной машиной и удалённым сервером по SSH.
@@ -76,7 +76,7 @@ $ deja blame internal/auth/jwt.go:42   # поиск сессии агента, �
 
 | Инструмент | Прошлая история (сразу) | Нужен LLM / ключ | Налог схемы MCP / ход | Индекс 19,195 сессий | Размер в рантайме |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **Да** — 56 агента (`36/100` hit@5) | **Нет** (`$0`) | **477 токенов** (1 инструмент) | **13.6 с** (`97 ms` p50) | **18.6 MB** Go-бинарник, без демона |
+| **deja-vu** | **Да** — 57 агента (`36/100` hit@5) | **Нет** (`$0`) | **477 токенов** (1 инструмент) | **13.6 с** (`97 ms` p50) | **18.6 MB** Go-бинарник, без демона |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Нет — стартует пустым (`0/100`) | Да (модель-наблюдатель) | 2,307 токенов (15 инструментов) | — (только вперёд) | Bun-воркер + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | Через `mine` (`20/100` hit@5) | Локальные эмбеддинги | 8,183 токена (45 инструментов) | ≈3 ч (`2.6 s` p50) | 312 MB + модель 168 MB + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Импорт Claude JSONL (`34/100`) | Опционально (BM25 без ключа) | 745 токенов (7 инструментов) | 95 с (`145 ms` p50) | 689 MB npm + движок 28 MB, 4 порта |
@@ -239,10 +239,10 @@ $ deja "jwt refresh token"
 
 ## Поддерживаемые агенты
 
-Все 56 поддерживаемых кодинг-агентов работают поверх общего индекса, CLI и MCP-сервера (учитываются переменные `DEJA_*_ROOT` и штатные переменные окружения инструментов; [реестр форматов сессий](https://vshulcz.github.io/deja-vu/registry/README.html)). Транскрипты TRAE IDE хранятся в зашифрованной БД, поэтому `deja install trae-ide` подключает MCP и skills (плюс хуки `trae-ide-auto` при включении в настройках IDE) без чтения истории чатов.
+Все 57 поддерживаемых кодинг-агентов работают поверх общего индекса, CLI и MCP-сервера (учитываются переменные `DEJA_*_ROOT` и штатные переменные окружения инструментов; [реестр форматов сессий](https://vshulcz.github.io/deja-vu/registry/README.html)). Транскрипты TRAE IDE хранятся в зашифрованной БД, поэтому `deja install trae-ide` подключает MCP и skills (плюс хуки `trae-ide-auto` при включении в настройках IDE) без чтения истории чатов.
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; Pi Roam &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; PI-Desktop &middot; Pi Roam &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
 
 <details>
 <summary>Что поддерживает каждый агент</summary>
@@ -292,6 +292,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | opencode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| PI-Desktop | — | — | — | — | — | вставка | sqlite3 (project metadata) |
 | Pi Roam | — | — | — | — | ✕ | вставка | sqlite3 |
 | prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Qoder | ✅ | ✅ | ✅ | — | ✅ | вставка | none |
@@ -404,7 +405,7 @@ go run ./scripts/bench read       # масштабирование парсер�
 
 | Модель | История до установки | Этап захвата | Зависимость в рантайме | Восстановление файлов |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (индекс транскриптов) | Полные хранилища по 56 агентам | Не требуется | Один Go-бинарник | `deja restore <path>` |
+| **deja-vu** (индекс транскриптов) | Полные хранилища по 57 агентам | Не требуется | Один Go-бинарник | `deja restore <path>` |
 | Серверы записи вперёд | Стартуют пустыми | Явная запись / хук-наблюдатель | Фоновый процесс / вызовы LLM | Нет |
 | Grep по сырым логам | Полные логи | Не требуется | Ручной поиск, много шума | Нет |
 
@@ -451,4 +452,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 71bcda70e955ddd9 -->
+<!-- source-sha256: 0fde5d46c4d9ebdb -->

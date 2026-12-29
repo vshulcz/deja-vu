@@ -738,6 +738,8 @@ func hermeticEnv(t *testing.T) string {
 	// pi's agent directory moves with PI_CODING_AGENT_DIR, and deja follows it.
 	t.Setenv("PI_CODING_AGENT_DIR", "")
 	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "")
+	t.Setenv("PI_DESKTOP_DATA_DIR", "")
+	t.Setenv("DEJA_PI_DESKTOP_ROOT", "")
 	// And a pi that says nothing shadows the developer's own: its version
 	// decides what install and doctor say about pi's MCP.
 	shadow := t.TempDir()

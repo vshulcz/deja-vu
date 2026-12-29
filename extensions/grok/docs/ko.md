@@ -10,7 +10,7 @@
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-Claude Code, Codex, Cursor, opencode, Zed 등 49개 추가 코딩 에이전트 세션 기록에서 가져온 로컬 영구 메모리입니다. 단일 Go 바이너리 `deja`로 로컬에서 동작하며 `DEJA_OFFLINE=1`로 일일 확인도 끌 수 있습니다.
+Claude Code, Codex, Cursor, opencode, Zed 등 52개 추가 코딩 에이전트 세션 기록에서 가져온 로컬 영구 메모리입니다. 단일 Go 바이너리 `deja`로 로컬에서 동작하며 `DEJA_OFFLINE=1`로 일일 확인도 끌 수 있습니다.
 
 ## 설치
 
@@ -65,4 +65,4 @@ grok plugin install deja
 
 MIT
 
-<!-- source-sha256: 3a95abd544b0d0f9 -->
+<!-- source-sha256: 437ab686c7a3a433 -->
