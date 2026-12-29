@@ -447,6 +447,7 @@ func parseCodeBuddy(path string, scan func(func(map[string]any)) error) ([]model
 	var custom, generated, topic string
 	// The command's outcome is in the result that names its callId (#4703).
 	exits := commandExits{}
+	seenUsage := map[string]bool{}
 	err := scan(func(m map[string]any) {
 		t := parseTimeAny(m["timestamp"])
 		if c, _ := m["cwd"].(string); c != "" && cwd == "" {
@@ -478,6 +479,7 @@ func parseCodeBuddy(path string, scan func(func(map[string]any)) error) ([]model
 		}
 		switch typ {
 		case "message":
+			recordCodeBuddyUsageAndModel(&s, m, seenUsage)
 			role, _ := m["role"].(string)
 			if role != "user" && role != "assistant" {
 				return
@@ -487,6 +489,7 @@ func parseCodeBuddy(path string, scan func(func(map[string]any)) error) ([]model
 				s.Messages = append(s.Messages, model.Message{Role: role, Text: text, Time: t})
 			}
 		case "function_call":
+			recordCodeBuddyUsageAndModel(&s, m, seenUsage)
 			name, _ := m["name"].(string)
 			id, _ := m["callId"].(string)
 			in := map[string]any{}
@@ -544,6 +547,40 @@ func parseCodeBuddy(path string, scan func(func(map[string]any)) error) ([]model
 		}
 	}
 	return []model.Session{s}, err
+}
+
+// recordCodeBuddyUsageAndModel extracts providerData model attribution and
+// message.usage token totals from CodeBuddy/WorkBuddy JSONL records.
+// WorkBuddy reports cache_read_input_tokens inside input_tokens
+// (input_tokens + output_tokens == total_tokens), matching codebuddy_ide4;
+// cache is only subtracted when total_tokens confirms that inclusive layout.
+func recordCodeBuddyUsageAndModel(s *model.Session, m map[string]any, seenUsage map[string]bool) {
+	pd, _ := m["providerData"].(map[string]any)
+	for _, k := range []string{"model", "requestModelId"} {
+		if id, _ := pd[k].(string); id != "" {
+			s.SetModel("", id)
+			break
+		}
+	}
+	msg, _ := m["message"].(map[string]any)
+	usage, _ := msg["usage"].(map[string]any)
+	if len(usage) == 0 {
+		return
+	}
+	if id, _ := pd["messageId"].(string); id != "" {
+		if seenUsage[id] {
+			return
+		}
+		seenUsage[id] = true
+	}
+	in := int64Of(usage["input_tokens"])
+	out := int64Of(usage["output_tokens"])
+	cache := int64Of(usage["cache_read_input_tokens"])
+	total := int64Of(usage["total_tokens"])
+	if cache > 0 && total > 0 && in+out == total {
+		in = max(0, in-cache)
+	}
+	s.AddTokens(in, out, 0, cache)
 }
 
 // codeBuddyPlaceholderTitle is isGeneratedPlaceholderTitle: titles CodeBuddy
