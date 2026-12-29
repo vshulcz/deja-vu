@@ -114,7 +114,7 @@ type piDesktopEvent struct {
 	toolErrors int
 }
 
-// ParsePiDesktopFile reads transcript format 2. PI-Desktop rewrites sessions
+// ParsePiDesktopFile reads transcript formats 1 and 2. PI-Desktop rewrites sessions
 // during deletion, regeneration, and import; this is deliberately a full
 // parser for changed files rather than an append-only offset parser.
 func ParsePiDesktopFile(path string) ([]model.Session, error) {
@@ -132,7 +132,8 @@ func ParsePiDesktopFile(path string) ([]model.Session, error) {
 	positions := map[string]int{}
 	err := scanJSONL(path, func(m map[string]any) {
 		if str(m["type"]) == "session" {
-			valid = int64Of(m["schema"]) == 2 && str(m["sessionId"]) != ""
+			schema := int64Of(m["schema"])
+			valid = (schema == 1 || schema == 2) && str(m["sessionId"]) != ""
 			if valid {
 				s.ID = str(m["sessionId"])
 				s.Touch(parseTimeAny(m["createdAt"]))

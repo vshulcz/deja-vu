@@ -24,7 +24,7 @@ This registry records observed on-disk session formats for the harnesses that de
 | [GigaCode CLI](gigacode.md) | JSONL transcript under `~/.gigacode/projects/`, plus subagent logs |
 | [Qoder](qoder.md) | JSONL transcript |
 | [pi](pi.md) | JSONL transcript |
-| [PI-Desktop](pi-desktop.md) | schema-2 JSONL with SQLite project metadata |
+| [PI-Desktop](pi-desktop.md) | schema-1/2 JSONL with SQLite project metadata |
 | [Pi Roam](pi-roam.md) | SQLite store per session, conversations and entries as JSON records |
 | [omp (Oh My Pi)](omp.md) | JSONL transcript |
 | [prime-agent (PrimeIntellect)](prime.md) | JSONL transcript |

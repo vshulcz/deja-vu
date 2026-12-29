@@ -35,12 +35,15 @@ func TestPiDesktopIndexRewrite(t *testing.T) {
 			t.Fatalf("search %q: %d hits, want %d, err=%v", query, len(ss), want, err)
 		}
 	}
-	if err = os.WriteFile(path, data, 0o600); err != nil {
+	// Existing desktop profiles can retain schema 1 until the next append.
+	legacy := strings.Replace(string(data), `"schema":2`, `"schema":1`, 1)
+	if err = os.WriteFile(path, []byte(legacy), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	check("Synthetic fix complete", 1)
 	check("IGNORE_THINKING", 0)
-	// Regeneration rewrites an earlier message, rather than merely appending.
+	// Regeneration rewrites an earlier message and upgrades the header,
+	// rather than merely appending.
 	replacement := strings.ReplaceAll(string(data), "Synthetic fix complete", "Rewritten unique response")
 	if err = os.WriteFile(path, []byte(replacement), 0o600); err != nil {
 		t.Fatal(err)

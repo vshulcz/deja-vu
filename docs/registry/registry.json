@@ -3904,7 +3904,8 @@
       ],
       "format_kind": "jsonl",
       "fixture_paths": [
-        "fixtures/registry/pi-desktop/session.jsonl"
+        "fixtures/registry/pi-desktop/session.jsonl",
+        "fixtures/registry/pi-desktop/legacy.jsonl"
       ],
       "parser_source": "internal/sources/pi_desktop.go",
       "last_verified": "2026-12-29",
@@ -4009,7 +4010,7 @@
         "reader": {
           "status": "yes",
           "proof": "fixture",
-          "note": "Reads schema-2 transcript JSONL and project metadata from pi.sqlite when sqlite3 is available; fixtures are synthetic"
+          "note": "Reads schema-1 and schema-2 transcript JSONL and project metadata from pi.sqlite when sqlite3 is available; fixtures are synthetic"
         }
       }
     },

@@ -67,7 +67,7 @@ keeping real links inside a store out of the walk.
 | Omnigent | `omnigent.go` | SQLite store at `${OMNIGENT_HOME:-~/.omnigent}/omnigent.db` (`sessions`, `messages`, `message_items`) |
 | Orca | `orca.go` | SQLite journal store at `~/Library/Application Support/orca-app/orca.db` (`~/.config/orca-app/orca.db` on Linux, `%APPDATA%\orca-app\orca.db` on Windows) |
 | Zenflow | `zenflow.go` | SQLite store at `~/.local/share/zenflow/db.sqlite` (`~/Library/Application Support/zenflow/db.sqlite` on macOS, `%LOCALAPPDATA%\zenflow\db.sqlite` on Windows) |
-| PI-Desktop | `pi_desktop.go` | schema-2 JSONL under `~/.pi-desktop/sessions`, with SQLite project metadata |
+| PI-Desktop | `pi_desktop.go` | schema-1/2 JSONL under `~/.pi-desktop/sessions`, with SQLite project metadata |
 | Pi Roam | `pi_roam.go` | one SQLite store per session at `~/.local/share/pi/pis/<name>/workers/<session>/store.sqlite` (`~/Library/Application Support/Pi/pis/…` on macOS, `%LOCALAPPDATA%\Pi\pis\…` on Windows); messages in the shape of pi's |
 | Claw Code | `clawcode.go` | JSONL transcripts (`session_meta`, `prompt_history`, `message`) and legacy JSON snapshots under `${CLAW_CONFIG_HOME:-~/.claw}/sessions` |
 | CodeArts Desktop | `codearts.go` | JSONL with serde content variants under a two-level session directory |

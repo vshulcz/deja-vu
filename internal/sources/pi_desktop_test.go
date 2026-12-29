@@ -184,3 +184,39 @@ func TestPiDesktopBoundedCompactionPlan(t *testing.T) {
 		t.Fatalf("unexpected path traversal match")
 	}
 }
+
+func TestPiDesktopLegacySchema(t *testing.T) {
+	root := isolateIngestioConformanceEnv(t)
+	t.Setenv("DEJA_PI_DESKTOP_ROOT", filepath.Join(root, "sessions"))
+	data, err := os.ReadFile("../../fixtures/registry/pi-desktop/legacy.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(PiDesktopRoot(), "legacy.jsonl")
+	mustWriteFile(t, p, data)
+	ss, err := ParsePiDesktopFile(p)
+	if err != nil || len(ss) != 1 || ss[0].ID != "legacy" || len(ss[0].Messages) != 2 {
+		t.Fatalf("legacy parse: %#v %v", ss, err)
+	}
+	if ss[0].Messages[0].Text != "Synthetic legacy question" || ss[0].Messages[1].Text != "Synthetic legacy response" {
+		t.Fatal("legacy block ordering or visible text not preserved")
+	}
+	candidates, stats := compactionCandidatesByIDObserved("pi-desktop", "legacy")
+	if len(candidates) != 1 || candidates[0].path != p || stats.DirEntries != 0 || stats.ProbeBytes != 0 {
+		t.Fatalf("legacy direct lookup: %#v stats=%#v", candidates, stats)
+	}
+	tr, err := ReadCompactionSession("pi-desktop", "legacy", "", "")
+	if err != nil || tr.Session.ID != "legacy" || len(tr.Session.Messages) != 2 {
+		t.Fatalf("legacy bounded capture: %#v %v", tr, err)
+	}
+	// Do not treat unsupported future headers or headerless rows as legacy.
+	for _, bad := range []string{
+		strings.Replace(string(data), `"schema":1`, `"schema":999`, 1),
+		strings.SplitN(string(data), "\n", 2)[1],
+	} {
+		mustWriteFile(t, p, []byte(bad))
+		if ss, err := ParsePiDesktopFile(p); err != nil || len(ss) != 0 {
+			t.Fatalf("unsupported input accepted: %#v %v", ss, err)
+		}
+	}
+}
