@@ -30,10 +30,8 @@ func noteAmbiguousPrefix(dir, id, action string) {
 	id = cliarg.CleanSelector(id)
 	// Counted under the rule the reader is searching by: a session the policy
 	// withholds is not one they can reach with a longer prefix (#2401).
-	pol := policy.Load()
-	n := index.PrefixMatchesAllowed(dir, id, func(project string) bool {
-		return pol.Allows(policy.ActivationSearch, project)
-	})
+	allow := searchAllows()
+	n := index.PrefixMatchesAllowed(dir, id, allow)
 	if n <= 1 {
 		return
 	}
@@ -43,7 +41,7 @@ func noteAmbiguousPrefix(dir, id, action string) {
 	// command that resolves a selector accepts — show/last also take
 	// --harness, but promote/handoff/resume/share do not, so advising the
 	// flag sent those readers into "unknown flag --harness".
-	if hs := index.PrefixHarnesses(dir, id); len(hs) > 1 {
+	if hs := index.PrefixHarnessesAllowed(dir, id, allow); len(hs) > 1 {
 		forms := make([]string, len(hs))
 		for i, h := range hs {
 			forms[i] = h + ":" + id
@@ -66,14 +64,12 @@ func noteAmbiguousPrefix(dir, id, action string) {
 // session, and says what separates them.
 func ambiguousJSONPrefix(dir, id string) error {
 	id = cliarg.CleanSelector(id)
-	pol := policy.Load()
-	n := index.PrefixMatchesAllowed(dir, id, func(project string) bool {
-		return pol.Allows(policy.ActivationSearch, project)
-	})
+	allow := searchAllows()
+	n := index.PrefixMatchesAllowed(dir, id, allow)
 	if n <= 1 {
 		return nil
 	}
-	if hs := index.PrefixHarnesses(dir, id); len(hs) > 1 {
+	if hs := index.PrefixHarnessesAllowed(dir, id, allow); len(hs) > 1 {
 		return fmt.Errorf("%d sessions share the id %q — --json reads one; add --harness %s", len(hs), id, strings.Join(hs, " or --harness "))
 	}
 	return fmt.Errorf("%d sessions match %q — --json reads one; use a longer prefix (`deja last` prints ids whole)", n, id)
@@ -82,7 +78,10 @@ func ambiguousJSONPrefix(dir, id string) error {
 // searchAllows is the rule the ambiguity counts are taken under (#2401).
 func searchAllows() func(string) bool {
 	pol := policy.Load()
-	return func(project string) bool { return pol.Allows(policy.ActivationSearch, project) }
+	ex := sources.NewExcluder()
+	return func(project string) bool {
+		return policyAllowsProject(pol, policy.ActivationSearch, project) && !ex.Match(project)
+	}
 }
 
 // ambiguousJSONPrefixIn is ambiguousJSONPrefix within one harness: --harness
