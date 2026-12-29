@@ -272,7 +272,7 @@ func TestRebuildOverACorruptLogKeepsASessionItsStoreDropped(t *testing.T) {
 				t.Setenv("DEJA_EXCLUDE_PROJECTS", c.exclude)
 			}
 			logPath := filepath.Join(dir, "records.bin")
-			if err := os.Truncate(logPath, 8); err != nil {
+			if err = os.Truncate(logPath, 8); err != nil {
 				t.Fatal(err)
 			}
 			err = rebuildWithTombstones(dir, "", m.Scope, currentFiles(""), nil, dead)
