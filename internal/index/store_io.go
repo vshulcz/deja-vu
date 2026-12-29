@@ -1200,40 +1200,88 @@ func SpanInventoryForKeys(dir string, keys []string) (map[string]SessionSpans, e
 	if len(keys) == 0 {
 		return out, nil
 	}
-	want := make(map[string]bool, len(keys))
-	for _, k := range keys {
-		want[k] = true
+	if dir == "" {
+		dir = DefaultDir()
 	}
-	type acc struct {
-		spans int
-		files map[string]bool
-	}
-	byKey := make(map[string]*acc)
-	err := EachRecordOfRoleWhere(dir, roleEdit, func(m SessionMeta) bool {
-		return want[m.Key()]
-	}, func(m SessionMeta, r Record) {
-		k := m.Key()
-		a := byKey[k]
-		if a == nil {
-			a = &acc{files: map[string]bool{}}
-			byKey[k] = a
-		}
-		a.spans++
-		if i := strings.IndexByte(r.Text, '\n'); i > 0 {
-			a.files[r.Text[:i]] = true
-		}
-	})
+	unlock, ok, err := tryLockDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	for k, a := range byKey {
-		files := make([]string, 0, len(a.files))
-		for f := range a.files {
+	if ok {
+		defer unlock()
+	}
+	m, err := readVisibleManifest(dir)
+	if err != nil {
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	if !recordsReadable(dir, m) {
+		return nil, fmt.Errorf("%w: records.bin size does not match the manifest (crash-truncated or uncommitted tail)", errCorruptIndex)
+	}
+	seenKeys := make(map[string]bool, len(keys))
+	metas := make([]SessionMeta, 0, len(keys))
+	for _, k := range keys {
+		if seenKeys[k] {
+			continue
+		}
+		seenKeys[k] = true
+		if meta, exists := m.Sessions[k]; exists {
+			metas = append(metas, meta)
+		}
+	}
+	if len(metas) == 0 {
+		return out, nil
+	}
+	roles := map[string]bool{roleEdit: true}
+	sessions, err := sessionsForMetasInWindowedTail(dir, m, metas, roles, nil, 0)
+	for range sessionRereads {
+		if err != nil && !IsCorrupt(err) {
+			break
+		}
+		cur, changed := liveManifest(dir, m)
+		if !changed {
+			break
+		}
+		m = cur
+		metas = slices.DeleteFunc(slices.Clone(metas), func(meta SessionMeta) bool {
+			_, exists := m.Sessions[meta.Key()]
+			return !exists
+		})
+		if len(metas) == 0 {
+			return out, nil
+		}
+		if sessionReread != nil {
+			sessionReread()
+		}
+		sessions, err = sessionsForMetasInWindowedTail(dir, m, metas, roles, nil, 0)
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range sessions {
+		var spans int
+		var filesSet map[string]bool
+		for _, msg := range s.Messages {
+			if msg.Role != roleEdit {
+				continue
+			}
+			spans++
+			if i := strings.IndexByte(msg.Text, '\n'); i > 0 {
+				if filesSet == nil {
+					filesSet = map[string]bool{}
+				}
+				filesSet[msg.Text[:i]] = true
+			}
+		}
+		if spans == 0 {
+			continue
+		}
+		files := make([]string, 0, len(filesSet))
+		for f := range filesSet {
 			files = append(files, f)
 		}
 		slices.Sort(files)
-		out[k] = SessionSpans{
-			Spans: a.spans,
+		out[s.Key()] = SessionSpans{
+			Spans: spans,
 			Files: files,
 		}
 	}

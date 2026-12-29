@@ -11,6 +11,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
 )
 
 func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessionCache {
@@ -358,7 +359,42 @@ type editSpanEntry struct {
 
 func isBarePlumbingSubject(sub string) bool {
 	switch sub {
-	case "stash", "stashes", "tag", "tags", "temp", "tmp", "cache", "caches", "debug", "head", "orig_head", "fetch_head", "wip":
+	case "stash", "stashes", "tag", "tags", "temp", "tmp", "cache", "caches", "debug", "head", "orig_head", "fetch_head", "wip", "user", "assistant", "system":
+		return true
+	}
+	return false
+}
+
+func isRoleSubject(sub string) bool {
+	switch sub {
+	case "user", "assistant", "system":
+		return true
+	}
+	return false
+}
+
+func isUnquotedProseReplacement(tok string, quoted bool) bool {
+	if !isUnquotedPlainProseWord(tok, quoted) {
+		return false
+	}
+	for _, r := range tok {
+		if r >= utf8.RuneSelf && unicode.IsLetter(r) {
+			return true
+		}
+	}
+	low := strings.ToLower(tok)
+	if expSyntaxStopwords[low] || query.IsStopWord(low) {
+		return true
+	}
+	switch low {
+	case "something", "anything", "everything", "nothing",
+		"someone", "anyone", "everyone", "nobody",
+		"somewhere", "anywhere", "manual", "manually",
+		"direct", "directly", "normal", "normally",
+		"simple", "simply", "plain", "clean", "fresh",
+		"current", "existing", "previous", "earlier", "later",
+		"other", "another", "either", "neither", "whether",
+		"whatever", "whichever":
 		return true
 	}
 	return false
@@ -377,20 +413,21 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 		dispClean := cleanExpToken(disp)
 		sub := normalizeExpSubject(dispClean)
 		dispQuoted := hasQuoteDelimiters(disp)
-		if sub == "" || isProjectSelfSubject(project, sub) || !isPivotCandidateToken(dispClean, dispQuoted) || isHyphenatedProseModifier(dispClean, dispQuoted) {
+		if sub == "" || isRoleSubject(sub) || isProjectSelfSubject(project, sub) || !isPivotCandidateToken(dispClean, dispQuoted) || isHyphenatedProseModifier(dispClean, dispQuoted) {
 			return
 		}
 		replClean := cleanExpToken(repl)
 		replQuoted := hasQuoteDelimiters(repl)
 		replSub := normalizeExpSubject(replClean)
-		if replSub == sub || isProjectSelfSubject(project, replSub) || !isPivotCandidateToken(replClean, replQuoted) {
+		if replSub == sub || isProjectSelfSubject(project, replSub) || !isPivotCandidateToken(replClean, replQuoted) ||
+			isHyphenatedProseModifier(replClean, replQuoted) || isBarePlumbingSubject(replSub) ||
+			(isUnquotedProseReplacement(replClean, replQuoted) && (ctx == nil || !ctx.hasSessionTech(replSub))) {
 			replClean = ""
 		}
 		if replClean == "" && isBarePlumbingSubject(sub) {
 			return
 		}
 		if isUnquotedPlainProseWord(dispClean, dispQuoted) && !confirmed && !ctx.hasSessionTech(sub) {
-			replSub := normalizeExpSubject(replClean)
 			if replClean == "" || (isUnquotedPlainProseWord(replClean, replQuoted) && !ctx.hasSessionTech(replSub)) {
 				return
 			}
@@ -450,9 +487,28 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 	// Pass 3: Package-manager install -> remove/uninstall sequences & clean installs.
 	extractCommandPackageHistory(ms, touched, abandoned, adopted, ctx, addConfirmedAbandoned)
 
-	// Fold unqualified subjects extracted from code diffs into a qualified
-	// sibling (e.g. "rwlock" -> "std::sync::rwlock") so sibling namespaces like
-	// tokio::sync::RwLock do not false-match on the bare leaf token.
+	foldBareAbandonedIntoQualified(abandoned)
+
+	outAbandoned := make([]rawAbandonedExp, 0, len(abandoned))
+	for _, ab := range abandoned {
+		outAbandoned = append(outAbandoned, ab)
+	}
+	sort.Slice(outAbandoned, func(i, j int) bool { return outAbandoned[i].Subject < outAbandoned[j].Subject })
+
+	outAdopted := make([]string, 0, len(adopted))
+	for sub := range adopted {
+		if _, wasAbandoned := abandoned[sub]; !wasAbandoned {
+			outAdopted = append(outAdopted, sub)
+		}
+	}
+	sort.Strings(outAdopted)
+	return outAbandoned, outAdopted
+}
+
+// foldBareAbandonedIntoQualified folds unqualified subjects from code diffs
+// into qualified siblings (e.g. "rwlock" into "std::sync::rwlock") so
+// unrelated namespaces do not false-match on the bare leaf token.
+func foldBareAbandonedIntoQualified(abandoned map[string]rawAbandonedExp) {
 	qualKeys := make([]string, 0, len(abandoned))
 	bareKeys := make([]string, 0, len(abandoned))
 	for sub := range abandoned {
@@ -479,21 +535,6 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 			}
 		}
 	}
-
-	outAbandoned := make([]rawAbandonedExp, 0, len(abandoned))
-	for _, ab := range abandoned {
-		outAbandoned = append(outAbandoned, ab)
-	}
-	sort.Slice(outAbandoned, func(i, j int) bool { return outAbandoned[i].Subject < outAbandoned[j].Subject })
-
-	outAdopted := make([]string, 0, len(adopted))
-	for sub := range adopted {
-		if _, wasAbandoned := abandoned[sub]; !wasAbandoned {
-			outAdopted = append(outAdopted, sub)
-		}
-	}
-	sort.Strings(outAdopted)
-	return outAbandoned, outAdopted
 }
 
 func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, ctx *expSessionCtx, addConfirmedAbandoned func(disp, repl, why string, files, syms []string)) {
@@ -575,6 +616,9 @@ func IsNonHumanArtifact(text string) bool {
 		strings.HasPrefix(trimmed, "deja: [experience]") ||
 		strings.Contains(trimmed, "[experience] abandoned ") ||
 		strings.Contains(trimmed, "[experience] settled ") ||
+		strings.Contains(trimmed, "Active project invariants:") ||
+		(strings.Contains(trimmed, "- active: ") && strings.Contains(trimmed, " (replaces ")) ||
+		(strings.Contains(trimmed, "- settled: ") && strings.Contains(trimmed, " (deja:")) ||
 		strings.HasPrefix(strings.ToLower(trimmed), "déjà vu:") ||
 		strings.HasPrefix(strings.ToLower(trimmed), "deja vu:") {
 		return true
@@ -955,8 +999,10 @@ func isMetaCritiqueOrAuditSentence(sent, lowFold string) bool {
 		"<deja-recall>",
 		"recall radar:",
 		"active constraints refresh",
+		"active project invariants:",
 		"likely target:",
 		"[experience]",
+		"fail-before check",
 		"| p0 |",
 		"| p1 |",
 		"| p2 |",
@@ -964,6 +1010,12 @@ func isMetaCritiqueOrAuditSentence(sent, lowFold string) bool {
 		if strings.Contains(low, marker) {
 			return true
 		}
+	}
+	if (strings.HasPrefix(low, "active: ") && strings.Contains(low, " (replaces ")) ||
+		(strings.HasPrefix(low, "settled: ") && strings.Contains(low, " (deja:")) ||
+		(strings.Contains(low, "temporarily") && strings.Contains(low, "revert")) ||
+		(strings.Contains(low, "временн") && (strings.Contains(low, "откат") || strings.Contains(low, "убра"))) {
+		return true
 	}
 	for _, pfx := range []string{
 		"critical —", "critical -",
@@ -1015,6 +1067,13 @@ func isDescriptiveAuditPivot(lowFold, disp, repl string) bool {
 	} {
 		if strings.Contains(lowFold, phrase+lowDisp) {
 			return true
+		}
+	}
+	for _, det := range []string{"a ", "an ", "the ", "any ", "every ", "each "} {
+		for _, part := range []string{"abandoned ", "removed ", "dropped ", "reverted ", "deprecated ", "ditched ", "replaced "} {
+			if strings.Contains(lowFold, det+part+lowDisp) {
+				return true
+			}
 		}
 	}
 	return false
@@ -1758,10 +1817,11 @@ func extractPivotReplacementCands(sent string) []string {
 	var cands []string
 	add := func(cand string) {
 		clean := cleanExpToken(cand)
-		if clean == "" {
+		quoted := hasQuoteDelimiters(cand)
+		if clean == "" || isHyphenatedProseModifier(clean, quoted) || isBarePlumbingSubject(normalizeExpSubject(clean)) {
 			return
 		}
-		if isPivotCandidateToken(clean, hasQuoteDelimiters(cand)) {
+		if isPivotCandidateToken(clean, quoted) {
 			cands = append(cands, clean)
 		}
 	}

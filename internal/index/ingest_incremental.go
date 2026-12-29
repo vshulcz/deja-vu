@@ -499,6 +499,9 @@ func writeQuietPass(dir string, old Manifest, files map[string]FileState, newlyK
 		if !unreadableCurrent(old, files) {
 			mergeIngestDiag(&old)
 		}
+		if dirs := mergedWalkDirs(old.Dirs, false); dirs != nil {
+			old.Dirs = dirs
+		}
 		if len(rename.pairs) > 0 {
 			if err := writeManifestMeta(dir, old); err != nil {
 				return err

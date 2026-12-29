@@ -992,6 +992,7 @@ func (rp *replacePass) commit() error {
 	carryDatabaseStoreCursors(rp.m.Files, rp.old.Files, rp.changed)
 	setDatabaseStoreWatermarks(rp.m.Files, rp.m.Sessions)
 	rp.m.RecordStrings = rp.tbl.strs
+	rp.m.Dirs = mergedWalkDirs(rp.old.Dirs, rp.keepDeferred)
 	_ = rp.offsets.write(rp.tmp)
 	// The sessions this pass read again or dropped a record of. Everything
 	// else was copied as stored, in its order, so what was derived from its

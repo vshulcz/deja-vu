@@ -13,8 +13,8 @@ import (
 
 const (
 	experienceSidecarFile = "experience.gob"
-	// 19 skips audit/bug-table prose, meta-critique markers, and hyphenated prose modifiers.
-	experienceSidecarVersion = 20
+	// 21 drops bare role subjects, unquoted prose replacements, invariants echo, and temp reverts.
+	experienceSidecarVersion = 21
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600

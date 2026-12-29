@@ -848,6 +848,49 @@ func recallFinishRankedIn(dir, q, project string, limit, offset, budget int, r r
 
 const recallInvariantsMaxBytes = 320
 
+func isPlausibleInvariantReplacement(rep string) bool {
+	rep = strings.TrimSpace(rep)
+	if rep == "" {
+		return false
+	}
+	low := strings.ToLower(rep)
+	switch low {
+	case "user", "assistant", "system",
+		"stash", "stashes", "tag", "tags", "temp", "tmp", "cache", "caches",
+		"debug", "head", "orig_head", "fetch_head", "wip",
+		"something", "anything", "everything", "nothing",
+		"still-open", "read-only", "write-only", "in-memory",
+		"non-empty", "non-nil", "non-zero", "built-in",
+		"long-running", "up-to-date", "out-of-date", "end-to-end",
+		"one-off", "opt-in", "opt-out", "no-op",
+		"best-effort", "fail-open", "fail-closed", "first-party",
+		"third-party", "cross-project", "mid-session", "pre-existing",
+		"short-lived", "single-line", "multi-line":
+		return false
+	}
+	if query.IsStopWord(low) {
+		return false
+	}
+	if !strings.ContainsAny(rep, "_-.@:/") {
+		hasUpper, hasDigit, hasNonASCII := false, false, false
+		for _, r := range rep {
+			if unicode.IsUpper(r) {
+				hasUpper = true
+			}
+			if unicode.IsDigit(r) {
+				hasDigit = true
+			}
+			if r >= utf8.RuneSelf && unicode.IsLetter(r) {
+				hasNonASCII = true
+			}
+		}
+		if hasNonASCII && !hasUpper && !hasDigit {
+			return false
+		}
+	}
+	return true
+}
+
 func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
 	if len(hits) == 0 || strings.TrimSpace(q) == "" {
 		return ""
@@ -869,7 +912,7 @@ func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
 			continue
 		}
 		rep := strings.TrimSpace(it.Replacement)
-		if it.Kind != index.ExperienceSettled && (it.Kind != index.ExperienceAbandoned || rep == "") {
+		if it.Kind != index.ExperienceSettled && (it.Kind != index.ExperienceAbandoned || !isPlausibleInvariantReplacement(rep)) {
 			continue
 		}
 		relevant := experienceSubjectMatchesQuery(qLow, tokens, it.Subject) ||

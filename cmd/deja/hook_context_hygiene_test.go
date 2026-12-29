@@ -712,6 +712,31 @@ func TestRecallCrossSessionSupersessionAndActiveInvariants(t *testing.T) {
 	}
 }
 
+func TestIsPlausibleInvariantReplacement(t *testing.T) {
+	cases := []struct {
+		rep  string
+		want bool
+	}{
+		{"", false},
+		{"user", false},
+		{"assistant", false},
+		{"system", false},
+		{"чтение", false},
+		{"something", false},
+		{"the", false},
+		{"read-only", false},
+		{"PostgreSQL", true},
+		{"redis_cluster", true},
+		{"chi_router", true},
+		{"pgxpool", true},
+	}
+	for _, tc := range cases {
+		if got := isPlausibleInvariantReplacement(tc.rep); got != tc.want {
+			t.Errorf("isPlausibleInvariantReplacement(%q) = %v, want %v", tc.rep, got, tc.want)
+		}
+	}
+}
+
 func TestApplyExperienceSupersessionPreservesAcceptedAndChecksHitSubject(t *testing.T) {
 	hermeticEnv(t)
 	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")

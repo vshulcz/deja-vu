@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -192,6 +193,27 @@ func priorFiles(m Manifest, err error) map[string]FileState {
 		return nil
 	}
 	return m.Files
+}
+
+func priorDirs(m Manifest, err error) map[string]int64 {
+	if err != nil {
+		return nil
+	}
+	return m.Dirs
+}
+
+func priorIngestFiles(m Manifest, err error) map[string]FileIngest {
+	if err != nil {
+		return nil
+	}
+	return m.IngestFiles
+}
+
+func priorDeferred(m Manifest, err error) map[string]FileState {
+	if err != nil {
+		return nil
+	}
+	return m.Deferred
 }
 
 // missingTree is a directory that vanished along with everything under it.
@@ -421,7 +443,7 @@ func currentFilesWith(h string, old map[string]FileState) map[string]FileState {
 	// (#1021).
 	reportPhase("finding transcripts", 0)
 	sources.BeginWalk()
-	defer func() { setLastWalkFailed(sources.WalkFailures()) }()
+	defer func() { setLastWalkState(sources.WalkFailures(), sources.WalkDirs()) }()
 	paths := map[string]bool{}
 	// The stores a rebuild reads, not every store: an excluded harness was
 	// walked and indexed here on every incremental pass (#5394). Its rows in
@@ -481,16 +503,185 @@ func noteLockedAway(h string, out, old map[string]FileState) {
 	}
 }
 
+var (
+	walkNow      = time.Now
+	coldDirSkips atomic.Int64
+)
+
+const coldDirMinAge = 24 * time.Hour
+
+type coldDirPlan struct {
+	ineligible     map[string]bool
+	filesUnderDir  map[string][]string
+	childDirsUnder map[string][]string
+}
+
+func buildColdDirPlan(old map[string]FileState, oldDirs map[string]int64, ingestFiles map[string]FileIngest, deferred map[string]FileState, now time.Time) coldDirPlan {
+	cutoff := now.Add(-coldDirMinAge).UnixNano()
+	nowNano := now.UnixNano()
+	reg := sources.Registry()
+	ineligible := map[string]bool{}
+	markAncestorsIneligible := func(p string) {
+		for d := p; ; {
+			if ineligible[d] {
+				return
+			}
+			ineligible[d] = true
+			parent := filepath.Dir(d)
+			if parent == d {
+				return
+			}
+			d = parent
+		}
+	}
+	for d, mt := range oldDirs {
+		if mt <= 0 || mt > cutoff || mt > nowNano {
+			markAncestorsIneligible(d)
+		}
+	}
+	for p, e := range ingestFiles {
+		if e.Error != "" {
+			markAncestorsIneligible(p)
+		}
+	}
+	for p := range deferred {
+		markAncestorsIneligible(filepath.Dir(p))
+	}
+	filesUnderDir := map[string][]string{}
+	for p, of := range old {
+		if p == syncImportPath || sources.IsHermesPGStore(p) || sources.OutsideStoresRead(p) {
+			continue
+		}
+		k, ok := kindIn(reg, p)
+		harness := k.Name
+		if !ok {
+			harness = harnessForPath(p)
+		}
+		coldFile := !of.Kept &&
+			ingestFiles[p].Error == "" &&
+			of.MTime > 0 && of.MTime <= cutoff && of.MTime <= nowNano &&
+			of.MetadataMTime == 0 && of.WALMTime == 0 && of.SHMMTime == 0 && of.CWDMTime == 0 &&
+			of.DBCursor == "" &&
+			!hasSQLiteExt(p) &&
+			storeHarness(p) == "" &&
+			(!ok || (!k.IsDBBacked() && k.Sidecar == nil)) &&
+			harness != "grok"
+		if !coldFile {
+			markAncestorsIneligible(filepath.Dir(p))
+			continue
+		}
+		for d := filepath.Dir(p); ; {
+			if _, known := oldDirs[d]; known {
+				filesUnderDir[d] = append(filesUnderDir[d], p)
+			}
+			parent := filepath.Dir(d)
+			if parent == d {
+				break
+			}
+			d = parent
+		}
+	}
+	childDirsUnder := map[string][]string{}
+	for d := range oldDirs {
+		for anc := filepath.Dir(d); ; {
+			if _, known := oldDirs[anc]; known {
+				childDirsUnder[anc] = append(childDirsUnder[anc], d)
+			}
+			parent := filepath.Dir(anc)
+			if parent == anc {
+				break
+			}
+			anc = parent
+		}
+	}
+	return coldDirPlan{
+		ineligible:     ineligible,
+		filesUnderDir:  filesUnderDir,
+		childDirsUnder: childDirsUnder,
+	}
+}
+
+func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[string]int64, ingestFiles map[string]FileIngest, deferred map[string]FileState, now time.Time) map[string]FileState {
+	if h != "" || len(old) == 0 || len(oldDirs) == 0 {
+		return currentFilesWith(h, old)
+	}
+	storeWalks.Add(1)
+	reportPhase("finding transcripts", 0)
+	sources.BeginWalk()
+	defer func() { setLastWalkState(sources.WalkFailures(), sources.WalkDirs()) }()
+
+	plan := buildColdDirPlan(old, oldDirs, ingestFiles, deferred, now)
+
+	var reusedMu sync.Mutex
+	reused := map[string]bool{}
+	paths := map[string]bool{}
+	func() {
+		restore := sources.SetWalkSkipDir(func(dir string, info fs.FileInfo) ([]string, bool) {
+			wantMTime, ok := oldDirs[dir]
+			if !ok || plan.ineligible[dir] || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.ModTime().UnixNano() != wantMTime {
+				return nil, false
+			}
+			subs := plan.childDirsUnder[dir]
+			for _, sub := range subs {
+				sfi, err := os.Lstat(sub)
+				if err != nil || !sfi.IsDir() || sfi.Mode()&os.ModeSymlink != 0 || sources.DirModeUnreadable(sub, sfi) || sfi.ModTime().UnixNano() != oldDirs[sub] {
+					return nil, false
+				}
+			}
+			for _, sub := range subs {
+				sources.NoteWalkDir(sub, oldDirs[sub])
+			}
+			cached := plan.filesUnderDir[dir]
+			if len(cached) > 0 {
+				reusedMu.Lock()
+				for _, cf := range cached {
+					reused[cf] = true
+				}
+				reusedMu.Unlock()
+			}
+			coldDirSkips.Add(1)
+			return cached, true
+		})
+		defer restore()
+		for _, hr := range sources.StoresToRead() {
+			for _, p := range hr.Files() {
+				paths[p] = true
+			}
+		}
+	}()
+
+	toStat := make(map[string]bool, len(paths))
+	reusedPaths := make([]string, 0)
+	for p := range paths {
+		if reused[p] {
+			if _, ok := old[p]; ok {
+				reusedPaths = append(reusedPaths, p)
+				continue
+			}
+		}
+		toStat[p] = true
+	}
+	out := statFiles(toStat, old)
+	for _, p := range reusedPaths {
+		out[p] = old[p]
+	}
+	injectHermesPG(out, old)
+	noteLockedAway(h, out, old)
+	return out
+}
+
 // lastWalkFailed is what the latest store walk could not read: directories it
 // could not list and transcripts whose mode refuses a read.
 var (
 	lastWalkMu     sync.Mutex
 	lastWalkFailed map[string]string
+	lastWalkDirs   map[string]int64
 )
 
-func setLastWalkFailed(m map[string]string) {
+func setLastWalkState(failed map[string]string, dirs map[string]int64) {
 	lastWalkMu.Lock()
-	lastWalkFailed = m
+	lastWalkFailed = failed
+	lastWalkDirs = dirs
 	lastWalkMu.Unlock()
 }
 
@@ -498,6 +689,71 @@ func walkFailed() map[string]string {
 	lastWalkMu.Lock()
 	defer lastWalkMu.Unlock()
 	return lastWalkFailed
+}
+
+func walkDirsSnapshot() map[string]int64 {
+	lastWalkMu.Lock()
+	defer lastWalkMu.Unlock()
+	return maps.Clone(lastWalkDirs)
+}
+
+func clearLastWalkDirs() {
+	lastWalkMu.Lock()
+	lastWalkDirs = nil
+	lastWalkMu.Unlock()
+}
+
+func outsideStoresReadDir(d string) bool {
+	if sources.OutsideStoresRead(d) {
+		return true
+	}
+	if h := harnessForPath(d); h != "" {
+		if store := sources.HarnessForKind(h); store != "" && !sources.StoreRead(store) {
+			return true
+		}
+	}
+	return false
+}
+
+func mergedWalkDirs(prev map[string]int64, keepPrev bool) map[string]int64 {
+	walked := walkDirsSnapshot()
+	if len(walked) == 0 {
+		if keepPrev && len(prev) > 0 {
+			return maps.Clone(prev)
+		}
+		return nil
+	}
+	failed := walkFailed()
+	hasFailedAnc := func(d string) bool {
+		for {
+			if failed[d] != "" {
+				return true
+			}
+			parent := filepath.Dir(d)
+			if parent == d {
+				return false
+			}
+			d = parent
+		}
+	}
+	out := make(map[string]int64, len(walked))
+	for d, mt := range walked {
+		if !hasFailedAnc(d) {
+			out[d] = mt
+		}
+	}
+	for d, mt := range prev {
+		if _, ok := out[d]; ok {
+			continue
+		}
+		if outsideStoresReadDir(d) && !hasFailedAnc(d) {
+			out[d] = mt
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // unreadableCurrent reports whether the manifest's unreadable paths are the

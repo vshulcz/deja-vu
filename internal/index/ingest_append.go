@@ -252,6 +252,7 @@ func appendPrepared(dir, harness, scope string, old Manifest, files, changed map
 	// A pass that recorded files is past a first build's early slice; what
 	// is still missing is what the next walk finds unread.
 	m.PartialOf = 0
+	m.Dirs = mergedWalkDirs(old.Dirs, false)
 	if err := unmarkTail(dir); err != nil {
 		return filesTouched, messages, unreadable, err
 	}

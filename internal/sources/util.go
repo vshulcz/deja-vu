@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -646,7 +647,36 @@ func walkRoot(root string) (string, func(string) string) {
 	}
 }
 
+// WalkSkipDirFunc reports whether walkFiles may skip listing dir (with configured path and Lstat info) and reuse cachedFiles.
+type WalkSkipDirFunc func(dir string, info fs.FileInfo) (cachedFiles []string, skip bool)
+
+var (
+	walkSkipMu sync.RWMutex
+	walkSkipFn WalkSkipDirFunc
+)
+
+// SetWalkSkipDir installs a directory-skip hook for walkFiles and returns a function restoring the previous hook.
+func SetWalkSkipDir(fn WalkSkipDirFunc) func() {
+	walkSkipMu.Lock()
+	prev := walkSkipFn
+	walkSkipFn = fn
+	walkSkipMu.Unlock()
+	return func() {
+		walkSkipMu.Lock()
+		walkSkipFn = prev
+		walkSkipMu.Unlock()
+	}
+}
+
+func currentWalkSkipDir() WalkSkipDirFunc {
+	walkSkipMu.RLock()
+	fn := walkSkipFn
+	walkSkipMu.RUnlock()
+	return fn
+}
+
 func walkFiles(root string, pred func(string) bool) []string {
+	skipFn := currentWalkSkipDir()
 	out, err := Watch(root, func() ([]string, error) {
 		var found []string
 		// Walk the target, report paths under the configured root: everything
@@ -658,6 +688,11 @@ func walkFiles(root string, pred func(string) bool) []string {
 		_ = filepath.WalkDir(walked, func(p string, d os.DirEntry, err error) error {
 			markProgress(root)
 			if err != nil {
+				q := under(p)
+				DropWalkDir(q)
+				if p != q {
+					DropWalkDir(p)
+				}
 				// A directory the process cannot read takes its sessions out of
 				// recall. Dropping the error here left the index run with nothing
 				// to say: the only sign was a file count nobody has memorised
@@ -667,11 +702,24 @@ func walkFiles(root string, pred func(string) bool) []string {
 				}
 				return nil
 			}
+			q := under(p)
+			if d.IsDir() {
+				cached, skip := visitWalkDir(p, q, d, skipFn)
+				for _, cf := range cached {
+					if pred(cf) {
+						found = append(found, cf)
+					}
+				}
+				if skip {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			// Only regular files. A FIFO or socket that matched the session glob
 			// hung the whole index: the parser's Open blocks on a named pipe with
 			// no writer and never returns, so one such file in a scanned store
 			// froze indexing for good.
-			if q := under(p); isRegularWalkEntry(d) && pred(q) {
+			if isRegularWalkEntry(d) && pred(q) {
 				found = append(found, q)
 			}
 			return nil
@@ -683,6 +731,22 @@ func walkFiles(root string, pred func(string) bool) []string {
 		return nil
 	}
 	return out
+}
+
+func visitWalkDir(p, q string, d os.DirEntry, skipFn WalkSkipDirFunc) ([]string, bool) {
+	info, err := d.Info()
+	if err != nil || DirModeUnreadable(p, info) {
+		return nil, false
+	}
+	mtime := info.ModTime().UnixNano()
+	if skipFn != nil {
+		if cached, ok := skipFn(q, info); ok {
+			NoteWalkDir(q, mtime)
+			return cached, true
+		}
+	}
+	NoteWalkDir(q, mtime)
+	return nil, false
 }
 
 func isRegularWalkEntry(d os.DirEntry) bool {

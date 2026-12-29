@@ -674,7 +674,7 @@ func staleLockedOpts(dir string, o query.Options, progress io.Writer, mark func(
 		}
 	}
 	walkStart := time.Now()
-	want := currentFilesReusing("", priorFiles(m, err))
+	want := currentFilesReusingDirs("", priorFiles(m, err), priorDirs(m, err), priorIngestFiles(m, err), priorDeferred(m, err), walkNow())
 	noteIndexWalk(dir, time.Since(walkStart))
 	mark("walk stores")
 	if err != nil || m.Scope != "" || !recordsIntact(dir, m) || mustRebuildBeforeAnswering(m, version) {
