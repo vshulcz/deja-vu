@@ -466,7 +466,7 @@ func doctorStoreChecks() []doctorStoreCheck {
 		{"hermes", []string{sources.HermesHome(), sources.HermesProfilesRoot()}, sources.HermesSessionFiles, parseDoctorHermes},
 		{"qwen", []string{filepath.Join(sources.QwenRoot(), "projects")}, sources.QwenSessionFiles, sources.ParseQwenFile},
 		{"gigacode", []string{filepath.Join(sources.GigaCodeRoot(), "projects")}, sources.GigaCodeSessionFiles, sources.ParseGigaCodeFile},
-		{"qoder", []string{filepath.Join(sources.QoderRoot(), "projects")}, sources.QoderSessionFiles, sources.ParseQoderFile},
+		{"qoder", sources.QoderProjectRoots(), sources.QoderSessionFiles, sources.ParseQoderFile},
 		// The CLI transcripts and the IDE 4.x conversation indexes are one
 		// harness with two readers. The newest of either store is probed with
 		// the parser its path belongs to, as ZCode's two stores are.

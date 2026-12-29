@@ -153,10 +153,18 @@ func doctorHarnessStoresReport(w io.Writer, dir string, all bool, rep *doctorRep
 	rows.filesSkippingIn("gigacode", gigaCodeRoot, []string{gigaCodeRoot}, doctorExists(gigaCodeRoot),
 		sources.GigaCodeSessionFiles(), sources.GigaCodeSubagentFile, sources.GigaCodeSidecarFiles()...)
 
-	qoderRoot := filepath.Join(sources.QoderRoot(), "projects")
-	// Qoder has no sidecar shape of its own today: the transcripts are the
-	// store, and sub-agent turns are flagged inside them.
-	rows.filesBeside("qoder", qoderRoot, doctorExists(qoderRoot), sources.QoderSessionFiles())
+	qoderRoots := sources.QoderProjectRoots()
+	qoderLoc := qoderRoots[0]
+	qoderPresent := false
+	for _, r := range qoderRoots {
+		if doctorExists(r) {
+			if !qoderPresent {
+				qoderLoc = r
+			}
+			qoderPresent = true
+		}
+	}
+	rows.filesBesideIn("qoder", qoderLoc, qoderRoots, qoderPresent, sources.QoderSessionFiles(), sources.QoderSidecarFiles()...)
 
 	// CodeBuddy's CLI tree is Claude Code's: sub-agents under the session that
 	// spawned them, a meta file per session and a memory/ directory beside.

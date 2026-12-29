@@ -1,7 +1,9 @@
 package sources
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
@@ -16,8 +18,29 @@ import (
 // the way DEJA_QWEN_ROOT does not affect QwenConfigDir.
 func QoderConfigDir() string { return filepath.Join(Home(), ".qoder") }
 
+// QoderWorkConfigDir is the native QoderWork desktop configuration directory.
+// QoderWork writes the same Claude Code-shaped JSONL transcripts under
+// ~/.qoderwork/projects as Qoder CLI writes under ~/.qoder/projects.
+func QoderWorkConfigDir() string { return filepath.Join(Home(), ".qoderwork") }
+
 // QoderRoot is the config dir deja reads Qoder sessions from.
 func QoderRoot() string { return EnvPath("DEJA_QODER_ROOT", QoderConfigDir()) }
+
+// QoderProjectRoots lists every Qoder project store directory to read:
+// <QoderRoot>/projects, plus ~/.qoderwork/projects when DEJA_QODER_ROOT is not
+// pinned and that directory exists.
+func QoderProjectRoots() []string {
+	primary := filepath.Join(QoderRoot(), "projects")
+	roots := []string{primary}
+	if os.Getenv("DEJA_QODER_ROOT") != "" {
+		return roots
+	}
+	work := filepath.Join(QoderWorkConfigDir(), "projects")
+	if st, err := os.Stat(work); err == nil && st.IsDir() && filepath.Clean(work) != filepath.Clean(primary) {
+		roots = append(roots, work)
+	}
+	return roots
+}
 
 // QoderSessionDir is the working directory a Qoder transcript records, or ""
 // when its first records name none.
@@ -25,19 +48,49 @@ func QoderSessionDir(path string) string {
 	return transcriptCWD(path, func(string) bool { return true })
 }
 
-// QoderSessionFiles lists every transcript under <root>/projects. Qoder marks
-// sub-agent turns with isSidechain inside the session file itself, so there
-// is no separate subagent tree and no sidecar shape to exclude today.
+// QoderSessionFiles lists every transcript under each Qoder project root.
+// Qoder marks sub-agent turns with isSidechain inside the session file itself,
+// so there is no separate subagent tree.
 func QoderSessionFiles() []string {
-	return walkFiles(filepath.Join(QoderRoot(), "projects"), func(p string) bool {
-		return ingestio.HasExt(p, ".jsonl")
-	})
+	var out []string //nolint:prealloc // each root adds an unknown number of files
+	for _, root := range QoderProjectRoots() {
+		out = append(out, walkFiles(root, func(p string) bool {
+			return ingestio.HasExt(p, ".jsonl")
+		})...)
+	}
+	return out
+}
+
+// QoderSidecarFiles lists the session state files QoderWork writes beside
+// its transcripts (<project>/<session>/state.json and
+// <project>/<session>/compression-v2/state.json) so doctor places them instead
+// of reporting them as unreadable transcripts.
+func QoderSidecarFiles() []string {
+	var out []string //nolint:prealloc // each root adds an unknown number of files
+	for _, root := range QoderProjectRoots() {
+		clean := filepath.Clean(root)
+		out = append(out, walkFiles(root, func(p string) bool {
+			rel, err := filepath.Rel(clean, p)
+			if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+				return false
+			}
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			return (len(parts) == 3 && strings.EqualFold(parts[2], "state.json")) ||
+				(len(parts) == 4 && parts[2] == "compression-v2" && strings.EqualFold(parts[3], "state.json"))
+		})...)
+	}
+	return out
 }
 
 // QoderUnderRoot reports whether a path belongs to this store, so the registry
 // can claim it without stealing a stock Claude transcript or a sibling folder.
 func QoderUnderRoot(p string) bool {
-	return ingestio.UnderRoot(p, filepath.Join(QoderRoot(), "projects"), ".jsonl")
+	for _, root := range QoderProjectRoots() {
+		if ingestio.UnderRoot(p, root, ".jsonl") {
+			return true
+		}
+	}
+	return false
 }
 
 // LoadQoder reads every Qoder session on this machine.
