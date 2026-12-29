@@ -541,10 +541,10 @@ func orphanKey(key, path string) string { return key + "\x00" + path }
 // A store is database-backed when the last build stamped its LastUpdated —
 // setStoreLastUpdated does that for those alone. fresh is what this build
 // already has, sources and carries both, keyed as harness:id.
-func vanishedFromStores(dir, harness string, files map[string]FileState, fresh []model.Session) []model.Session {
+func vanishedFromStores(dir, harness string, files map[string]FileState, fresh []model.Session, dead map[string]bool) ([]model.Session, error) {
 	m, err := readManifest(dir)
 	if err != nil {
-		return nil
+		return nil, nil //nolint:nilerr // no index to carry from
 	}
 	stores := map[string]bool{}
 	for p, st := range m.Files {
@@ -570,12 +570,15 @@ func vanishedFromStores(dir, harness string, files map[string]FileState, fresh [
 	}
 	// headlessKindFloor is the manifest version that started recording KindHeadless.
 	const headlessKindFloor = 120
-	out := carryFromStores(dir, m, stores, fresh)
+	out, err := carryFromStores(dir, m, stores, fresh, dead)
+	if err != nil {
+		return nil, err
+	}
 	// When upgrading from a pre-v120 manifest under DEJA_INCLUDE_HEADLESS=0,
 	// untagged OpenCode rows still present in opencode.db were skipped by the
 	// headless switch rather than deleted from the store.
 	if !sources.HeadlessOff() || m.Version >= headlessKindFloor {
-		return out
+		return out, nil
 	}
 	kept := out[:0]
 	for _, s := range out {
@@ -584,7 +587,7 @@ func vanishedFromStores(dir, harness string, files map[string]FileState, fresh [
 		}
 		kept = append(kept, s)
 	}
-	return kept
+	return kept, nil
 }
 
 // unreadStoresCarry returns what the last build held from the stores this
@@ -593,13 +596,13 @@ func vanishedFromStores(dir, harness string, files map[string]FileState, fresh [
 // that stalled took every session it held out of the index (#5517). A store
 // skipped is unread, not emptied; its file row is left out, so the next pass
 // reads it again.
-func unreadStoresCarry(dir, harness string, unread map[string]bool, fresh []model.Session) []model.Session {
+func unreadStoresCarry(dir, harness string, unread map[string]bool, fresh []model.Session, dead map[string]bool) ([]model.Session, error) {
 	if len(unread) == 0 {
-		return nil
+		return nil, nil
 	}
 	m, err := readManifest(dir)
 	if err != nil {
-		return nil
+		return nil, nil //nolint:nilerr // no index to carry from
 	}
 	stores := map[string]bool{}
 	for p := range unread {
@@ -623,14 +626,17 @@ func unreadStoresCarry(dir, harness string, unread map[string]bool, fresh []mode
 		}
 		stores[p] = true
 	}
-	return carryFromStores(dir, m, stores, fresh)
+	return carryFromStores(dir, m, stores, fresh, dead)
 }
 
 // carryFromStores returns the sessions the manifest m holds from stores that
-// fresh does not, rebuilt from their records.
-func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []model.Session) []model.Session {
+// fresh does not, rebuilt from their records. A log that cannot be read is an
+// error when it holds a session only the index has: the rebuild would write
+// the index without it, and no store can hand it back. With nothing to lose
+// the rebuild goes on, since it is what repairs such a log.
+func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []model.Session, dead map[string]bool) ([]model.Session, error) {
 	if len(stores) == 0 {
-		return nil
+		return nil, nil
 	}
 	have := make(map[string]bool, len(fresh))
 	for _, s := range fresh {
@@ -646,17 +652,17 @@ func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []mod
 			schemaDB[h] = true
 		}
 	}
-	inStore := func(r Record) bool {
-		if stores[r.SourcePath] {
+	inStore := func(key, path string) bool {
+		if stores[path] {
 			return true
 		}
-		h, _, _ := strings.Cut(r.Key, ":")
-		return schemaDB[h] && inOpencodeSchemaDB(h, r.SourcePath)
+		h, _, _ := strings.Cut(key, ":")
+		return schemaDB[h] && inOpencodeSchemaDB(h, path)
 	}
 	headlessOff := sources.HeadlessOff()
 	by := map[string]*model.Session{}
-	_ = eachRecord(filepath.Join(dir, "records.bin"), tablesFromManifest(m), func(r Record) {
-		if have[r.Key] || !inStore(r) {
+	collect := func(r Record) {
+		if have[r.Key] || !inStore(r.Key, r.SourcePath) {
 			return
 		}
 		s := by[r.Key]
@@ -672,10 +678,36 @@ func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []mod
 			by[r.Key] = s
 		}
 		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
-	})
+	}
+	logPath := filepath.Join(dir, "records.bin")
+	var scanErr error
+	if m.Version >= version {
+		scanErr = eachRecordStrict(logPath, m.RecordsSize, tablesFromManifest(m), func(r Record) error {
+			collect(r)
+			return nil
+		})
+	} else if err := eachRecord(logPath, tablesFromManifest(m), collect); errors.Is(err, vault.ErrLocked) || errors.Is(err, vault.ErrKeyUnavailable) || os.IsPermission(err) {
+		// An older log is read as far as it goes, as orphanedSessions does.
+		scanErr = err
+	}
 	// An aider session the file still holds under another id — the ordinal
 	// ids before #4332 — has not left it, and carrying it would index it twice.
 	started := aiderStarts(fresh)
+	if scanErr != nil {
+		var lost []model.Session
+		for key, meta := range m.Sessions {
+			if have[key] || (by[key] == nil && !inStore(key, meta.Path)) || (headlessOff && meta.IsHeadless()) {
+				continue
+			}
+			if meta.Harness == "aider" && started[aiderStart(meta.Path, meta.Started)] {
+				continue
+			}
+			lost = append(lost, sessionFromMeta(meta))
+		}
+		if len(filterTombstonedSet(sources.FilterSessions(lost), dead)) > 0 {
+			return nil, scanErr
+		}
+	}
 	out := make([]model.Session, 0, len(by))
 	for _, key := range sortedKeys(by) {
 		s := by[key]
@@ -684,7 +716,7 @@ func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []mod
 		}
 		out = append(out, *s)
 	}
-	return out
+	return out, nil
 }
 
 // widenSpan takes the span of a file that shares key's id and does not own

@@ -354,7 +354,11 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	for p := range sources.DiagFailedPaths() {
 		unread[p] = true
 	}
-	ss = append(ss, sources.FilterSessions(unreadStoresCarry(dir, harness, unread, ss))...)
+	unreadCarry, carryErr := unreadStoresCarry(dir, harness, unread, ss, dead)
+	if carryErr != nil {
+		return carryErr
+	}
+	ss = append(ss, sources.FilterSessions(unreadCarry)...)
 	forgetUnreadStores(files)
 	applyDatabaseStoreCursors(files, preCursors)
 	// Imported sessions are filtered too: excluding a project must also drop
@@ -367,7 +371,11 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	// And the chats a database store no longer holds while the store itself
 	// is still there: Cursor's state.vscdb with a chat deleted, or moved
 	// aside and started over. The incremental pass keeps them; so does this.
-	vanished := sources.FilterSessions(vanishedFromStores(dir, harness, files, ss))
+	vanished, vanErr := vanishedFromStores(dir, harness, files, ss, dead)
+	if vanErr != nil {
+		return vanErr
+	}
+	vanished = sources.FilterSessions(vanished)
 	ss = append(ss, vanished...)
 	if progress != nil && len(vanished) > 0 {
 		fmt.Fprintf(progress, "deja: %d session%s no longer in %s store — still searchable; `deja resume <id> --write-back` puts one back, `deja forget --session <id>` drops one for good\n",

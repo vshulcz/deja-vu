@@ -227,6 +227,72 @@ func TestRebuildFailsClosedWhenImportedOrOrphanRecordsCorrupt(t *testing.T) {
 	})
 }
 
+// A session its store no longer holds lives in the record log alone, so a
+// rebuild that cannot read the log has to stop. With every session still in
+// the store it goes on, and repairs the log.
+func TestRebuildOverACorruptLogKeepsASessionItsStoreDropped(t *testing.T) {
+	const (
+		first  = "# aider chat started at 2026-08-01 09:00:00\n\n#### rename the florpwidget\n\nrenamed it\n"
+		second = "# aider chat started at 2026-08-02 09:00:00\n\n#### paint the snarfgadget\n\npainted it\n"
+	)
+	for _, c := range []struct {
+		name    string
+		dropped bool
+		exclude string
+		forget  bool
+		wantErr bool
+	}{
+		{name: "dropped from the store", dropped: true, wantErr: true},
+		{name: "still in the store"},
+		{name: "dropped and excluded", dropped: true, exclude: "*"},
+		{name: "dropped and forgotten", dropped: true, forget: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			hist, dir := aiderZoneEnv(t)
+			parityWrite(t, hist, first, false)
+			parityPass(t, dir, false)
+			if c.dropped {
+				parityWrite(t, hist, second, false)
+				parityPass(t, dir, false)
+			}
+			if got := sessionsFor(t, dir, "florpwidget"); len(got) != 1 {
+				t.Fatalf("premise: the first session is not in the index: %v", got)
+			}
+			m, err := readManifest(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dead := map[string]bool{}
+			if c.forget {
+				for key := range m.Sessions {
+					dead[key] = true
+				}
+			}
+			if c.exclude != "" {
+				t.Setenv("DEJA_EXCLUDE_PROJECTS", c.exclude)
+			}
+			logPath := filepath.Join(dir, "records.bin")
+			if err = os.Truncate(logPath, 8); err != nil {
+				t.Fatal(err)
+			}
+			err = rebuildWithTombstones(dir, "", m.Scope, currentFiles(""), nil, dead)
+			if (err != nil) != c.wantErr {
+				t.Fatalf("rebuild error = %v, want one: %v", err, c.wantErr)
+			}
+			after, err := readManifest(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.wantErr && after.Generation != m.Generation {
+				t.Error("the rebuild that failed replaced the index")
+			}
+			if !c.wantErr && after.Generation == m.Generation {
+				t.Error("the rebuild did not replace the damaged index")
+			}
+		})
+	}
+}
+
 func TestRecoverAppendedTailHonorsManifestSizeAndRetainsMalformedMarker(t *testing.T) {
 	t.Run("uses_manifest_size_floor", func(t *testing.T) {
 		dir := t.TempDir()
