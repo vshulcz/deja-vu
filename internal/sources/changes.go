@@ -345,8 +345,13 @@ func (t *claudeChangeTracker) handleBash(p claudeMsgPart) {
 		}
 		return
 	}
-	reverts := parseShellRevert(in.Command)
-	isTest := len(t.out) > 0 && isTestCommand(in.Command)
+	command := in.Command
+	if p.name == "PowerShell" {
+		// PowerShell escapes with a backtick, so a backslash is a path separator.
+		command = strings.ReplaceAll(command, `\`, "/")
+	}
+	reverts := parseShellRevert(command)
+	isTest := len(t.out) > 0 && isTestCommand(command)
 	if p.inline || p.id == "" || p.id == inlineToolID {
 		kind := pendingOther
 		if len(reverts) > 0 || isTest {
@@ -372,10 +377,10 @@ func (t *claudeChangeTracker) handleToolUse(p claudeMsgPart) {
 	switch p.name {
 	case "Write", "Edit", "MultiEdit":
 		t.handleWriteEdit(p)
-	case "Bash":
-		t.handleBash(p)
 	default:
-		if p.inline {
+		if claudeShellTools[p.name] {
+			t.handleBash(p)
+		} else if p.inline {
 			t.inlinePending = append(t.inlinePending, pendingInlineCall{kind: pendingOther})
 		}
 	}
