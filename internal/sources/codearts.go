@@ -62,12 +62,18 @@ func IsCodeArtsHistory(p string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ""
 }
 
+type codeartsModelRef struct {
+	ProviderID string `json:"provider_id"`
+	ModelID    string `json:"model_id"`
+}
+
 type codeartsMeta struct {
-	SessionID        string `json:"session_id"`
-	Title            string `json:"title"`
-	WorkingDirectory string `json:"working_directory"`
-	CreatedAt        string `json:"created_at"`
-	UpdatedAt        string `json:"updated_at"`
+	SessionID        string            `json:"session_id"`
+	Title            string            `json:"title"`
+	WorkingDirectory string            `json:"working_directory"`
+	CurrentModel     *codeartsModelRef `json:"current_model"`
+	CreatedAt        string            `json:"created_at"`
+	UpdatedAt        string            `json:"updated_at"`
 }
 
 type codeartsText struct {
@@ -141,6 +147,9 @@ func parseCodeArtsFileFromOffset(path string, offset int64) ([]model.Session, er
 			if m.WorkingDirectory != "" {
 				s.Project = projectName(m.WorkingDirectory)
 			}
+			if m.CurrentModel != nil && m.CurrentModel.ModelID != "" {
+				s.SetModel(m.CurrentModel.ProviderID, m.CurrentModel.ModelID)
+			}
 			t := codeartsTime(m.CreatedAt)
 			if !t.IsZero() {
 				s.Started = t
@@ -192,6 +201,10 @@ func codeartsLineInto(s *model.Session, m map[string]any, exits commandExits) ti
 	if role == "assistant" {
 		if id := str(m["model"]); id != "" {
 			s.SetModel(str(m["provider"]), id)
+		} else if mr, ok := m["model_ref"].(map[string]any); ok {
+			if id := str(mr["model_id"]); id != "" {
+				s.SetModel(str(mr["provider_id"]), id)
+			}
 		}
 		for _, k := range []string{"usage", "tokens", "token_usage"} {
 			if u, ok := m[k].(map[string]any); ok && len(u) > 0 {
