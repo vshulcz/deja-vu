@@ -426,6 +426,7 @@ func roleServedHint(dir, q string) string {
 // ignored by path alone is not excluded here — the same gap `hook-tool` has.
 func commandsMatchingWords(dir string, terms []string) int {
 	pol := policy.Load()
+	ex := sources.NewExcluder()
 	n := 0
 	for _, u := range index.ReadCommandsShared(dir) {
 		low := strings.ToLower(u.Command)
@@ -440,7 +441,7 @@ func commandsMatchingWords(dir string, terms []string) int {
 			continue
 		}
 		for proj := range u.ByProject {
-			if pol.Allows(policy.ActivationSearch, proj) && !pol.Ignored("", proj) {
+			if !ex.Match(proj) && policyAllowsProject(pol, policy.ActivationSearch, proj) && !pol.Ignored("", proj) {
 				n++
 				break
 			}
@@ -480,9 +481,11 @@ func sessionsTouchingWords(dir string, terms []string) (int, string) {
 		return 0, ""
 	}
 	pol := policy.Load()
+	filter := newMetaFilter(pol, policy.ActivationSearch)
+	ex := sources.NewExcluder()
 	n, name := 0, ""
 	for _, meta := range metas {
-		if !metaVisible(pol, policy.ActivationSearch, meta) {
+		if ex.Match(meta.Project) || !filter.allow(meta) {
 			continue
 		}
 		for _, p := range meta.Touched {
