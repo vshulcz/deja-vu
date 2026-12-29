@@ -289,6 +289,12 @@ func idMatchesElided(id, p string) bool {
 // "use a longer prefix" cannot be followed, because the ids are the same
 // string; --harness is the only thing that separates them (#719).
 func PrefixHarnesses(dir, id string) []string {
+	return PrefixHarnessesAllowed(dir, id, nil)
+}
+
+// PrefixHarnessesAllowed is PrefixHarnesses filtered by allow when non-nil, so
+// trust-policy and client-scope callers do not reveal hidden harness collisions.
+func PrefixHarnessesAllowed(dir, id string, allow func(project string) bool) []string {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -299,10 +305,14 @@ func PrefixHarnesses(dir, id string) []string {
 	if err != nil {
 		return nil
 	}
-	excluded := excludedHarnesses()
+	pol, excluded := metaIgnoredOrExcludedLoad()
+	ex := sources.NewExcluder()
 	var out []string
 	for _, meta := range m.Sessions {
-		if sources.HarnessExcludedIn(excluded, meta.Harness) {
+		if metaIgnoredOrExcluded(pol, excluded, meta) || ex.Match(meta.Project) {
+			continue
+		}
+		if allow != nil && !allow(meta.Project) {
 			continue
 		}
 		if meta.OrigID == id {
