@@ -292,7 +292,7 @@ func runHandoff(dir string, args []string, stdout io.Writer) error {
 	if !doExec {
 		printSanitized(stdout, digest)
 		if pasteOnly {
-			fmt.Fprint(os.Stderr, pasteOnlyFooter(prefix))
+			fmt.Fprint(os.Stderr, pasteOnlyFooter(o.sourceArgs()))
 		} else {
 			argv, _ := handoffCommand(target, "")
 			head := make([]string, 0, len(argv))
@@ -302,7 +302,7 @@ func runHandoff(dir string, args []string, stdout io.Writer) error {
 				}
 			}
 			fmt.Fprintf(os.Stderr, "\nhand it off:\n  %s \"$(deja handoff --to %s%s)\"\nor run it now: deja handoff --to %s%s --exec\n",
-				strings.Join(head, " "), target, prefixArg(prefix), target, prefixArg(prefix))
+				strings.Join(head, " "), target, o.sourceArgs(), target, o.sourceArgs())
 		}
 		if tip := cliStarTip(dir, 15); tip != "" {
 			fmt.Fprintln(os.Stderr, strings.TrimSpace(tip))
@@ -364,11 +364,24 @@ func humanAge(d time.Duration) string {
 	}
 }
 
-func prefixArg(prefix string) string {
-	if prefix == "" {
-		return ""
+// sourceArgs is the part of the command line that chose what is handed off, for
+// the commands printed under the digest. Without the filters those commands
+// picked the newest session of the current project, not the one just shown.
+func (o handoffArgs) sourceArgs() string {
+	var b strings.Builder
+	if o.project != "" {
+		b.WriteString(" --project " + pasteSafe(o.project))
 	}
-	return " " + prefix
+	if o.harness != "" {
+		b.WriteString(" --harness " + pasteSafe(o.harness))
+	}
+	if o.readScope == query.ScopePersonal {
+		b.WriteString(" --scope personal")
+	}
+	if o.prefix != "" {
+		b.WriteString(" " + pasteSafe(o.prefix))
+	}
+	return b.String()
 }
 
 // handoffSourceFiltered resolves the handed-off session, narrowing prefix or
@@ -817,7 +830,7 @@ var handoffPasteOnly = map[string]bool{"codearts": true, "doubao": true, "roo": 
 // pasteOnlyFooter ends a handoff printed for pasting. It named all of
 // handoffTargets inline, a four-line wall at 80 columns; the agents a reader
 // can actually open here are the ones whose command is on PATH.
-func pasteOnlyFooter(prefix string) string {
+func pasteOnlyFooter(sourceArgs string) string {
 	var found []string
 	for _, t := range handoffTargets() {
 		if handoffPasteOnly[t] {
@@ -849,7 +862,7 @@ func pasteOnlyFooter(prefix string) string {
 			}
 			break
 		}
-		fmt.Fprintf(&b, "  deja handoff --to %s%s --exec\n", t, prefixArg(prefix))
+		fmt.Fprintf(&b, "  deja handoff --to %s%s --exec\n", t, sourceArgs)
 	}
 	return b.String()
 }
