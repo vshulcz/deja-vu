@@ -21,6 +21,7 @@ package sources
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -208,7 +209,7 @@ func codeartsLineInto(s *model.Session, m map[string]any, exits commandExits) ti
 		}
 		for _, k := range []string{"usage", "tokens", "token_usage"} {
 			if u, ok := m[k].(map[string]any); ok && len(u) > 0 {
-				applyUsageMap(s, u)
+				applyCodeArtsUsage(s, u)
 				break
 			}
 		}
@@ -243,6 +244,36 @@ func codeartsLineInto(s *model.Session, m map[string]any, exits commandExits) ti
 		joinResultExits(s.Messages, from, blocks, flatRoleDialect, exits, flatRoleResultExitCode)
 	}
 	return t
+}
+
+// applyCodeArtsUsage adds token totals from a CodeArts usage map. Real
+// CodeArts Desktop history.jsonl records report cached_tokens inside
+// prompt_tokens (prompt_tokens + completion_tokens == total_tokens), so cache
+// is subtracted when total_tokens confirms that inclusive layout.
+func applyCodeArtsUsage(s *model.Session, u map[string]any) {
+	in := int64Of(u["prompt_tokens"])
+	if in == 0 {
+		in = int64Of(u["input_tokens"])
+	}
+	out := int64Of(u["completion_tokens"])
+	if out == 0 {
+		out = int64Of(u["output_tokens"])
+	}
+	cache := int64Of(u["cached_tokens"])
+	if cache == 0 {
+		cache = int64Of(u["cache_read_input_tokens"])
+	}
+	total := int64Of(u["total_tokens"])
+	if cache > 0 && total > 0 && in+out == total {
+		adj := maps.Clone(u)
+		adj["prompt_tokens"] = max(0, in-cache)
+		if int64Of(u["input_tokens"]) > 0 {
+			adj["input_tokens"] = max(0, int64Of(u["input_tokens"])-cache)
+		}
+		applyUsageMap(s, adj)
+		return
+	}
+	applyUsageMap(s, u)
 }
 
 func codeartsDecodeParts(m map[string]any) (role string, blocks []any, results []string, speeches []string, t time.Time) {
