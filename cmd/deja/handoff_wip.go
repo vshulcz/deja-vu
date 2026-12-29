@@ -62,7 +62,10 @@ type wipResult struct {
 
 func wipSessionFor(dir, project, harness string) (wipResult, error) {
 	const activation = policy.ActivationSearch
+	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
+	ex := sources.NewExcluder()
+	var res wipResult
 	// The same lookup the session-start hook uses: the project by every name it
 	// answers to, plus the working directory itself, because a session started
 	// in a subdirectory keeps that directory's name and no list of names reaches
@@ -95,12 +98,20 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 			if harness != "" && !strings.EqualFold(m.Harness, harness) {
 				continue
 			}
-			if sources.ExcludedProject(m.Project) || sources.HarnessExcludedIn(excluded, m.Harness) {
+			if ex.Match(m.Project) || sources.HarnessExcludedIn(excluded, m.Harness) {
 				continue
 			}
-			if query.ProjectAnyMatches(m.Project, m.From, resolved.Projects) {
-				matched = append(matched, m)
+			if !query.ProjectAnyMatches(m.Project, m.From, resolved.Projects) {
+				continue
 			}
+			if !policyAllowsProject(pol, activation, m.Project) {
+				res.Hidden++
+				if m.Updated.After(res.HiddenNewest) {
+					res.HiddenNewest = m.Updated
+				}
+				continue
+			}
+			matched = append(matched, m)
 		}
 		sort.Slice(matched, func(i, j int) bool {
 			if !matched[i].Updated.Equal(matched[j].Updated) {
@@ -119,8 +130,6 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 	if err != nil {
 		return wipResult{}, err
 	}
-	pol := policy.Load()
-	var res wipResult
 	var fallback model.Session
 	var fallbackResume digest.Resume
 	for _, meta := range metas {
@@ -130,7 +139,7 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 		if harness != "" && !strings.EqualFold(meta.Harness, harness) {
 			continue
 		}
-		if sources.ExcludedProject(meta.Project) || sources.HarnessExcludedIn(excluded, meta.Harness) {
+		if ex.Match(meta.Project) || sources.HarnessExcludedIn(excluded, meta.Harness) {
 			continue
 		}
 		if pol.Ignored(meta.Path, meta.Project) {
