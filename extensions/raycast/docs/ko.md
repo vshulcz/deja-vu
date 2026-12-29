@@ -8,7 +8,7 @@
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** 확장 (LongMemEval-S **97.2% R@5**) · [문서](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [라이브 데모](https://vshulcz.github.io/deja-vu/view/) · [벤치마크](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-Raycast에서 Claude Code, Codex, Cursor, OpenCode, Gemini CLI 외 48개 코딩 에이전트 세션을 검색하고 바로 재개하세요.
+Raycast에서 Claude Code, Codex, Cursor, OpenCode, Gemini CLI 외 52개 코딩 에이전트 세션을 검색하고 바로 재개하세요.
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -51,4 +51,4 @@ cd extensions/raycast && npm install && npx ray develop
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 8b52fb3e42b40d0a -->
+<!-- source-sha256: 25c209bc296d2d93 -->

@@ -10,7 +10,7 @@
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-> [Magpie](https://github.com/yetone/magpie) を通るリクエストに対し、同じマシン上の他 54 種類のコーディングエージェント（Claude Code、Codex、Cursor、Gemini CLI、OpenClaw、Hermes など）が保存した履歴記憶を自動補完します。
+> [Magpie](https://github.com/yetone/magpie) を通るリクエストに対し、同じマシン上の他 56 種類のコーディングエージェント（Claude Code、Codex、Cursor、Gemini CLI、OpenClaw、Hermes など）が保存した履歴記憶を自動補完します。
 
 OpenAI（`chat`・`responses`）・Anthropic（`anthropic`）・Gemini（`gemini`）の各ゲートウェイプロトコルに対応し、単一 Go バイナリの `deja` がローカル BM25 検索を実行します。追加の LLM や埋め込みモデルは不要です（`DEJA_OFFLINE=1` で日次バージョン確認も停止可能）。
 
@@ -65,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 02c425e7c1c487fb -->
+<!-- source-sha256: 76379f956b649ea8 -->

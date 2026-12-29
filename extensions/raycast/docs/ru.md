@@ -8,7 +8,7 @@
 
 Часть **[deja-vu](https://github.com/vshulcz/deja-vu)** (**97.2% R@5** на LongMemEval-S) · [Документация](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [Живое демо](https://vshulcz.github.io/deja-vu/view/) · [Бенчмарки](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-Поиск и продолжение сессий кодинг-агентов для Claude Code, Codex, Cursor, OpenCode, Gemini CLI и ещё 48 инструментов прямо из Raycast.
+Поиск и продолжение сессий кодинг-агентов для Claude Code, Codex, Cursor, OpenCode, Gemini CLI и ещё 52 инструментов прямо из Raycast.
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -51,4 +51,4 @@ cd extensions/raycast && npm install && npx ray develop
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 8b52fb3e42b40d0a -->
+<!-- source-sha256: 25c209bc296d2d93 -->

@@ -10,7 +10,7 @@
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-> [Magpie](https://github.com/yetone/magpie)를 거치는 모든 요청에 같은 머신의 다른 54개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes 등) 세션 기록을 자동으로 보강합니다.
+> [Magpie](https://github.com/yetone/magpie)를 거치는 모든 요청에 같은 머신의 다른 56개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes 등) 세션 기록을 자동으로 보강합니다.
 
 Magpie의 OpenAI(`chat`, `responses`), Anthropic(`anthropic`), Gemini(`gemini`) 프로토콜 전체에서 단일 Go 바이너리 `deja`가 로컬 BM25 색인을 조회합니다. 별도의 LLM이나 클라우드 임베딩 없이 동작하며, `DEJA_OFFLINE=1`로 일일 버전 확인도 끌 수 있습니다.
 
@@ -65,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 02c425e7c1c487fb -->
+<!-- source-sha256: 76379f956b649ea8 -->

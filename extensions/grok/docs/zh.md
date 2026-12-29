@@ -69,4 +69,4 @@ deja install --auto
 
 MIT
 
-<!-- source-sha256: 3a95abd544b0d0f9 -->
+<!-- source-sha256: 437ab686c7a3a433 -->

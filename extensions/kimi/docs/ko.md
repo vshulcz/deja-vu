@@ -8,7 +8,7 @@
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** 확장 (LongMemEval-S **97.2% R@5**) · [문서](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [라이브 데모](https://vshulcz.github.io/deja-vu/view/) · [벤치마크](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-[deja](https://github.com/vshulcz/deja-vu)는 Claude Code, Codex, Cursor, opencode 외 49개 코딩 에이전트가 디스크에 남겨 둔 세션 파일을 색인해 답변합니다. 이 플러그인은 그 인덱스를 Kimi Code에 연결해 프롬프트마다 관련 기억을 가져오고 에이전트가 직접 과거 기록을 검색할 수 있게 합니다.
+[deja](https://github.com/vshulcz/deja-vu)는 Claude Code, Codex, Cursor, opencode 외 53개 코딩 에이전트가 디스크에 남겨 둔 세션 파일을 색인해 답변합니다. 이 플러그인은 그 인덱스를 Kimi Code에 연결해 프롬프트마다 관련 기억을 가져오고 에이전트가 직접 과거 기록을 검색할 수 있게 합니다.
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -77,4 +77,4 @@ MIT
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 78e5a38f07ca9fc5 -->
+<!-- source-sha256: 411df2f847e81e3e -->

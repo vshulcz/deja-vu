@@ -452,4 +452,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 83d6380687453ac6 -->
+<!-- source-sha256: 0fde5d46c4d9ebdb -->

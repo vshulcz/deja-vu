@@ -8,7 +8,7 @@
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** の一部（LongMemEval-S で **97.2% R@5**）· [ドキュメント](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [ライブデモ](https://vshulcz.github.io/deja-vu/view/) · [ベンチマーク](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-[deja](https://github.com/vshulcz/deja-vu) は Claude Code、Codex、Cursor、opencode など計 53 のエージェントがディスクへ残すセッションファイルをインデックス化して回答します。この拡張機能はそのインデックスを Zed のエージェントパネルへ context server として提供し、deja 導入前の履歴も含めて過去の作業を検索できるようにします。
+[deja](https://github.com/vshulcz/deja-vu) は Claude Code、Codex、Cursor、opencode など計 57 のエージェントがディスクへ残すセッションファイルをインデックス化して回答します。この拡張機能はそのインデックスを Zed のエージェントパネルへ context server として提供し、deja 導入前の履歴も含めて過去の作業を検索できるようにします。
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
@@ -65,4 +65,4 @@ MIT ライセンス（deja 本体と同じ）。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 5114b72d2161addc -->
+<!-- source-sha256: 77ec303d7f100127 -->
