@@ -81,6 +81,20 @@
     <summary>No API key or daemon: deja-vu (97.2% R@5 LongMemEval-S) indexes Claude Code, Codex, Cursor, opencode and 49 other agents via hooks and MCP.</summary>
   </entry>
   <entry>
+    <title>How to Delete or Purge Codex CLI Sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html"></link>
+    <updated>2026-12-28T00:00:00Z</updated>
+    <summary>How to delete or purge Codex CLI sessions: codex delete &lt;id&gt;, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.</summary>
+  </entry>
+  <entry>
+    <title>Clean Up Old Claude Code Sessions &amp; Free Disk — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html"></link>
+    <updated>2026-12-28T00:00:00Z</updated>
+    <summary>Safely delete old Claude Code sessions in ~/.claude/projects: why 30-day cleanup misses multi-GB subagent files, exact find/rm commands, and archiving.</summary>
+  </entry>
+  <entry>
     <title>Add memory to FreeHand: every agent&#39;s sessions — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/memory-for-freehand.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-freehand.html"></link>
@@ -88,11 +102,25 @@
     <summary>Give FreeHand recall over every coding agent&#39;s sessions on this machine — MCP server, lifecycle hooks, skill, and AGENTS.md under ~/.freehand/.</summary>
   </entry>
   <entry>
+    <title>Claude Code: No conversation found with session ID — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/no-conversation-found-claude-code.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/no-conversation-found-claude-code.html"></link>
+    <updated>2026-12-28T00:00:00Z</updated>
+    <summary>Claude Code CLI: claude --resume found no file under ~/.claude/projects. Five causes reproduced on 2.1.295, how to find the file, and how to write it back.</summary>
+  </entry>
+  <entry>
     <title>Recover files overwritten by an AI agent — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/recover-overwritten-files.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/recover-overwritten-files.html"></link>
     <updated>2026-12-28T00:00:00Z</updated>
     <summary>When Claude Code, Cursor, or Codex overwrites an uncommitted file before git commit, recover the replaced edit spans from local session transcripts on disk.</summary>
+  </entry>
+  <entry>
+    <title>How to Delete Claude Code Sessions (CLI, VS Code) — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"></link>
+    <updated>2026-12-28T00:00:00Z</updated>
+    <summary>Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude purge (CLI and VS Code). /clear leaves transcripts on disk.</summary>
   </entry>
   <entry>
     <title>SpecStory alternative for CLI &amp; 57 agents — deja-vu</title>
@@ -116,6 +144,13 @@
     <summary>Общая локальная память, поиск по истории сессий и передача контекста между 56 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 50). Один Go-бинарник, ноль вызовов LLM.</summary>
   </entry>
   <entry>
+    <title>Как удалить чаты и сессии Claude Code (CLI) — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html"></link>
+    <updated>2026-12-28T00:00:00Z</updated>
+    <summary>Пошагово: как удалить один чат или все сессии Claude Code в ~/.claude/projects, почистить историю проекта, настроить cleanupPeriodDays и сохранить бэкап.</summary>
+  </entry>
+  <entry>
     <title>Где хранятся сессии 56 кодинг-агентов — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/ru/guide/where-sessions-are-stored.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/where-sessions-are-stored.html"></link>
@@ -135,6 +170,20 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/guide/claude-mem-alternative.html"></link>
     <updated>2026-12-28T00:00:00Z</updated>
     <summary>无需模型、后台进程或登录账号：deja-vu 直接索引 Codex、Cursor、opencode 等 56 款工具磁盘上已有的会话，包括安装前的历史。</summary>
+  </entry>
+  <entry>
+    <title>怎么删掉 Claude Code 的旧会话 — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/zh/guide/delete-old-claude-sessions.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/guide/delete-old-claude-sessions.html"></link>
+    <updated>2026-12-28T00:00:00Z</updated>
+    <summary>find ~/.claude/projects -mtime +30 -delete 一条命令就能清掉，cleanupPeriodDays 则按时间自动清——以及为什么按时间删腾出的磁盘远比按大小删少。</summary>
+  </entry>
+  <entry>
+    <title>Claude Code：No conversation found with session ID — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/zh/guide/no-conversation-found-claude-code.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/guide/no-conversation-found-claude-code.html"></link>
+    <updated>2026-12-28T00:00:00Z</updated>
+    <summary>claude --resume 在 ~/.claude/projects 下没找到会话文件。五种原因，在 2.1.295 上复现，怎么找到那个文件，以及怎么把会话找回来。</summary>
   </entry>
   <entry>
     <title>Persistent Memory MCP Server for Coding Agents — deja-vu</title>
@@ -207,13 +256,6 @@
     <summary>FreeHand stores each session under ~/.freehand/sessions/&lt;id&gt;/ and moves deleted ones to trash/. Remove one or all with freehand sessions rm and gc.</summary>
   </entry>
   <entry>
-    <title>How to Delete Claude Code Sessions (CLI, VS Code) — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"></link>
-    <updated>2026-12-22T00:00:00Z</updated>
-    <summary>Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude project purge (CLI and VS Code). /clear leaves transcripts on disk.</summary>
-  </entry>
-  <entry>
     <title>Recover Context After Claude Code Compaction — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/after-compaction.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html"></link>
@@ -247,47 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-amp.html"></link>
     <updated>2026-12-21T00:00:00Z</updated>
     <summary>Amp keeps every thread on the server and starts each one empty. A plugin under ~/.config/amp/plugins puts this machine&#39;s own history before the model.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Ante: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Give Ante recall over every coding agent&#39;s sessions on this machine — MCP server in ~/.ante/settings.json, shared skill, and AGENTS.md rules.</summary>
-  </entry>
-  <entry>
-    <title>Cherry Studio memory: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-cherrystudio.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cherrystudio.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Cherry Studio writes its agent sessions under its own app data. deja reads them, and hands the same memory to every other agent on the machine.</summary>
-  </entry>
-  <entry>
-    <title>Persistent Memory for Claude Code (Hooks + MCP) — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Give Claude Code automatic recall across 57 coding agents: 7 settings.json hooks, 477-token MCP server, Git team memory, and 97.2% R@5 LongMemEval-S.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Claw Code: search past sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Claw Code writes session logs under ~/.claw/sessions and cannot search old runs. deja indexes them locally alongside the other fifty-six agents.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Cline: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-cline.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cline.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Cline&#39;s hook files cannot carry context, so deja comes as a plugin: a rule resolved as instructions are built, a message builder, runtime hooks and /deja.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to cmux: search parallel workspaces — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-cmux.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cmux.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Give agents inside cmux workspaces shared local memory. Run deja install --auto so Claude Code, Codex, opencode and Gemini CLI share session recall.</summary>
   </entry>
 </feed>

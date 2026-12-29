@@ -35,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Как удалить чаты и сессии Claude Code (CLI)", "description": "Пошагово: как удалить один чат или все сессии Claude Code в ~/.claude/projects, почистить историю проекта, настроить cleanupPeriodDays и сохранить бэкап.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-11-01"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Как удалить чаты и сессии Claude Code (CLI)", "description": "Пошагово: как удалить один чат или все сессии Claude Code в ~/.claude/projects, почистить историю проекта, настроить cleanupPeriodDays и сохранить бэкап.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Как удалить сессии Claude Code", "item": "https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html"}]}</script>
 </head>
 <body>
@@ -73,21 +73,22 @@
 <article>
 
 <h1>Как удалить сессии Claude Code и что при этом теряется</h1>
-<p class="pagelede">сессии лежат в <code>~/.claude/projects</code> в виде файлов <code>.jsonl</code>: удалить можно через <code>rm</code>, <code>claude project purge</code> или таймер <code>cleanupPeriodDays</code><span class="mins" data-mins></span></p>
+<p class="pagelede">сессии лежат в <code>~/.claude/projects</code> в виде файлов <code>.jsonl</code>: удалить можно через <code>rm</code>, <code>claude purge</code> или таймер <code>cleanupPeriodDays</code><span class="mins" data-mins></span></p>
 
 <p>Каждая сессия Claude Code записывается на диск в реальном времени в каталог <code>~/.claude/projects</code> — по одной папке на проект и по одному файлу <code>.jsonl</code> на сессию. О существовании этих файлов обычно узнают, когда они разрастаются до гигабайтов (на рабочей машине с 13 проектами за два месяца набралось 875 файлов на 1,6 ГБ, причём один файл весил 586 МБ).</p>
 
-<div class="save-first"><b>Перед запуском <code>rm</code> или <code>claude project purge</code>:</b> удалённый <code>.jsonl</code> навсегда пропадает из <code>claude --resume</code> и любого будущего поиска. Проиндексируйте историю с помощью <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> за ~10 секунд (индекс занимает ~10% от исходного размера, секреты вырезаются) — тогда удалённые сессии останутся доступны для поиска, а <code>deja resume &lt;id&gt; --write-back</code> позволит вернуть нужную сессию обратно в <code>claude --resume</code>.</div>
+<div class="save-first"><b>Перед запуском <code>rm</code> или <code>claude purge</code>:</b> удалённый <code>.jsonl</code> навсегда пропадает из <code>claude --resume</code> и любого будущего поиска. Проиндексируйте историю с помощью <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> за ~10 секунд (индекс занимает ~10% от исходного размера, секреты вырезаются) — тогда удалённые сессии останутся доступны для поиска, а <code>deja resume &lt;id&gt; --write-back</code> позволит вернуть нужную сессию обратно в <code>claude --resume</code>.</div>
 
 <h2>Команды для удаления сессий Claude Code</h2>
-<p>Начиная с Claude Code 2.1.126, удалить все сессии проекта целиком можно одной командой <code>claude project purge</code> (сначала запустите с <code>--dry-run</code>). Для удаления одной конкретной сессии отдельной команды в Claude Code нет — достаточно удалить её файл <code>.jsonl</code> или выбрать сессию в терминальном списке <a href="https://github.com/vshulcz/deja-vu">deja</a> (клавиша <code>D</code> или <code>deja delete &lt;id&gt;</code>).</p>
+<p>Удалить все сессии проекта целиком можно одной командой <code>claude purge</code> (добавлена в Claude Code 2.1.126 как <code>claude project purge</code> и переименована в 2.1.288; старое имя пока работает как алиас с предупреждением). Без аргументов <code>claude purge</code> открывает интерактивный выбор, <code>claude purge .</code> чистит текущий проект, <code>--all</code> — все проекты; сначала проверьте список через <code>--dry-run</code>. Для удаления одной конкретной сессии отдельной команды в Claude Code нет — достаточно удалить её файл <code>.jsonl</code> или выбрать сессию в терминальном списке <a href="https://github.com/vshulcz/deja-vu">deja</a> (клавиша <code>D</code> или <code>deja delete &lt;id&gt;</code>).</p>
 <p>Команда <code>/clear</code> внутри чата ничего с диска не удаляет: она лишь открывает новую сессию с чистым контекстом, оставляя старый <code>.jsonl</code> на месте.</p>
 <pre># все сессии текущего проекта (сначала проверьте список через --dry-run)
-claude project purge --dry-run
-claude project purge
+claude purge . --dry-run
+claude purge .
 
-# все проекты сразу
-claude project purge --all
+# интерактивный выбор или все проекты сразу
+claude purge
+claude purge --all
 
 # одна сессия: посмотреть самые свежие или самые крупные и удалить файл
 ls -lhS ~/.claude/projects/-Users-you-project/*.jsonl | head
