@@ -481,11 +481,10 @@ func sessionsTouchingWords(dir string, terms []string) (int, string) {
 		return 0, ""
 	}
 	pol := policy.Load()
-	filter := newMetaFilter(pol, policy.ActivationSearch)
 	ex := sources.NewExcluder()
 	n, name := 0, ""
 	for _, meta := range metas {
-		if ex.Match(meta.Project) || !filter.allow(meta) {
+		if ex.Match(meta.Project) || !metaVisible(pol, policy.ActivationSearch, meta) {
 			continue
 		}
 		for _, p := range meta.Touched {
