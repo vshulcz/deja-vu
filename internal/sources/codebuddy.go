@@ -183,8 +183,9 @@ func CodeBuddySessionFiles() []string {
 	return out
 }
 
-// CodeBuddySidecarFiles are what CodeBuddy keeps beside its transcripts: the
-// <id>.meta.json per session, the project's memory/ directory, and the
+// CodeBuddySidecarFiles are what CodeBuddy and WorkBuddy keep beside their
+// transcripts: <id>.meta.json, <id>.file-rollback.ndjson, and
+// <id>.acp-session.json per session, the project's memory/ directory, and the
 // per-session directory that holds sub-agents and their artifacts. doctor
 // places them rather than counting them as transcripts it could not read; a
 // file anywhere else under a project is still reported, which is how drift in
@@ -198,7 +199,9 @@ func CodeBuddySidecarFiles() []string {
 			case len(parts) < 2 || codeBuddySubagentParts(parts):
 				return false
 			case len(parts) == 2:
-				return ingestio.HasExt(parts[1], ".meta.json")
+				return ingestio.HasExt(parts[1], ".meta.json") ||
+					ingestio.HasExt(parts[1], ".file-rollback.ndjson") ||
+					ingestio.HasExt(parts[1], ".acp-session.json")
 			default:
 				return true
 			}
