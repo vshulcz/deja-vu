@@ -1515,10 +1515,10 @@ func TestStallNarration(t *testing.T) {
 // Nothing unread, or no index yet, carries nothing.
 func TestUnreadStoresCarryWithNothingToCarry(t *testing.T) {
 	dir := t.TempDir()
-	if got := unreadStoresCarry(dir, "", nil, nil); got != nil {
+	if got, err := unreadStoresCarry(dir, "", nil, nil, nil); err != nil || got != nil {
 		t.Errorf("no unread stores carried %d sessions", len(got))
 	}
-	if got := unreadStoresCarry(filepath.Join(dir, "none"), "", map[string]bool{"/x/state.db": true}, nil); got != nil {
+	if got, err := unreadStoresCarry(filepath.Join(dir, "none"), "", map[string]bool{"/x/state.db": true}, nil, nil); err != nil || got != nil {
 		t.Errorf("no index carried %d sessions", len(got))
 	}
 }
@@ -1586,19 +1586,19 @@ printf '{"session_id":"h1","role":"user","content":"partneedle","timestamp":1790
 		t.Fatal(err)
 	}
 	unread := map[string]bool{root: true}
-	if got := unreadStoresCarry(dir, "hermes", unread, nil); len(got) != 1 || got[0].ID != "h1" {
+	if got, err := unreadStoresCarry(dir, "hermes", unread, nil, nil); err != nil || len(got) != 1 || got[0].ID != "h1" {
 		t.Errorf("carried %v, want h1", got)
 	}
-	if got := unreadStoresCarry(dir, "hermes", unread, []model.Session{{Harness: "hermes", ID: "h1"}}); len(got) != 0 {
+	if got, err := unreadStoresCarry(dir, "hermes", unread, []model.Session{{Harness: "hermes", ID: "h1"}}, nil); err != nil || len(got) != 0 {
 		t.Errorf("carried %d sessions this pass already read", len(got))
 	}
-	if got := unreadStoresCarry(dir, "claude", unread, nil); len(got) != 0 {
+	if got, err := unreadStoresCarry(dir, "claude", unread, nil, nil); err != nil || len(got) != 0 {
 		t.Errorf("a claude pass carried %d hermes sessions", len(got))
 	}
 	if err := os.Remove(root); err != nil {
 		t.Fatal(err)
 	}
-	if got := unreadStoresCarry(dir, "", unread, nil); len(got) != 0 {
+	if got, err := unreadStoresCarry(dir, "", unread, nil, nil); err != nil || len(got) != 0 {
 		t.Errorf("a store gone since the walk carried %d sessions", len(got))
 	}
 }
