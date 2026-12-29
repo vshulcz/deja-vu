@@ -47,11 +47,13 @@ func scanFriction(dir string, pol policy.Policy) (*frictionScan, error) {
 	withheldOutput := map[string]bool{}
 	ignoredOutput := map[string]bool{}
 
+	excluded := sources.ExcludedHarnesses()
+	ex := sources.NewExcluder()
 	if err := index.ScanFrictionSessions(dir, func(meta index.SessionMeta, entry index.FrictionSessionCache) {
-		if !entry.HasToolOutput || sources.HarnessExcluded(meta.Harness) {
+		if !entry.HasToolOutput || sources.HarnessExcludedIn(excluded, meta.Harness) || ex.Match(meta.Project) {
 			return
 		}
-		denied := !pol.Allows(policy.ActivationSearch, meta.Project)
+		denied := !policyAllowsProject(pol, policy.ActivationSearch, meta.Project)
 		ignored := !denied && pol.Ignored(meta.Path, meta.Project)
 		if denied || ignored {
 			key := meta.Key()
