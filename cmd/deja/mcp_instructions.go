@@ -81,6 +81,8 @@ func activeProjectInstructionTrailer(dir, client string) string {
 		return ""
 	}
 	pol := policy.Load()
+	excluded := sources.ExcludedHarnesses()
+	ex := sources.NewExcluder()
 	effectiveClient := strings.TrimSpace(client)
 	if effectiveClient == "" {
 		effectiveClient = mcpActiveClientName()
@@ -90,7 +92,7 @@ func activeProjectInstructionTrailer(dir, client string) string {
 	var latest time.Time
 	bestIdx := len(cands)
 	for _, meta := range metas {
-		if meta.ID == "" || sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) || !pol.Allows(policy.ActivationMCP, meta.Project) {
+		if meta.ID == "" || sources.HarnessExcludedIn(excluded, meta.Harness) || ex.Match(meta.Project) || pol.Ignored(meta.Path, meta.Project) || !pol.Allows(policy.ActivationMCP, meta.Project) {
 			continue
 		}
 		if ok, _ := pol.AllowsClientRead("mcp", effectiveClient, token, meta.Project); !ok {
