@@ -876,7 +876,7 @@ func resumeRecordedDir(s model.Session) string {
 	case "opencode", "kilocode", "mimo":
 		return s.Path
 	case "zcode":
-		if !strings.HasSuffix(s.Path, ".jsonl") && !sources.ZCodeLegacyUnderRoot(s.Path) {
+		if !strings.HasSuffix(strings.ToLower(s.Path), ".jsonl") && !sources.ZCodeLegacyUnderRoot(s.Path) {
 			return s.Path
 		}
 	case "pi", "gjc", "kimchi", "senpi":
@@ -884,7 +884,7 @@ func resumeRecordedDir(s model.Session) string {
 	case "prime":
 		return sources.PrimeSessionDir(s.Path)
 	case "grok":
-		if strings.HasSuffix(s.Path, "updates.jsonl") {
+		if strings.HasSuffix(strings.ToLower(s.Path), "updates.jsonl") {
 			return sources.GrokCWDForSession(s.Path)
 		}
 	case "kiro":
