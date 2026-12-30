@@ -147,8 +147,9 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 
 	token := strings.TrimSpace(os.Getenv("DEJA_MCP_TOKEN"))
 	httpLn := newChannelListener(ln.Addr())
+	handler := newMCPHTTPHandler(dir, contextOnly, token, true, idle)
 	httpSrv := &http.Server{
-		Handler:           newMCPHTTPHandler(dir, contextOnly, token, true, idle),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -226,6 +227,9 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 		<-acceptDone
 		<-httpDone
 		wg.Wait()
+		if wh, ok := handler.(interface{ WaitWorkers() }); ok {
+			wh.WaitWorkers()
+		}
 	}
 
 	select {

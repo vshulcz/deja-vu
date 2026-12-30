@@ -120,8 +120,9 @@ type Server struct {
 	lateTTL     time.Duration
 	trackServed bool
 
-	slots chan struct{}
-	open  sync.WaitGroup // requests not answered yet
+	slots   chan struct{}
+	open    sync.WaitGroup // requests not answered yet
+	workers sync.WaitGroup // background run goroutines still executing
 
 	mu      sync.Mutex
 	werr    error
@@ -200,6 +201,14 @@ func (s *Server) WriteErr() error {
 // Deadline is how long a tools/call may run before it is answered.
 func (s *Server) Deadline() time.Duration {
 	return s.deadline
+}
+
+// WaitWorkers waits for all background handler goroutines to finish.
+// Wait only waits for open requests to receive a reply (including overdue
+// notes); callers shutting down a server or restoring shared test state should
+// call WaitWorkers.
+func (s *Server) WaitWorkers() {
+	s.workers.Wait()
 }
 
 // replyLocked writes one answer. s.mu is held, so replies never interleave.
@@ -287,6 +296,7 @@ func (s *Server) ServeRequestWithCancel(req Request, reply func(id any, result a
 	}
 	w := &work{key: key, waiters: []*pending{p}}
 	s.running[key] = w
+	s.workers.Add(1)
 	go s.run(req, w)
 	return (*Pending)(p)
 }
@@ -317,6 +327,7 @@ func (s *Server) Cancel(p *Pending) {
 }
 
 func (s *Server) run(req Request, w *work) {
+	defer s.workers.Done()
 	s.slots <- struct{}{}
 	s.mu.Lock()
 	wanted := false

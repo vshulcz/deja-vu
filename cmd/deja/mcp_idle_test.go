@@ -129,12 +129,11 @@ func TestMCPServerReportsCallsToTheIdleWatch(t *testing.T) {
 				defer idle.stop()
 				srv := newMCPSurface(t.TempDir(), json.NewEncoder(io.Discard), false, idle)
 				finish := make(chan struct{})
-				prevHandler := mcpHandler
-				mcpHandler = func(string, rpcRequest) (any, int, string) {
+				restore := setMCPHandler(func(string, rpcRequest) (any, int, string) {
 					<-finish
 					return nil, 0, ""
-				}
-				defer func() { mcpHandler = prevHandler }()
+				})
+				defer restore()
 
 				time.Sleep(after / 2)
 				done := make(chan struct{})

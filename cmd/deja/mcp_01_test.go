@@ -2639,8 +2639,7 @@ func (h *slowHandler) gate(q string) chan struct{} {
 
 func (h *slowHandler) install(t *testing.T) {
 	t.Helper()
-	saved := mcpHandler
-	mcpHandler = func(dir string, req rpcRequest) (any, int, string) {
+	restore := setMCPHandler(func(dir string, req rpcRequest) (any, int, string) {
 		if req.Method != "tools/call" {
 			return handleMCP(dir, req)
 		}
@@ -2653,8 +2652,8 @@ func (h *slowHandler) install(t *testing.T) {
 		h.calls.Add(1)
 		<-h.gate(p.Arguments.Query)
 		return toolText("answer for " + p.Arguments.Query), 0, ""
-	}
-	t.Cleanup(func() { mcpHandler = saved })
+	})
+	t.Cleanup(restore)
 }
 
 func setDeadline(t *testing.T, d time.Duration) {
