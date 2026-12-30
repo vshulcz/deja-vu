@@ -842,7 +842,9 @@ import (
 // 119: sessions record their repository's canonical git remote so clones under different folder names share memory (#6819).
 // 120: non-interactive/headless runs (Codex exec, Claude SDK/headless, OpenCode unviewed, Antigravity --print) record KindHeadless so DEJA_INCLUDE_HEADLESS=0 applies cleanly.
 // 121: re-read Codex rollouts for async assistant messages recorded only as events.
-const version = 121
+// 122: a tool output that fits in the head plus tail budget is indexed whole
+// even when a line in it matches a signal, so its ends stay searchable (#7064).
+const version = 122
 
 // onDiskFormat is how the store is laid out on disk — the record encoding, the
 // bucket encoding, the manifest's own shape. It moves only when a reader of an
