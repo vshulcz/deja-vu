@@ -50,7 +50,7 @@ func legacySemanticHits(t *testing.T, dir string, o search.Options, sidecar Side
 		}
 		score := Cosine(query, vector.Values)
 		if old, ok := candidates[vector.Key]; !ok || score > old.score {
-			candidates[vector.Key] = match{session: session, vector: vector, record: found.Record, score: score}
+			candidates[vector.Key] = match{session: session, record: found.Record, score: score}
 		}
 	}
 	floor := effectiveSemanticFloor(sidecar.Model, candidates)
@@ -83,13 +83,13 @@ func legacySemanticHits(t *testing.T, dir string, o search.Options, sidecar Side
 	return out
 }
 
-func multiSessionStore(t *testing.T, n int) (string, []index.OffsetRecord) {
-	t.Helper()
-	tmp := t.TempDir()
+func multiSessionStore(tb testing.TB, n int) (string, []index.OffsetRecord) {
+	tb.Helper()
+	tmp := tb.TempDir()
 	root := filepath.Join(tmp, "claude")
 	proj := filepath.Join(root, "project")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	for i := range n {
 		id := fmt.Sprintf("sess-%02d", i)
@@ -101,7 +101,7 @@ func multiSessionStore(t *testing.T, n int) (string, []index.OffsetRecord) {
 		u := fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":"2026-01-%02dT10:00:00Z","message":{"role":"user","content":"user question %02d about kernel memory"}}`+"\n", id, day, i)
 		a := fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":"2026-01-%02dT10:01:00Z","message":{"role":"assistant","content":"assistant answer %02d about storage index"}}`+"\n", id, day, i)
 		if err := os.WriteFile(filepath.Join(proj, id+".jsonl"), []byte(u+a), 0o600); err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 	}
 	for key, value := range map[string]string{
@@ -112,15 +112,15 @@ func multiSessionStore(t *testing.T, n int) (string, []index.OffsetRecord) {
 		"DEJA_ANTIGRAVITY_ROOT": filepath.Join(tmp, "antigravity"), "DEJA_GROK_ROOT": filepath.Join(tmp, "grok"),
 		"DEJA_QWEN_ROOT": filepath.Join(tmp, "qwen"),
 	} {
-		t.Setenv(key, value)
+		tb.Setenv(key, value)
 	}
 	dir := filepath.Join(tmp, "index.db")
 	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	records, err := index.ReadRecords(dir)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	return dir, records
 }
