@@ -419,6 +419,7 @@ func docQueryTermWeights(rawQuery string, terms []string) (map[string]float64, m
 
 type compoundRescueOff struct {
 	place int32
+	tool  bool
 	off   int64
 	idf   float64
 }
@@ -438,7 +439,6 @@ func (a *relevanceAcc) collectCompoundPartHits(part string) ([][]posting, []int3
 			if place < 0 {
 				continue
 			}
-			a.noteTool(pp, place)
 			if a.termTF[place] == 0 {
 				hits = append(hits, place)
 			}
@@ -453,13 +453,25 @@ func (a *relevanceAcc) applyCompoundRescues(rescued, rescueParts []int32, rescue
 		if rescueParts[ro.place] < 2 {
 			continue
 		}
-		msg := &a.msgs[a.message(ro.off, ro.place)]
-		if !msg.matched {
-			msg.matched = true
-			a.sess[ro.place].messages++
+		a.rescueOffs = append(a.rescueOffs, ro)
+		b := a.ensureBound(ro.place)
+		if b.minMsgs == 0 {
+			b.minMsgs = 1
 		}
-		msg.terms++
-		msg.idf += ro.idf
+		b.maxMsgs++
+		b.noteOffset(1, ro.off)
+		b.totalMsgTerms++
+		b.sumAllRank += ro.idf
+		msgRank := ro.idf
+		if !ro.tool {
+			b.spokenMsgTerms++
+			b.sumSpokenRank += ro.idf
+		} else {
+			msgRank *= toolMatchWeight
+		}
+		if msgRank > b.loBestIDF {
+			b.loBestIDF = msgRank
+		}
 	}
 	for _, p := range rescued {
 		s := &a.sess[p]
@@ -545,14 +557,14 @@ func (a *relevanceAcc) addCompoundParts(parts []string, allowRescue bool) {
 				continue
 			}
 			if a.sess[place].any > 0 {
-				if !pp.Tool && !a.msgs[a.message(pp.Off, place)].tool {
+				if !pp.Tool {
 					a.spoken[place] = true
 				}
 			} else if allowRescue {
-				if !pp.Tool && !a.msgs[a.message(pp.Off, place)].tool {
+				if !pp.Tool {
 					a.spoken[place] = true
 				}
-				rescueOffs = append(rescueOffs, compoundRescueOff{place: place, off: pp.Off, idf: partRank})
+				rescueOffs = append(rescueOffs, compoundRescueOff{place: place, tool: pp.Tool, off: pp.Off, idf: partRank})
 			}
 		}
 		for _, p := range hits {

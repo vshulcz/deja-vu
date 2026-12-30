@@ -542,7 +542,6 @@ func relevantMetasCountsForQuery(dir string, m Manifest, projects []string, rawQ
 	rescue := allowRescue && (len(terms) <= 14 || len(a.credited) == 0)
 	a.addCompoundParts(queryCompoundParts(rawQuery, terms), rescue)
 	a.addAssociativeTerms(dir, terms)
-	a.bestMessages()
 	// A query this long is a pasted document — an issue, a log, a spec — and
 	// ranking it is finding the documents most like it, so a session's score
 	// pays for its length the way BM25 does and is summed over the session
@@ -556,15 +555,53 @@ func relevantMetasCountsForQuery(dir string, m Manifest, projects []string, rawQ
 			}
 		}
 	}
-	scored := make([]relevanceScored, 0, len(a.credited))
+	active := make([]int32, 0, len(a.credited))
 	for _, p := range a.credited {
-		if a.sess[p].score <= 0 {
-			continue
+		if a.sess[p].score > 0 {
+			active = append(active, p)
 		}
+	}
+	if len(active) == 0 {
+		return relevanceRanking{termsKnown: a.termsKnown}, a.readErr
+	}
+	// Counted before narrowing because this is the last moment the full pool
+	// exists.
+	matchedTotal := len(active)
+	// Pass 1 narrowing: keep every session whose sound [lo, hi] RRF bounds can
+	// reach the top n (with a small slack against float rounding). When n <= 0,
+	// the active pool already fits within n, or every active session is an
+	// exact single-offset match (no Pass 2 replay needed), score all active.
+	candPlaces, pruned := narrowRelevanceCandidates(a, active, long, sumWords, nWords, n)
+	// Pass 2: compute exact s.messages, (when !long) best-message statistics,
+	// and deduplicated candidate offsets without any corpus-wide offset map.
+	candOffs := a.computeCandidateMessages(candPlaces, long)
+	scored := make([]relevanceScored, 0, len(candPlaces))
+	for _, p := range candPlaces {
 		scored = append(scored, a.scoreSession(p, long, sumWords, nWords))
 	}
-	if len(scored) == 0 {
-		return relevanceRanking{termsKnown: a.termsKnown}, a.readErr
+	var scoreOffsets, focusOffsets []int
+	if pruned != nil {
+		// Fuse using true full-pool RRF ranks so pruned sessions never distort
+		// relative rank spacing between surviving candidates. Any pruned session
+		// whose [lo, hi] interval overlaps a candidate's exact score or focus is
+		// scored in Pass 2 before fusing (it cannot enter top n by construction).
+		var extra []int32
+		extra, scoreOffsets, focusOffsets = resolvePrunedRanks(scored, pruned)
+		if len(extra) > 0 {
+			_ = a.computeCandidateMessages(extra, long)
+			scored = slices.Grow(scored, len(extra))
+			for _, p := range extra {
+				scored = append(scored, a.scoreSession(p, long, sumWords, nWords))
+			}
+			// Recompute exact offsets for all sessions in C U extra against the
+			// remaining non-overlapping pruned sessions.
+			scoreOffsets = make([]int, len(scored))
+			focusOffsets = make([]int, len(scored))
+			for i := range scored {
+				scoreOffsets[i] = countStrictGT(pruned.aboveSLo, scored[i].score)
+				focusOffsets[i] = countStrictGT(pruned.aboveFLo, scored[i].focus)
+			}
+		}
 	}
 	// Sorted by index: a row is a whole SessionMeta, and moving rows was most
 	// of what the sort cost.
@@ -588,10 +625,12 @@ func relevantMetasCountsForQuery(dir string, m Manifest, projects []string, rawQ
 		}
 		return strings.Compare(xm.ID, ym.ID)
 	})
-	ranked := fuseFocus(scored, order)
-	// Counted here, one line above the truncation, because this is the last
-	// moment the pool exists.
-	matchedTotal := len(ranked)
+	var ranked []int32
+	if pruned == nil {
+		ranked = fuseFocus(scored, order)
+	} else {
+		ranked = fuseFocusWithOffsets(scored, order, scoreOffsets, focusOffsets, len(candPlaces))
+	}
 	if n > 0 && len(ranked) > n {
 		ranked = ranked[:n]
 	}
@@ -617,11 +656,22 @@ func relevantMetasCountsForQuery(dir string, m Manifest, projects []string, rawQ
 	// lets the caller read those records instead of every record of every
 	// candidate (#3491).
 	offsets := make(map[uint32][]int64, len(ranked))
-	for _, msg := range a.msgs {
-		if msg.matched && kept[msg.place] {
-			ord := a.meta(msg.place).Ord
-			offsets[ord] = append(offsets[ord], msg.off)
+	for _, idx := range ranked {
+		p := scored[idx].place
+		if b := a.boundOf(p); b != nil && b.isExactSingle() {
+			ord := a.meta(p).Ord
+			offsets[ord] = append(offsets[ord], b.singleOff)
 		}
+	}
+	var prevPlace int32 = -1
+	var prevOff int64 = -1
+	for _, h := range candOffs {
+		if !kept[h.place] || (h.place == prevPlace && h.off == prevOff) {
+			continue
+		}
+		prevPlace, prevOff = h.place, h.off
+		ord := a.meta(h.place).Ord
+		offsets[ord] = append(offsets[ord], h.off)
 	}
 	return relevanceRanking{
 		metas:       out,
@@ -636,6 +686,178 @@ func relevantMetasCountsForQuery(dir string, m Manifest, projects []string, rawQ
 		offsets:     offsets,
 		scores:      scores,
 	}, a.readErr
+}
+
+type prunedPool struct {
+	places   []int32
+	sLo, sHi []float64
+	fLo, fHi []float64
+	aboveSLo []float64
+	aboveFLo []float64
+}
+
+func countStrictGT(sorted []float64, x float64) int {
+	idx := sort.Search(len(sorted), func(i int) bool { return sorted[i] > x })
+	return len(sorted) - idx
+}
+
+func countGE(sorted []float64, x float64) int {
+	idx := sort.Search(len(sorted), func(i int) bool { return sorted[i] >= x })
+	return len(sorted) - idx
+}
+
+func intervalOverlapsSorted(sorted []float64, lo, hi float64) bool {
+	if len(sorted) == 0 {
+		return false
+	}
+	idx := sort.SearchFloat64s(sorted, lo)
+	return idx < len(sorted) && sorted[idx] <= hi
+}
+
+// resolvePrunedRanks partitions pruned sessions into those whose [lo, hi]
+// bounds overlap any candidate's exact score or focus (returned as extra so
+// Pass 2 scores them for exact rank ordering) and those strictly separated
+// from every candidate (counted into sorted aboveSLo/aboveFLo slices).
+func resolvePrunedRanks(candScored []relevanceScored, pruned *prunedPool) (extra []int32, scoreOff, focusOff []int) {
+	cScores := make([]float64, len(candScored))
+	cFocuses := make([]float64, len(candScored))
+	for i := range candScored {
+		cScores[i] = candScored[i].score
+		cFocuses[i] = candScored[i].focus
+	}
+	slices.Sort(cScores)
+	slices.Sort(cFocuses)
+	minS := cScores[0]
+	minF := cFocuses[0]
+	for i, p := range pruned.places {
+		if intervalOverlapsSorted(cScores, pruned.sLo[i], pruned.sHi[i]) ||
+			intervalOverlapsSorted(cFocuses, pruned.fLo[i], pruned.fHi[i]) {
+			extra = append(extra, p)
+			continue
+		}
+		if pruned.sLo[i] > minS {
+			pruned.aboveSLo = append(pruned.aboveSLo, pruned.sLo[i])
+		}
+		if pruned.fLo[i] > minF {
+			pruned.aboveFLo = append(pruned.aboveFLo, pruned.fLo[i])
+		}
+	}
+	slices.Sort(pruned.aboveSLo)
+	slices.Sort(pruned.aboveFLo)
+	if len(extra) > 0 {
+		return extra, nil, nil
+	}
+	scoreOff = make([]int, len(candScored))
+	focusOff = make([]int, len(candScored))
+	for i := range candScored {
+		scoreOff[i] = countStrictGT(pruned.aboveSLo, candScored[i].score)
+		focusOff[i] = countStrictGT(pruned.aboveFLo, candScored[i].focus)
+	}
+	return nil, scoreOff, focusOff
+}
+
+// fuseFocusWithOffsets computes the exact same RRF fusion as fuseFocus over
+// the full active pool by adding each session's exact rank offset from the
+// strictly separated pruned sessions, then returns only true candidates.
+func fuseFocusWithOffsets(scored []relevanceScored, order []int32, scoreOff, focusOff []int, nCand int) []int32 {
+	if len(order) == 0 {
+		return order
+	}
+	byFocusOrder := slices.Clone(order)
+	slices.SortStableFunc(byFocusOrder, func(a, b int32) int { return cmp.Compare(scored[b].focus, scored[a].focus) })
+	fused := make([]float64, len(scored))
+	for i, idx := range order {
+		fused[idx] = 1 / float64(rrfK+i+scoreOff[idx]+1)
+	}
+	for place, idx := range byFocusOrder {
+		fused[idx] += 1 / float64(rrfK+place+focusOff[idx]+1)
+	}
+	slices.SortStableFunc(order, func(a, b int32) int { return cmp.Compare(fused[b], fused[a]) })
+	if len(order) == nCand {
+		return order
+	}
+	out := make([]int32, 0, nCand)
+	for _, idx := range order {
+		if int(idx) < nCand {
+			out = append(out, idx)
+		}
+	}
+	return out
+}
+
+// narrowRelevanceCandidates keeps every active session whose sound [lo, hi]
+// score and focus RRF bounds can still reach the top n after fuseFocus.
+// When any sessions are pruned, the returned prunedPool lets the caller keep
+// full-pool RRF ranks bit-for-bit identical.
+func narrowRelevanceCandidates(a *relevanceAcc, active []int32, long bool, sumWords, nWords float64, n int) ([]int32, *prunedPool) {
+	m := len(active)
+	if n <= 0 || m <= n {
+		return active, nil
+	}
+	allExact := true
+	for _, p := range active {
+		b := a.boundOf(p)
+		if b != nil && !b.isExactSingle() {
+			allExact = false
+			break
+		}
+	}
+	if allExact {
+		return active, nil
+	}
+	const boundSlack = 1e-9
+	boundsSlab := make([]float64, 4*m)
+	sLo := boundsSlab[:m]
+	sHi := boundsSlab[m : 2*m]
+	fLo := boundsSlab[2*m : 3*m]
+	fHi := boundsSlab[3*m : 4*m]
+	for i, p := range active {
+		lo, hi, flo, fhi := a.candidateBounds(p, long, sumWords, nWords)
+		sLo[i] = lo * (1 - boundSlack)
+		sHi[i] = hi * (1 + boundSlack)
+		fLo[i] = flo * (1 - boundSlack)
+		fHi[i] = fhi * (1 + boundSlack)
+	}
+	sortedSlab := slices.Clone(boundsSlab)
+	sLoSorted := sortedSlab[:m]
+	sHiSorted := sortedSlab[m : 2*m]
+	fLoSorted := sortedSlab[2*m : 3*m]
+	fHiSorted := sortedSlab[3*m : 4*m]
+	slices.Sort(sLoSorted)
+	slices.Sort(sHiSorted)
+	slices.Sort(fLoSorted)
+	slices.Sort(fHiSorted)
+	fusedSlab := make([]float64, 2*m)
+	fusedLo := fusedSlab[:m]
+	fusedHi := fusedSlab[m : 2*m]
+	for i := range m {
+		minSR := countStrictGT(sLoSorted, sHi[i])
+		maxSR := max(0, countGE(sHiSorted, sLo[i])-1)
+		minFR := countStrictGT(fLoSorted, fHi[i])
+		maxFR := max(0, countGE(fHiSorted, fLo[i])-1)
+		fusedHi[i] = 1/float64(rrfK+minSR+1) + 1/float64(rrfK+minFR+1)
+		fusedLo[i] = 1/float64(rrfK+maxSR+1) + 1/float64(rrfK+maxFR+1)
+	}
+	fusedLoSorted := slices.Clone(fusedLo)
+	slices.Sort(fusedLoSorted)
+	thresh := fusedLoSorted[m-n] * (1 - boundSlack)
+	out := make([]int32, 0, min(m, n*2))
+	var pruned prunedPool
+	for i, p := range active {
+		if fusedHi[i] >= thresh {
+			out = append(out, p)
+			continue
+		}
+		pruned.places = append(pruned.places, p)
+		pruned.sLo = append(pruned.sLo, sLo[i])
+		pruned.sHi = append(pruned.sHi, sHi[i])
+		pruned.fLo = append(pruned.fLo, fLo[i])
+		pruned.fHi = append(pruned.fHi, fHi[i])
+	}
+	if len(pruned.places) == 0 {
+		return out, nil
+	}
+	return out, &pruned
 }
 
 // sessionsAtOffsets loads the records at the given offsets and groups them by
