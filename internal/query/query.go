@@ -312,12 +312,17 @@ func (o Options) ProjectWants() []string {
 // IsStopWord reports whether a token is a query-time stop word. Retrieval
 // key selection uses it so a long stop word like "before" cannot displace a
 // short content token in the AND intersection.
-func IsStopWord(term string) bool { return stopWords[term] }
+func IsStopWord(term string) bool {
+	if strings.ContainsRune(term, 'ё') {
+		term = strings.ReplaceAll(term, "ё", "е")
+	}
+	return stopWords[term]
+}
 
 func withoutStopWords(terms []string) []string {
 	kept := make([]string, 0, len(terms))
 	for _, term := range terms {
-		if !stopWords[term] {
+		if !IsStopWord(term) {
 			kept = append(kept, term)
 		}
 	}

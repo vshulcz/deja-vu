@@ -1,68 +1,108 @@
 package query
 
-// Russian function words shared by prompt recall and explicit search.
-var russianFunctionWords = map[string]bool{
-	"без": true, "будет": true, "был": true, "была": true, "были": true, "было": true,
-	"быть": true, "в": true, "вам": true, "вами": true, "вас": true, "ваш": true,
-	"ваша": true, "ваше": true, "вашего": true, "вашей": true, "ваши": true, "вашим": true,
-	"ваших": true, "ведь": true, "во": true, "вот": true, "все": true, "всего": true,
-	"всей": true, "всем": true, "всеми": true, "всех": true, "вся": true, "всё": true,
-	"вы": true, "где": true, "даже": true, "дальше": true, "для": true, "до": true,
-	"его": true, "ее": true, "если": true, "есть": true, "еще": true, "ещё": true,
-	"её": true, "же": true, "за": true, "зачем": true, "здесь": true, "и": true,
-	"из": true, "или": true, "иначе": true, "их": true, "к": true, "как": true,
-	"какая": true, "какие": true, "каким": true, "какими": true, "каких": true, "какого": true,
-	"какой": true, "какую": true, "ко": true, "когда": true, "кого": true, "кому": true,
-	"которая": true, "которого": true, "которое": true, "которой": true, "котором": true, "которую": true,
-	"которые": true, "который": true, "которым": true, "которыми": true, "которых": true, "куда": true,
-	"либо": true, "лишь": true, "меня": true, "мне": true, "мной": true, "мое": true,
-	"моего": true, "моей": true, "может": true, "можешь": true, "можно": true, "мои": true,
-	"моим": true, "моими": true, "моих": true, "мой": true, "мою": true, "моя": true,
-	"моё": true, "мы": true, "на": true, "над": true, "надо": true, "нам": true,
-	"нами": true, "нас": true, "наш": true, "наша": true, "наше": true, "нашего": true,
-	"нашей": true, "нашему": true, "наши": true, "нашим": true, "нашими": true, "наших": true,
-	"не": true, "нее": true, "ней": true, "нельзя": true, "нему": true, "нет": true,
-	"неё": true, "ним": true, "ними": true, "них": true, "ничего": true, "но": true,
-	"ну": true, "нужно": true, "о": true, "об": true, "оба": true, "обо": true,
-	"однако": true, "он": true, "она": true, "они": true, "оно": true, "опять": true,
-	"от": true, "оттуда": true, "очень": true, "перед": true, "по": true, "под": true,
-	"пока": true, "потом": true, "потому": true, "почему": true, "прямо": true, "поэтому": true, "при": true,
-	"про": true, "просто": true, "с": true, "сам": true, "сама": true, "сами": true,
-	"само": true, "свое": true, "своего": true, "своему": true, "свои": true, "своим": true,
-	"своими": true, "своих": true, "свой": true, "свою": true, "своя": true, "своё": true,
-	"себе": true, "себя": true, "сейчас": true, "снова": true, "со": true, "собой": true,
-	"сюда": true, "та": true, "так": true, "такая": true, "также": true, "такие": true,
-	"таким": true, "таких": true, "такого": true, "такое": true, "такой": true, "такую": true,
-	"там": true, "твоего": true, "твоей": true, "твои": true, "твоих": true, "твой": true,
-	"твоя": true, "те": true, "тебе": true, "тебя": true, "тем": true, "теперь": true,
-	"тех": true, "тобой": true, "того": true, "тоже": true, "той": true, "только": true,
-	"том": true, "тому": true, "тот": true, "тут": true, "ты": true, "у": true,
-	"уже": true, "хотя": true, "чего": true, "чем": true, "чему": true, "через": true,
-	"что": true, "чтоб": true, "чтобы": true, "чём": true, "эта": true, "эти": true,
-	"этим": true, "этими": true, "этих": true, "это": true, "этого": true, "этой": true, "этом": true,
-	"этому": true, "этот": true, "эту": true, "я": true,
-}
+// russianStopWords holds the single canonical e-folded Russian closed-class
+// function-word list shared by query ranking and prompt term extraction
+// (extending #7055). Keep technical nouns and "почему"/"зачем" out of this
+// list: query callers still search on those (see TestRelevanceTerms).
+var russianStopWords = map[string]bool{
+	// Personal, reflexive, and reciprocal pronouns (all cases, e-folded).
+	"я": true, "меня": true, "мне": true, "мной": true, "мною": true,
+	"ты": true, "тебя": true, "тебе": true, "тобой": true, "тобою": true,
+	"он": true, "его": true, "него": true, "ему": true, "нему": true, "им": true, "ним": true, "нем": true,
+	"она": true, "ее": true, "нее": true, "ей": true, "ней": true, "ею": true, "нею": true,
+	"оно": true,
+	"мы":  true, "нас": true, "нам": true, "нами": true,
+	"вы": true, "вас": true, "вам": true, "вами": true,
+	"они": true, "их": true, "них": true, "ими": true, "ними": true,
+	"себя": true, "себе": true, "собой": true, "собою": true,
 
-// Russian words that open or soften a request without naming a subject.
-// Imperative forms are listed with their polite plural; matching whole words
-// keeps nouns derived from the same roots searchable.
-var russianDiscourseWords = map[string]bool{
-	"вообще": true, "гляди": true, "глядите": true, "глянь": true, "гляньте": true, "говори": true,
-	"говорите": true, "давай": true, "давайте": true, "делай": true, "делайте": true, "делать": true,
-	"думаю": true, "имеет": true, "кажется": true, "кстати": true, "напомни": true, "напомните": true,
-	"объясни": true, "объясните": true, "ответь": true, "ответьте": true, "погоди": true, "погодите": true,
-	"подожди": true, "подождите": true, "подскажи": true, "подскажите": true, "пожалуйста": true, "покажи": true,
-	"покажите": true, "показать": true, "помнишь": true, "помню": true, "понимаешь": true, "понимаю": true,
-	"послушай": true, "послушайте": true, "посмотреть": true, "посмотри": true, "посмотрите": true, "продолжай": true,
-	"продолжайте": true, "продолжи": true, "продолжите": true, "расскажи": true, "расскажите": true, "сделай": true,
-	"сделайте": true, "сделать": true, "скажи": true, "скажите": true, "слушай": true, "слушайте": true,
-	"смотри": true, "смотрите": true, "смысл": true, "спасибо": true, "честно": true,
+	// Possessive pronouns (all genders/cases, e-folded).
+	"мой": true, "моя": true, "мое": true, "мои": true, "моего": true, "моей": true, "моих": true, "моему": true, "моим": true, "мою": true, "моем": true, "моими": true,
+	"твой": true, "твоя": true, "твое": true, "твои": true, "твоего": true, "твоей": true, "твоих": true, "твоему": true, "твоим": true, "твою": true, "твоем": true, "твоими": true,
+	"свой": true, "своя": true, "свое": true, "свои": true, "своего": true, "своей": true, "своих": true, "своему": true, "своим": true, "свою": true, "своем": true, "своими": true,
+	"наш": true, "наша": true, "наше": true, "наши": true, "нашего": true, "нашей": true, "наших": true, "нашему": true, "нашим": true, "нашу": true, "нашем": true, "нашими": true,
+	"ваш": true, "ваша": true, "ваше": true, "ваши": true, "вашего": true, "вашей": true, "ваших": true, "вашему": true, "вашим": true, "вашу": true, "вашем": true, "вашими": true,
+
+	// Demonstrative, determinative, and emphatic pronouns.
+	"этот": true, "эта": true, "это": true, "эти": true, "этого": true, "этой": true, "этих": true, "этому": true, "этим": true, "эту": true, "этом": true, "этими": true,
+	"тот": true, "та": true, "то": true, "те": true, "того": true, "той": true, "тех": true, "тому": true, "тем": true, "ту": true, "том": true, "теми": true,
+	"такой": true, "такая": true, "такое": true, "такие": true, "такого": true, "таких": true, "такому": true, "таким": true, "такую": true, "таком": true, "такими": true,
+	"таков": true, "такова": true, "таково": true, "таковы": true,
+	"самый": true, "самая": true, "самое": true, "самые": true, "самого": true, "самой": true, "самых": true, "самому": true, "самым": true, "самую": true, "самом": true, "самыми": true,
+	"сам": true, "сама": true, "само": true, "сами": true, "самих": true, "самим": true, "самими": true,
+	"весь": true, "вся": true, "все": true, "всех": true, "всего": true, "всей": true, "всему": true, "всем": true, "всю": true, "всеми": true,
+	"оба": true,
+
+	// Interrogative, relative, indefinite, and negative pronouns.
+	"кто": true, "кого": true, "кому": true, "кем": true, "ком": true,
+	"что": true, "чего": true, "чему": true, "чем": true,
+	"какой": true, "какая": true, "какое": true, "какие": true, "какого": true, "каких": true, "какому": true, "каким": true, "какую": true, "каком": true, "какими": true,
+	"который": true, "которая": true, "которое": true, "которые": true, "которого": true, "которой": true, "которых": true, "которому": true, "которым": true, "которую": true, "котором": true, "которыми": true,
+	"чей": true, "чья": true, "чье": true, "чьи": true, "чьего": true, "чьей": true, "чьих": true, "чьему": true, "чьим": true, "чью": true, "чьем": true, "чьими": true,
+	"каждый": true, "каждая": true, "каждое": true, "каждые": true, "каждого": true, "каждой": true, "каждых": true, "каждому": true, "каждым": true, "каждую": true, "каждом": true,
+	"любой": true, "любая": true, "любое": true, "любые": true, "любого": true, "любых": true, "любому": true, "любым": true, "любую": true, "любом": true, "любыми": true,
+	"всякий": true, "всякая": true, "всякое": true, "всякие": true,
+	"другой": true, "другая": true, "другое": true, "другие": true, "другого": true, "других": true, "другому": true, "другим": true, "другую": true, "другом": true, "другими": true,
+	"иной": true, "иная": true, "иное": true, "иные": true, "иного": true, "иных": true,
+	"никто": true, "никого": true, "никому": true, "никем": true,
+	"ничто": true, "ничего": true, "ничему": true, "ничем": true,
+	"никакой": true, "никакая": true, "никакое": true, "никакие": true, "никакого": true, "никаких": true, "никакому": true, "никаким": true, "никакую": true, "никаком": true,
+	"кто-то": true, "что-то": true, "какой-то": true, "некий": true, "некто": true, "нечто": true,
+
+	// Prepositions (keep relational/temporal bridges like "после", "между",
+	// "вместо", "кроме" searchable for paraphrase and clause matching).
+	"в": true, "во": true, "на": true, "с": true, "со": true, "к": true, "ко": true,
+	"о": true, "об": true, "обо": true, "от": true, "ото": true, "до": true, "по": true,
+	"из": true, "изо": true, "у": true, "за": true, "для": true, "при": true, "про": true,
+	"без": true, "безо": true, "над": true, "надо": true, "под": true, "подо": true,
+	"перед": true, "передо": true, "через": true, "чрез": true,
+	"из-за": true, "из-под": true,
+
+	// Conjunctions.
+	"и": true, "а": true, "но": true, "да": true, "или": true, "либо": true, "ни": true,
+	"однако": true, "зато": true, "причем": true, "поэтому": true, "потому": true,
+	"поскольку": true, "чтобы": true, "чтоб": true, "хотя": true, "хоть": true,
+	"если": true, "пока": true, "когда": true, "словно": true, "будто": true,
+	"также": true, "тоже": true,
+
+	// Particles.
+	"не": true, "бы": true, "б": true, "ли": true, "ль": true, "же": true, "ж": true,
+	"ну": true, "вот": true, "вон": true, "ведь": true, "даже": true, "лишь": true,
+	"только": true, "именно": true, "просто": true, "прямо": true, "почти": true,
+	"совсем": true, "разве": true, "неужели": true, "вряд": true, "едва": true,
+	"мол": true, "дескать": true, "якобы": true, "пусть": true, "пускай": true, "вроде": true,
+
+	// Auxiliaries, copulas, and modals.
+	"быть": true, "был": true, "была": true, "было": true, "были": true,
+	"буду": true, "будешь": true, "будет": true, "будем": true, "будете": true, "будут": true,
+	"будь": true, "будьте": true, "есть": true, "нет": true, "нету": true,
+	"нужно": true, "нужен": true, "нужна": true, "нужны": true,
+	"можно": true, "нельзя": true,
+	"должен": true, "должна": true, "должно": true, "должны": true,
+	"могу": true, "можешь": true, "может": true, "можем": true, "можете": true, "могут": true,
+	"мог": true, "могла": true, "могло": true, "могли": true,
+	"стать": true, "стал": true, "стала": true, "стало": true, "стали": true, "стану": true, "станет": true,
+
+	// General deictic, temporal, and degree adverbs.
+	"там": true, "тут": true, "здесь": true, "туда": true, "сюда": true, "оттуда": true, "отсюда": true,
+	"где": true, "куда": true, "откуда": true, "как": true, "так": true,
+	"тогда": true, "потом": true, "теперь": true, "сейчас": true, "уже": true, "еще": true,
+	"снова": true, "опять": true, "всегда": true, "никогда": true, "иногда": true,
+	"дальше": true, "далее": true, "иначе": true, "очень": true, "слишком": true, "чуть": true,
+
+	// Existing query-time conversational verbs kept for search relevance (#313).
+	"давай": true, "давайте": true,
+	"делай": true, "делайте": true, "делать": true,
+	"сделай": true, "сделайте": true, "сделать": true,
+	"скажи": true, "скажите": true,
+	"говори": true, "говорите": true,
+	"покажи": true, "покажите": true,
+	"посмотри": true, "посмотрите": true,
+	"пожалуйста": true,
 }
 
 func init() {
-	for _, list := range []map[string]bool{russianFunctionWords, russianDiscourseWords} {
-		for w := range list {
-			stopWords[w] = true
-		}
+	for w := range russianStopWords {
+		stopWords[w] = true
 	}
 }

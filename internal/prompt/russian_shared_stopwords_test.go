@@ -38,14 +38,24 @@ func TestRussianRecallDropsSharedFiller(t *testing.T) {
 func TestRussianFillersAreSharedWithSearch(t *testing.T) {
 	for _, w := range []string{
 		"тебе", "тебя", "тобой", "эту", "этой", "этих", "всех", "наших", "нашим",
-		"какую", "ведь", "только", "поэтому", "прямо", "помню", "подскажи",
-		"понимаю", "честно", "имеет", "смысл", "посмотрите", "послушай", "гляньте",
+		"какую", "ведь", "только", "поэтому", "прямо", "посмотрите",
 	} {
 		if got := Terms(w + " биллинг"); !slices.Equal(got, []string{"биллинг"}) {
 			t.Errorf("Terms with %q = %v, want only the subject", w, got)
 		}
 		if got := query.RelevanceTerms(w + " биллинг"); !slices.Equal(got, []string{"биллинг"}) {
 			t.Errorf("RelevanceTerms with %q = %v, want only the subject", w, got)
+		}
+	}
+	// Prompt-only discourse words and "почему" stay searchable in explicit queries.
+	for _, w := range []string{
+		"помню", "подскажи", "понимаю", "честно", "имеет", "смысл", "послушай", "гляньте", "почему",
+	} {
+		if got := Terms(w + " биллинг"); !slices.Equal(got, []string{"биллинг"}) {
+			t.Errorf("Terms with %q = %v, want only the subject", w, got)
+		}
+		if got := query.RelevanceTerms(w + " биллинг"); !slices.Equal(got, []string{w, "биллинг"}) {
+			t.Errorf("RelevanceTerms with %q = %v, want %q kept", w, got, w)
 		}
 	}
 	// An explicit search can still name workflow objects that auto-recall skips.

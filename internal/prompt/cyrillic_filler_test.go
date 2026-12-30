@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -134,6 +135,144 @@ func TestTermsTrimSentencePunctuationButKeepPaths(t *testing.T) {
 				if strings.Contains(joined, " "+w+" ") {
 					t.Errorf("%q survived as a term: %v", w, got)
 				}
+			}
+		})
+	}
+}
+
+func TestCyrillicLivePromptFillerAndTrailingDot(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prompt  string
+		want    []string
+		notWant []string
+	}{
+		{
+			name:    "live prompt 1",
+			prompt:  "тебе диаризацию прямо запустить ведь зависит",
+			want:    []string{"диаризацию"},
+			notWant: []string{"тебе", "прямо", "ведь"},
+		},
+		{
+			name:    "live prompt 2",
+			prompt:  "испытать всех наших агентов какую инструкцию",
+			want:    []string{"агентов", "инструкцию"},
+			notWant: []string{"всех", "наших", "какую"},
+		},
+		{
+			name:    "live prompt 3",
+			prompt:  "неправильно помню устроено mcp mcp-сервера подскажи",
+			want:    []string{"mcp", "mcp-сервера"},
+			notWant: []string{"помню", "подскажи"},
+		},
+		{
+			name:    "live prompt 4",
+			prompt:  "google поэтому ожидание ответа speech_cpu speech_heavy",
+			want:    []string{"google", "ожидание", "ответа", "speech_cpu", "speech_heavy"},
+			notWant: []string{"поэтому"},
+		},
+		{
+			name:    "live prompt 5",
+			prompt:  "позволяет перепрыгнуть другую подписку только прочитал",
+			want:    []string{"подписку"},
+			notWant: []string{"только"},
+		},
+		{
+			name:    "live prompt 6",
+			prompt:  "tmux тебе необходим окне запустил подскажи",
+			want:    []string{"tmux"},
+			notWant: []string{"тебе", "подскажи"},
+		},
+		{
+			name:    "live prompt 7",
+			prompt:  "mcp понимаю задуматься изменении подхода агрегированию",
+			want:    []string{"mcp", "агрегированию"},
+			notWant: []string{"понимаю"},
+		},
+		{
+			name:    "live prompt 8",
+			prompt:  "дата-центры честно помню",
+			want:    []string{"дата-центры"},
+			notWant: []string{"честно", "помню"},
+		},
+		{
+			name:    "live prompt 9",
+			prompt:  "main имеет смысл создавать отдельные проекты",
+			want:    []string{"main"},
+			notWant: []string{"имеет", "смысл"},
+		},
+		{
+			name:    "discourse forms",
+			prompt:  "глянь посмотри послушай пожалуйста, что там с кеш",
+			want:    []string{"кеш"},
+			notWant: []string{"глянь", "посмотри", "послушай", "пожалуйста"},
+		},
+		{
+			name:   "non-collision content nouns 1",
+			prompt: "просмотр рассказ показ ответа проверка",
+			want:   []string{"просмотр", "рассказ", "показ", "ответа", "проверка"},
+		},
+		{
+			name:   "non-collision content nouns 2",
+			prompt: "память погода дата-центры стоп-лист",
+			want:   []string{"память", "погода", "дата-центры", "стоп-лист"},
+		},
+		{
+			name:   "temporal bridge preserved",
+			prompt: "в какой момент строится поисковый указатель после сохранения",
+			want:   []string{"после"},
+		},
+		{
+			name:   "response predicate preserved",
+			prompt: "сколько раз мы пробуем достучаться, если получатель не ответил",
+			want:   []string{"ответил"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Terms(tc.prompt)
+			for _, w := range tc.want {
+				if !slices.Contains(got, w) {
+					t.Errorf("content term %q dropped: %v", w, got)
+				}
+			}
+			for _, w := range tc.notWant {
+				if slices.Contains(got, w) {
+					t.Errorf("filler %q survived: %v", w, got)
+				}
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		prompt string
+		want   []string
+	}{
+		{
+			name:   "negative control with period",
+			prompt: "Слушай, глянь, пожалуйста, что там с тестами.",
+			want:   []string{"тестами"},
+		},
+		{
+			name:   "negative control without period",
+			prompt: "Слушай, глянь, пожалуйста, что там с тестами",
+			want:   []string{"тестами"},
+		},
+		{
+			name:   "polite plural negative control",
+			prompt: "Посмотрите, пожалуйста, что у нас там с тестами.",
+			want:   []string{"тестами"},
+		},
+		{
+			name:   "pure discourse negative control",
+			prompt: "Слушай, подскажи, пожалуйста, имеет ли это вообще смысл?",
+			want:   nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Terms(tc.prompt)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("Terms(%q) = %v, want %v", tc.prompt, got, tc.want)
 			}
 		})
 	}

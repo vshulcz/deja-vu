@@ -141,6 +141,23 @@ func TestIsStopWord(t *testing.T) {
 	}
 }
 
+func TestIsStopWordRussianCoverage(t *testing.T) {
+	for _, w := range []string{
+		"тебе", "тебя", "тобой", "эту", "этой", "этих", "наших", "нашим", "какую", "всех",
+		"ведь", "только", "же", "ли", "прямо", "поэтому", "потому", "тоже", "также",
+		"ещё", "всё", "её", "моё", "еще", "все", "ее", "мое",
+	} {
+		if !IsStopWord(w) {
+			t.Errorf("%q should be a Russian stop word", w)
+		}
+	}
+	for _, w := range []string{"почему", "сеть", "диаризацию", "агрегированию", "тестами", "коммит", "архитектура", "после", "между", "вместо", "кроме"} {
+		if IsStopWord(w) {
+			t.Errorf("%q should not be a query stop word", w)
+		}
+	}
+}
+
 func contains(s []string, v string) bool {
 	return slices.Contains(s, v)
 }
