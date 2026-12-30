@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
-	"time"
-
-	"github.com/vshulcz/deja-vu/internal/policy"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
@@ -85,9 +85,10 @@ func projectsInStore(dir string) map[string]time.Time {
 		return nil
 	}
 	pol := policy.Load()
+	ex := sources.NewExcluder()
 	out := map[string]time.Time{}
 	for _, m := range metas {
-		if m.Project == "" || !metaVisible(pol, "", m) {
+		if m.Project == "" || ex.Match(m.Project) || !metaVisible(pol, "", m) {
 			continue
 		}
 		if t, ok := out[m.Project]; !ok || m.Updated.After(t) {
@@ -161,6 +162,7 @@ func environmentBlockFrom(dir, activation string) (string, []string) {
 	// to be per wall rather than one check up front: a machine can hold both
 	// local and imported sessions hitting the same error.
 	pol := policy.Load()
+	ex := sources.NewExcluder()
 	// With room to spare: a wall can fail the policy gate or the project bar
 	// below, and asking for exactly three meant one rejection left the block
 	// short of what it had to say.
@@ -184,7 +186,7 @@ func environmentBlockFrom(dir, activation string) (string, []string) {
 		}
 		var keep []index.SessionMeta
 		for _, s := range w.Sessions {
-			if pol.Allows(activation, s.Project) {
+			if !ex.Match(s.Project) && policyAllowsProject(pol, activation, s.Project) {
 				keep = append(keep, s)
 			}
 		}
@@ -310,8 +312,9 @@ func cutBytesRight(text string, n int) string {
 // short enough to be a command rather than a script.
 func environmentRemedy(dir, wall string, activation string) string {
 	pol := policy.Load()
+	ex := sources.NewExcluder()
 	fixes := index.FixesFor(dir, wall, 1, func(project string) bool {
-		return pol.Allows(activation, project)
+		return !ex.Match(project) && policyAllowsProject(pol, activation, project)
 	})
 	if len(fixes) == 0 || fixes[0].Candidate {
 		return ""
@@ -370,8 +373,9 @@ func environmentWrapperNote(dir, wall string, activation string) string {
 		return ""
 	}
 	pol := policy.Load()
+	ex := sources.NewExcluder()
 	for _, p := range index.FixesFor(dir, wall, 4, func(project string) bool {
-		return pol.Allows(activation, project)
+		return !ex.Match(project) && policyAllowsProject(pol, activation, project)
 	}) {
 		if sameCommandWithout(p.Failed, p.Command, prog) {
 			return "what worked: the same command without `" + prog + "`"
