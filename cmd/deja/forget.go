@@ -490,12 +490,14 @@ func reachableSessionCount(dir string) (reach, trusted, total int, ok bool) {
 		return 0, 0, 0, false
 	}
 	pol := policy.Load()
+	excluded := sources.ExcludedHarnesses()
+	ex := sources.NewExcluder()
 	for _, m := range metas {
-		if sources.HarnessExcluded(m.Harness) {
+		if sources.HarnessExcludedIn(excluded, m.Harness) || ex.Match(m.Project) {
 			continue
 		}
 		total++
-		if !pol.Allows(policy.ActivationSearch, m.Project) {
+		if !policyAllowsProject(pol, policy.ActivationSearch, m.Project) {
 			continue
 		}
 		trusted++
