@@ -75,3 +75,33 @@ func TestQoderWorkDesktopStoreIsRead(t *testing.T) {
 		t.Fatalf("pinned QoderUnderRoot(%q) = true, want false", path)
 	}
 }
+
+func TestIsQoderWorkTranscript(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("DEJA_QODER_ROOT", "")
+
+	qwLower := filepath.Join(home, ".qoderwork", "projects", "-tmp-app", "s1.jsonl")
+	qwUpper := filepath.Join(home, ".qoderwork", "projects", "-tmp-app", "s2.JSONL")
+	cliPath := filepath.Join(home, ".qoder", "projects", "-tmp-app", "s1.jsonl")
+	sibling := filepath.Join(home, ".qoderwork", "projects-backup", "-tmp-app", "s1.jsonl")
+	rootDir := filepath.Join(home, ".qoderwork", "projects")
+	sidecar := filepath.Join(home, ".qoderwork", "projects", "-tmp-app", "s1", "state.json")
+
+	for _, wantTrue := range []string{qwLower, qwUpper} {
+		if !IsQoderWorkTranscript(wantTrue) {
+			t.Errorf("IsQoderWorkTranscript(%q) = false, want true", wantTrue)
+		}
+	}
+	for _, wantFalse := range []string{"", cliPath, sibling, rootDir, sidecar} {
+		if IsQoderWorkTranscript(wantFalse) {
+			t.Errorf("IsQoderWorkTranscript(%q) = true, want false", wantFalse)
+		}
+	}
+
+	t.Setenv("DEJA_QODER_ROOT", filepath.Join(t.TempDir(), "custom-qoder"))
+	if !IsQoderWorkTranscript(qwLower) {
+		t.Errorf("IsQoderWorkTranscript(%q) with DEJA_QODER_ROOT set = false, want true", qwLower)
+	}
+}
