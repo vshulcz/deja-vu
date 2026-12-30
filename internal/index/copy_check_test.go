@@ -191,6 +191,51 @@ func TestFindForRecallConclusionsBranches(t *testing.T) {
 	}
 }
 
+func TestFindForRecallEpisodeWindowLookahead(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	dir := filepath.Join(tmp, "idx")
+	t0 := time.Date(2026, 9, 22, 9, 0, 0, 0, time.UTC)
+	longS := buildMarathonTestSession("claude", "long-win", 135, t0)
+	writeCopyCheckTestIndex(t, dir, []model.Session{longS})
+
+	roles := map[string]bool{
+		"user":             true,
+		"assistant":        true,
+		RoleStubOthers:     true,
+		RoleStubToolOutput: true,
+	}
+	hitLong := model.Session{
+		Harness:  longS.Harness,
+		ID:       longS.ID,
+		Messages: []model.Message{longS.Messages[10]}, // turn 5 user message
+	}
+	quoted := []string{longS.Messages[10].Text}
+
+	narrow, ok, err := FindForRecallEpisodeWindow(dir, hitLong, quoted, 20, 0, false, roles)
+	if err != nil || !ok {
+		t.Fatalf("narrow window: ok=%v err=%v", ok, err)
+	}
+	wide, ok, err := FindForRecallEpisodeWindow(dir, hitLong, quoted, 20, 12, false, roles)
+	if err != nil || !ok {
+		t.Fatalf("wide window: ok=%v err=%v", ok, err)
+	}
+	nonEmpty := func(s model.Session) int {
+		n := 0
+		for _, m := range s.Messages {
+			if m.Text != "" {
+				n++
+			}
+		}
+		return n
+	}
+	if nonEmpty(wide) <= nonEmpty(narrow) {
+		t.Fatalf("expected lookahead window to decode more messages: narrow=%d wide=%d", nonEmpty(narrow), nonEmpty(wide))
+	}
+	if len(wide.Messages) >= len(longS.Messages) {
+		t.Fatalf("expected far turns to remain stubbed: wide=%d full=%d", len(wide.Messages), len(longS.Messages))
+	}
+}
+
 func variedPayloadText(size int) string {
 	const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 	var b strings.Builder

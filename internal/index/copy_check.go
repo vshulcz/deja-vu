@@ -555,6 +555,13 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 // user-turn count via lightweight role stubs so marathon episode detection
 // matches a full-session read.
 func FindForRecallConclusions(dir string, hitSession model.Session, quoted []string, longTurns int, needAllChanges bool, roles map[string]bool) (model.Session, bool, error) {
+	return FindForRecallEpisodeWindow(dir, hitSession, quoted, longTurns, 0, needAllChanges, roles)
+}
+
+// FindForRecallEpisodeWindow extends FindForRecallConclusions by decoding up to
+// lookaheadMsgs past each matched turn end, snapped forward to the enclosing
+// turn boundary so intra-session pivots remain visible on long sessions.
+func FindForRecallEpisodeWindow(dir string, hitSession model.Session, quoted []string, longTurns, lookaheadMsgs int, needAllChanges bool, roles map[string]bool) (model.Session, bool, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -616,7 +623,7 @@ func FindForRecallConclusions(dir string, hitSession model.Session, quoted []str
 		}
 		meta = hydrateMeta(dir, m, meta)
 
-		s, handled, lerr := loadRecallEpisodes(dir, m, meta, wantQuoted, quotedRoles, quotedTimes, allowZeroTime, longTurns, roles)
+		s, handled, lerr := loadRecallEpisodes(dir, m, meta, wantQuoted, quotedRoles, quotedTimes, allowZeroTime, longTurns, lookaheadMsgs, roles)
 		if lerr != nil {
 			if attempt < sessionRereads {
 				if cur, moved := liveManifest(dir, m); moved {
@@ -717,6 +724,7 @@ func decodeRecallKeptRecords(
 	metaKey string,
 	liveOffs []int64,
 	scan recallEpisodeScan,
+	lookaheadMsgs int,
 	roles map[string]bool,
 ) ([]bool, bool, error) {
 	keep := make([]bool, len(liveOffs))
@@ -728,6 +736,12 @@ func decodeRecallKeptRecords(
 		end := i + 1
 		for end < len(liveOffs) && scan.roles[end] != "user" {
 			end++
+		}
+		if lookaheadMsgs > 0 && end < len(liveOffs) {
+			end = min(len(liveOffs), end+lookaheadMsgs)
+			for end < len(liveOffs) && scan.roles[end] != "user" {
+				end++
+			}
 		}
 		for j := start; j < end; j++ {
 			keep[j] = true
@@ -816,6 +830,7 @@ func loadRecallEpisodes(
 	quotedTimes map[int64]bool,
 	allowZeroTime bool,
 	longTurns int,
+	lookaheadMsgs int,
 	roles map[string]bool,
 ) (model.Session, bool, error) {
 	tbl := tablesFromManifest(m)
@@ -846,7 +861,7 @@ func loadRecallEpisodes(
 		return model.Session{}, false, nil
 	}
 
-	keep, ok, err := decodeRecallKeptRecords(f, tbl, metaKey, liveOffs, scan, roles)
+	keep, ok, err := decodeRecallKeptRecords(f, tbl, metaKey, liveOffs, scan, lookaheadMsgs, roles)
 	if err != nil || !ok {
 		return model.Session{}, false, err
 	}

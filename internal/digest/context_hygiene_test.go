@@ -177,6 +177,167 @@ func TestDeadEndsFilterPollingAndMergeCarryForward(t *testing.T) {
 	}
 }
 
+func TestExtractCarryCommandClosuresScopedAndOutcomeAware(t *testing.T) {
+	cases := []struct {
+		name string
+		msgs []model.Message
+		prev []model.ContextCarry
+		want []string
+	}{
+		{
+			name: "failed exit code does not close",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "gh pr merge 7072 --author-email bad@example.com -> exit 1"},
+			},
+			prev: []model.ContextCarry{{Kind: "open", Key: "#7072", Text: "PR #7072 waiting for merge"}},
+			want: []string{"#7072"},
+		},
+		{
+			name: "failed tool output verdict does not close",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "gh pr merge 7072 --squash"},
+				{Role: sources.RoleToolOutput, Text: "exit_code: 1\nGraphQL: Invalid email address"},
+			},
+			prev: []model.ContextCarry{{Kind: "open", Key: "#7072", Text: "PR #7072 waiting for merge"}},
+			want: []string{"#7072"},
+		},
+		{
+			name: "unrelated chained clause number stays open",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "cd /tmp/work-7010 && gh pr merge 7072 --squash"},
+			},
+			prev: []model.ContextCarry{
+				{Kind: "open", Key: "#7010", Text: "PR #7010 waiting for author changes"},
+				{Kind: "open", Key: "#7072", Text: "PR #7072 waiting for merge"},
+			},
+			want: []string{"#7010"},
+		},
+		{
+			name: "gh api pulls merge closes exact PR",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "gh api -X PUT repos/acme/app/pulls/7073/merge"},
+			},
+			prev: []model.ContextCarry{{Kind: "open", Key: "#7073", Text: "PR #7073 waiting for merge"}},
+			want: nil,
+		},
+		{
+			name: "for loop merges both PRs",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "for n in 12 34; do gh pr merge $n --squash; done"},
+			},
+			prev: []model.ContextCarry{
+				{Kind: "open", Key: "#12", Text: "PR #12 waiting"},
+				{Kind: "open", Key: "#34", Text: "PR #34 waiting"},
+			},
+			want: nil,
+		},
+		{
+			name: "echo quotes escapes and pipes keep unrelated PRs open",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: `echo 'gh pr merge 7010' && echo "skip \" 7011" | cat || gh pr merge 7072 --squash`},
+			},
+			prev: []model.ContextCarry{
+				{Kind: "open", Key: "#7010", Text: "PR #7010 waiting"},
+				{Kind: "open", Key: "#7011", Text: "PR #7011 waiting"},
+				{Kind: "open", Key: "#7072", Text: "PR #7072 waiting"},
+			},
+			want: []string{"#7010", "#7011"},
+		},
+		{
+			name: "value flags hash refs and repo-qualified refs",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: `gh issue close #7027 --comment "7010" -R acme/7011 && gh issue close acme/app#7028`},
+			},
+			prev: []model.ContextCarry{
+				{Kind: "open", Key: "#7010", Text: "Issue #7010 waiting"},
+				{Kind: "open", Key: "#7011", Text: "Issue #7011 waiting"},
+				{Kind: "open", Key: "#7027", Text: "Issue #7027 waiting"},
+				{Kind: "open", Key: "#7028", Text: "Issue #7028 waiting"},
+			},
+			want: []string{"#7010", "#7011"},
+		},
+		{
+			name: "url ref and punctuation token",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "gh pr merge https://github.com/acme/app/pull/7074 () --squash"},
+			},
+			prev: []model.ContextCarry{{Kind: "open", Key: "#7074", Text: "PR #7074 waiting"}},
+			want: nil,
+		},
+		{
+			name: "braced loop variable closes both PRs",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "for n in 12 34; do gh pr close ${n}; done"},
+			},
+			prev: []model.ContextCarry{
+				{Kind: "open", Key: "#12", Text: "PR #12 waiting"},
+				{Kind: "open", Key: "#34", Text: "PR #34 waiting"},
+			},
+			want: nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ExtractCarry(tc.msgs, tc.prev)
+			var keys []string
+			for _, item := range got {
+				keys = append(keys, item.Key)
+			}
+			if strings.Join(keys, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("keys = %v, want %v (items=%+v)", keys, tc.want, got)
+			}
+		})
+	}
+	if got := carryClosedNumsFromCommandLine("gh pr merge 7010 -> exit 1"); len(got) != 0 {
+		t.Fatalf("failed command line closed %v, want empty", got)
+	}
+	if !isFailedCarryToolOutput("HTTP 502 Bad Gateway") {
+		t.Fatal("expected HTTP 502 Bad Gateway to be treated as failed tool output")
+	}
+}
+
+func TestDeadEndsActionableClausesAndMergeDeadEndsAsync(t *testing.T) {
+	got := actionableAndClauses("git checkout main && git pull --ff-only origin main && gh pr checks 42 && echo done")
+	if len(got) != 1 || got[0] != "git pull --ff-only origin main" {
+		t.Fatalf("actionableAndClauses = %q, want [git pull --ff-only origin main]", got)
+	}
+	roOnly := actionableAndClauses("gh pr checks 42")
+	if len(roOnly) != 1 || roOnly[0] != "gh pr checks 42" {
+		t.Fatalf("readonly-only actionableAndClauses = %q, want [gh pr checks 42]", roOnly)
+	}
+
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	prev := []model.ContextFact{
+		{Text: "Failed: cd /tmp/wt && go test -run TestFoo ./pkg/a && echo done -> exit 1"},
+		{Text: "Failed: go test ./pkg/other -> exit 1"},
+	}
+	cur := []model.ContextFact{
+		{Text: "Failed: go test -run TestBar ./pkg/a -> exit 1"},
+		{Text: "Failed: gh pr checks 99 -> exit 1"},
+		{Text: "Failed: go test ./pkg/cur -> exit 1"},
+	}
+	tail := model.Session{
+		Messages: []model.Message{
+			{Role: sources.RoleCommand, Text: "python3 /tmp/agent_job.py run --cwd /tmp/wt -- cd /tmp/wt && go test ./pkg/...", Time: t0},
+			{Role: sources.RoleToolOutput, Text: `{"job_id":"job-0001","status":"running"}`, Time: t0.Add(time.Second)},
+			{Role: sources.RoleCommand, Text: "python3 /tmp/agent_job.py wait job-0001", Time: t0.Add(2 * time.Second)},
+			{Role: sources.RoleToolOutput, Text: `{"job_id":"job-0001","status":"exited","exit_code":0}`, Time: t0.Add(3 * time.Second)},
+		},
+	}
+	merged := MergeDeadEnds(prev, cur, tail)
+	texts := make([]string, 0, len(merged))
+	for _, f := range merged {
+		texts = append(texts, f.Text)
+	}
+	joined := strings.Join(texts, "\n")
+	if len(merged) != 2 || !strings.Contains(joined, "./pkg/other") || !strings.Contains(joined, "./pkg/cur") {
+		t.Fatalf("MergeDeadEnds = %+v, want only ./pkg/other and ./pkg/cur after async broader pass", merged)
+	}
+	if strings.Contains(joined, "./pkg/a") || strings.Contains(joined, "gh pr checks 99") {
+		t.Fatalf("MergeDeadEnds leaked resolved or polling entry: %+v", merged)
+	}
+}
+
 func TestExtractStandingRulesRejectsHarnessDirectives(t *testing.T) {
 	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
 	prev := []model.ContextFact{

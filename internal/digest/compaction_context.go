@@ -1526,18 +1526,50 @@ func isSetupShellClause(clause string) bool {
 		strings.HasPrefix(low, "rm -rf ")
 }
 
-func actionableAndClauses(rawCmd string) []string {
-	parts := splitTopLevelAnd(rawCmd)
-	var out []string
-	for _, p := range parts {
-		if isSetupShellClause(p) {
-			continue
-		}
-		if norm := normalizedContextText(p); norm != "" {
-			out = append(out, norm)
+func isCheckoutBeforeMergeOrPull(clause string, rest []string) bool {
+	low := strings.ToLower(strings.TrimSpace(clause))
+	if !strings.HasPrefix(low, "git checkout ") && !strings.HasPrefix(low, "git switch ") {
+		return false
+	}
+	for _, r := range rest {
+		rlow := strings.ToLower(strings.TrimSpace(r))
+		if strings.HasPrefix(rlow, "git merge") || strings.HasPrefix(rlow, "git pull") {
+			return true
 		}
 	}
-	return out
+	return false
+}
+
+func isEchoStatusClause(clause string) bool {
+	trimmed := strings.TrimSpace(clause)
+	if strings.ContainsRune(trimmed, '>') {
+		return false
+	}
+	low := strings.ToLower(trimmed)
+	return low == "echo" || strings.HasPrefix(low, "echo ")
+}
+
+func actionableAndClauses(rawCmd string) []string {
+	parts := splitTopLevelAnd(rawCmd)
+	var nonSetup []string
+	var core []string
+	for i, p := range parts {
+		if isSetupShellClause(p) || isCheckoutBeforeMergeOrPull(p, parts[i+1:]) {
+			continue
+		}
+		norm := normalizedContextText(p)
+		if norm == "" {
+			continue
+		}
+		nonSetup = append(nonSetup, norm)
+		if !isReadOnlyOrPollingCommand(p) && !isEchoStatusClause(p) {
+			core = append(core, norm)
+		}
+	}
+	if len(core) > 0 {
+		return core
+	}
+	return nonSetup
 }
 
 func parseGoTestArgs(normClause string) (hasRun bool, pkgs []string, ok bool) {
@@ -1618,17 +1650,15 @@ func goTestBroaderPassSupersedes(failedClause, passedClause string) bool {
 	return true
 }
 
-func extractDeadEnds(s model.Session, window []model.Message, verdicts map[string]string, asyncRuns map[string]asyncRunInfo, maxItems int) []model.ContextFact {
-	if maxItems <= 0 {
-		return nil
-	}
-	type passedEntry struct {
-		idx     int
-		norm    string
-		clauses []string
-	}
-	var passedEntries []passedEntry
-	for i, m := range window {
+type passedCmdEntry struct {
+	idx     int
+	norm    string
+	clauses []string
+}
+
+func collectPassedCmdEntries(messages []model.Message, verdicts map[string]string, asyncRuns map[string]asyncRunInfo) []passedCmdEntry {
+	var passedEntries []passedCmdEntry
+	for i, m := range messages {
 		if m.Role != sources.RoleCommand {
 			continue
 		}
@@ -1642,7 +1672,7 @@ func extractDeadEnds(s model.Session, window []model.Message, verdicts map[strin
 			rawCmd := rawCommandText(effectiveCmd)
 			norm := normalizedContextText(rawCmd)
 			if norm != "" {
-				passedEntries = append(passedEntries, passedEntry{
+				passedEntries = append(passedEntries, passedCmdEntry{
 					idx:     i,
 					norm:    norm,
 					clauses: actionableAndClauses(rawCmd),
@@ -1650,41 +1680,50 @@ func extractDeadEnds(s model.Session, window []model.Message, verdicts map[strin
 			}
 		}
 	}
-	isResolvedLater := func(failIdx int, norm string, clauses []string) bool {
+	return passedEntries
+}
+
+func isDeadEndResolvedBy(failIdx int, norm string, clauses []string, passedEntries []passedCmdEntry) bool {
+	for _, p := range passedEntries {
+		if p.idx > failIdx && p.norm == norm {
+			return true
+		}
+	}
+	if len(clauses) == 0 {
+		return false
+	}
+	for _, fc := range clauses {
+		matched := false
 		for _, p := range passedEntries {
-			if p.idx > failIdx && p.norm == norm {
-				return true
+			if p.idx <= failIdx {
+				continue
 			}
-		}
-		if len(clauses) == 0 {
-			return false
-		}
-		for _, fc := range clauses {
-			matched := false
-			for _, p := range passedEntries {
-				if p.idx <= failIdx {
-					continue
-				}
-				if p.norm == fc || goTestBroaderPassSupersedes(fc, p.norm) {
+			if p.norm == fc || goTestBroaderPassSupersedes(fc, p.norm) {
+				matched = true
+				break
+			}
+			for _, pc := range p.clauses {
+				if pc == fc || goTestBroaderPassSupersedes(fc, pc) {
 					matched = true
 					break
 				}
-				for _, pc := range p.clauses {
-					if pc == fc || goTestBroaderPassSupersedes(fc, pc) {
-						matched = true
-						break
-					}
-				}
-				if matched {
-					break
-				}
 			}
-			if !matched {
-				return false
+			if matched {
+				break
 			}
 		}
-		return true
+		if !matched {
+			return false
+		}
 	}
+	return true
+}
+
+func extractDeadEnds(s model.Session, window []model.Message, verdicts map[string]string, asyncRuns map[string]asyncRunInfo, maxItems int) []model.ContextFact {
+	if maxItems <= 0 {
+		return nil
+	}
+	passedEntries := collectPassedCmdEntries(window, verdicts, asyncRuns)
 	var rev []model.ContextFact
 	for i, m := range slices.Backward(window) {
 		if len(rev) >= maxItems {
@@ -1707,7 +1746,7 @@ func extractDeadEnds(s model.Session, window []model.Message, verdicts map[strin
 				continue
 			}
 			norm := normalizedContextText(rawCmd)
-			if norm == "" || isResolvedLater(i, norm, actionableAndClauses(rawCmd)) {
+			if norm == "" || isDeadEndResolvedBy(i, norm, actionableAndClauses(rawCmd), passedEntries) {
 				continue
 			}
 			text := "Failed: " + contextCommand(effectiveCmd)
@@ -1833,26 +1872,17 @@ func deadEndCommandKey(text string) (string, bool) {
 }
 
 // MergeDeadEnds carries unresolved dead ends from the previous compaction into
-// the current epoch, dropping read-only polling commands and any command that
-// subsequently passed in tail.
+// the current epoch, dropping read-only polling commands and any command
+// resolved by a passing command or async runner in tail.
 func MergeDeadEnds(prev, cur []model.ContextFact, tail model.Session) []model.ContextFact {
 	verdicts := runOutputVerdicts(tail.Messages, nil)
-	passed := map[string]bool{}
-	for _, m := range tail.Messages {
-		if m.Role != sources.RoleCommand {
-			continue
-		}
-		if outcomeWithOutput(commandOutcome(m.Text), verdicts, m) == "passed" {
-			if norm := normalizedContextText(rawCommandText(m.Text)); norm != "" {
-				passed[norm] = true
-			}
-		}
-	}
+	asyncRuns := resolveAsyncRunnerCommands(tail.Messages)
+	passedEntries := collectPassedCmdEntries(tail.Messages, verdicts, asyncRuns)
 	curCmds := map[string]bool{}
 	var filteredCur []model.ContextFact
 	for _, f := range cur {
 		if key, isCmd := deadEndCommandKey(f.Text); isCmd {
-			if isReadOnlyOrPollingCommand(key) || passed[key] {
+			if isReadOnlyOrPollingCommand(key) || isDeadEndResolvedBy(-1, key, actionableAndClauses(key), passedEntries) {
 				continue
 			}
 			curCmds[key] = true
@@ -1864,7 +1894,7 @@ func MergeDeadEnds(prev, cur []model.ContextFact, tail model.Session) []model.Co
 	var keptPrev []model.ContextFact
 	for _, f := range prev {
 		if key, isCmd := deadEndCommandKey(f.Text); isCmd {
-			if isReadOnlyOrPollingCommand(key) || passed[key] || curCmds[key] {
+			if isReadOnlyOrPollingCommand(key) || isDeadEndResolvedBy(-1, key, actionableAndClauses(key), passedEntries) || curCmds[key] {
 				continue
 			}
 		}

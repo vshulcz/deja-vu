@@ -633,7 +633,7 @@ func loadRecallConclusionSession(dir, q string, h search.Hit, o search.Options) 
 		}
 	}
 	needAllChanges := !hasExistingTranscript(whole) && len(changeQueryTerms(q)) > 0
-	if full, ok, ferr := index.FindForRecallConclusions(dir, whole, quoted, longSessionTurns, needAllChanges, roles); ferr == nil && ok {
+	if full, ok, ferr := index.FindForRecallEpisodeWindow(dir, whole, quoted, longSessionTurns, 64, needAllChanges, roles); ferr == nil && ok {
 		return full
 	}
 	return whole

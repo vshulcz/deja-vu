@@ -222,3 +222,75 @@ func TestExperienceNoiseRejectsPronounsAndDemonstratives(t *testing.T) {
 		}
 	})
 }
+
+func TestExperiencePivotVerbClassesAndGenericStopwords(t *testing.T) {
+	for _, tok := range []string{
+		"now", "safety", "simplicity", "clarity", "avoid", "prevent", "keep", "make", "testing",
+	} {
+		if isPivotCandidateToken(tok, false) {
+			t.Fatalf("isPivotCandidateToken(%q, false) = true, want false for generic stopword", tok)
+		}
+	}
+
+	dir := t.TempDir()
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	sess := model.Session{
+		Harness: "claude",
+		ID:      "exp-verb-classes-01",
+		Project: "idx-worker",
+		Started: t0,
+		Updated: t0.Add(20 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Instead of `fooBar`, keep it plain.", Time: t0},
+			{Role: "assistant", Text: "Switched away from `oldQueue` to `newQueue` because retries stalled.", Time: t0.Add(time.Minute)},
+			{Role: "assistant", Text: "Replaced `legacyCodec` by `fastCodec` because decode panicked.", Time: t0.Add(2 * time.Minute)},
+			{Role: "assistant", Text: "Dropped `betaFlag` for simplicity.", Time: t0.Add(3 * time.Minute)},
+			{Role: "assistant", Text: "Removed `oldCache` to avoid races.", Time: t0.Add(4 * time.Minute)},
+			{Role: "assistant", Text: "Removed `sidecarV1` along with `helperV1`.", Time: t0.Add(5 * time.Minute)},
+			{Role: "assistant", Text: "Deprecated `soapClient` together with `xmlAdapter`.", Time: t0.Add(6 * time.Minute)},
+			{Role: "assistant", Text: "Stopped using `slowHash` in favor of `fastHash`.", Time: t0.Add(7 * time.Minute)},
+			{Role: "assistant", Text: "Scrapped `draftEngine` and switched to `finalEngine`.", Time: t0.Add(8 * time.Minute)},
+			{Role: "assistant", Text: "Dropped `bullmq` for `pg-boss` because eviction dropped jobs.", Time: t0.Add(9 * time.Minute)},
+			{Role: "assistant", Text: "Dropped `alphaFlag` for performance.", Time: t0.Add(10 * time.Minute)},
+			{Role: "assistant", Text: "Removed `legacyHook` for `billingFlow`.", Time: t0.Add(11 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, sess)
+
+	items, err := ProjectExperience(dir, []string{"idx-worker"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	bySub := map[string]ExperienceItem{}
+	for _, it := range items {
+		if it.Kind == ExperienceAbandoned {
+			bySub[it.Subject] = it
+		}
+	}
+	if _, bad := bySub["foobar"]; bad {
+		t.Fatalf("bare 'instead of' must not mine abandoned item: %+v", bad)
+	}
+	wantRepl := map[string]string{
+		"oldqueue":    "newQueue",
+		"legacycodec": "fastCodec",
+		"betaflag":    "",
+		"oldcache":    "",
+		"sidecarv1":   "",
+		"soapclient":  "",
+		"slowhash":    "fastHash",
+		"draftengine": "finalEngine",
+		"bullmq":      "pg-boss",
+		"alphaflag":   "",
+		"legacyhook":  "",
+	}
+	for sub, repl := range wantRepl {
+		it, ok := bySub[sub]
+		if !ok {
+			t.Errorf("missing abandoned item %q in %+v", sub, items)
+			continue
+		}
+		if it.Replacement != repl {
+			t.Errorf("%q Replacement = %q, want %q", sub, it.Replacement, repl)
+		}
+	}
+}

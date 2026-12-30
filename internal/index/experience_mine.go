@@ -54,8 +54,14 @@ func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessi
 }
 
 var (
-	// EN: "<verb> <old> [to/with/for <new>]"
-	reExpPivotENForward = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_-])(?:dropped|drop|abandoned|abandon|ditched|ditch|avoid|reverted|revert|removed|remove|replaced|replace|(?:switched|migrated|moved)(?:\s+away)?\s+from|don't\s+use|do\s+not\s+use|no\s+longer\s+use|instead\s+of(?:\s+using)?)\s+(?:the\s+|using\s+)?(` + expTokenExpr + `)(?:\s+(?:with|to|in\s+favor\s+of|into|for|and\s+(?:switched|moved|migrated|went)\s+to)\s+(?:the\s+)?(` + expTokenExpr + `))?`)
+	// EN switch/motion: "(switched|migrated|moved) [away] from <old> [to/into/in favor of <new>]"
+	reExpPivotENSwitch = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_-])(?:switched|migrated|moved)(?:\s+away)?\s+from\s+(?:the\s+|using\s+)?(` + expTokenExpr + `)(?:\s+(?:to|into|in\s+favor\s+of)\s+(?:the\s+)?(` + expTokenExpr + `))?`)
+	// EN replacement: "replaced/replace <old> [with/by/in favor of <new>]"
+	reExpPivotENReplace = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_-])(?:replaced|replace)\s+(?:the\s+|using\s+)?(` + expTokenExpr + `)(?:\s+(?:with|by|in\s+favor\s+of)\s+(?:the\s+)?(` + expTokenExpr + `))?`)
+	// EN drop/exchange: "(dropped|abandoned|ditched|scrapped) <old> [for/in favor of/and switched to <new>]"
+	reExpPivotENDrop = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_-])(?:dropped|drop|abandoned|abandon|ditched|ditch|scrapped|scrap)\s+(?:the\s+|using\s+)?(` + expTokenExpr + `)(?:\s+(?:for|in\s+favor\s+of|and\s+(?:switched|moved|migrated|went)\s+to)\s+(?:the\s+)?(` + expTokenExpr + `))?`)
+	// EN removal/prohibition: only attach ReplacedBy on explicit replacement cues, never "for", "to <verb>", or "along with".
+	reExpPivotENRemove = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_-])(?:deprecated|deprecate|reverted|revert|removed|remove|avoid|stopped\s+using|don't\s+use|do\s+not\s+use|no\s+longer\s+use)\s+(?:the\s+|using\s+)?(` + expTokenExpr + `)(?:\s+(?:in\s+favor\s+of|and\s+(?:switched|moved|migrated|went)\s+to)\s+(?:the\s+)?(` + expTokenExpr + `))?`)
 	// EN: "<verb> <new> instead of <old>"
 	reExpPivotENInstead = regexp.MustCompile(`(?i)\b(?:use|using|switched\s+to|switch\s+to|migrated\s+to|migrate\s+to|moved\s+to|prefer|chose|pick(?:ed)?)\s+(?:the\s+)?(` + expTokenExpr + `)(?:\s+v[0-9.]+)?\s+instead\s+of(?:\s+using)?\s+(?:the\s+)?(` + expTokenExpr + `)`)
 	// RU: "отказались от / заменили / вместо / не используем <old> [и перешли на / на / в пользу <new>]"
@@ -394,7 +400,12 @@ func isUnquotedProseReplacement(tok string, quoted bool) bool {
 		"simple", "simply", "plain", "clean", "fresh",
 		"current", "existing", "previous", "earlier", "later",
 		"other", "another", "either", "neither", "whether",
-		"whatever", "whichever":
+		"whatever", "whichever",
+		"performance", "readability", "compatibility", "consistency",
+		"reliability", "stability", "security", "speed",
+		"correctness", "efficiency", "convenience", "brevity",
+		"portability", "maintainability", "production", "staging",
+		"real", "cleanup", "cleanups":
 		return true
 	}
 	return false
@@ -827,9 +838,33 @@ type expPivotSpec struct {
 
 var expPivotSpecs = []expPivotSpec{
 	{
-		re:        reExpPivotENForward,
+		re:        reExpPivotENSwitch,
 		script:    expScriptASCII,
-		triggers:  []string{"drop", "abandon", "ditch", "avoid", "revert", "remov", "replac", "switch", "migrat", "moved", "don't", "not", "longer", "instead"},
+		triggers:  []string{"switch", "migrat", "moved"},
+		lowGate:   true,
+		wordBound: true,
+		forward:   true,
+	},
+	{
+		re:        reExpPivotENReplace,
+		script:    expScriptASCII,
+		triggers:  []string{"replac"},
+		lowGate:   true,
+		wordBound: true,
+		forward:   true,
+	},
+	{
+		re:        reExpPivotENDrop,
+		script:    expScriptASCII,
+		triggers:  []string{"drop", "abandon", "ditch", "scrap"},
+		lowGate:   true,
+		wordBound: true,
+		forward:   true,
+	},
+	{
+		re:        reExpPivotENRemove,
+		script:    expScriptASCII,
+		triggers:  []string{"deprecat", "revert", "remov", "avoid", "stopped", "don't", "not", "longer"},
 		lowGate:   true,
 		wordBound: true,
 		forward:   true,
