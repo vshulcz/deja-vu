@@ -17,9 +17,10 @@ func policyAllowsProject(pol policy.Policy, activation, project string) bool {
 	return pol.Allows(activation, project) && pol.AllowsClientProject(activeClientForPolicy(), project)
 }
 
-// metaVisible reports whether a manifest entry passes all three visibility
-// gates for activation: harness exclusion (DEJA_EXCLUDE_HARNESSES), .dejaignore
-// path/project rules, and the trust policy for activation.
+// metaVisible reports whether a manifest entry passes all visibility gates for
+// activation: harness exclusion (DEJA_EXCLUDE_HARNESSES), project exclusion
+// (DEJA_EXCLUDE_PROJECTS), .dejaignore path/project rules, client project
+// scope, and the trust policy for activation.
 //
 // Manifest-scanning surfaces (index.AllMeta) bypass index.Recent / index.Load,
 // so any caller that hand-rolls only one or two of these gates leaks excluded
@@ -32,6 +33,7 @@ type metaFilter struct {
 	pol        policy.Policy
 	activation string
 	excluded   map[string]bool
+	excluder   sources.Excluder
 	client     string
 }
 
@@ -40,12 +42,13 @@ func newMetaFilter(pol policy.Policy, activation string) metaFilter {
 		pol:        pol,
 		activation: activation,
 		excluded:   sources.ExcludedHarnesses(),
+		excluder:   sources.NewExcluder(),
 		client:     activeClientForPolicy(),
 	}
 }
 
 func (f metaFilter) allow(m index.SessionMeta) bool {
-	if sources.HarnessExcludedIn(f.excluded, m.Harness) || f.pol.Ignored(m.Path, m.Project) {
+	if sources.HarnessExcludedIn(f.excluded, m.Harness) || f.excluder.Match(m.Project) || f.pol.Ignored(m.Path, m.Project) {
 		return false
 	}
 	if !f.pol.AllowsClientProject(f.client, m.Project) {
@@ -57,7 +60,7 @@ func (f metaFilter) allow(m index.SessionMeta) bool {
 // metaVisibleAllow is metaVisible when the caller supplies a custom project
 // trust predicate (such as findReusedMemory's allow callback).
 func metaVisibleAllow(pol policy.Policy, allow func(string) bool, m index.SessionMeta) bool {
-	if sources.HarnessExcluded(m.Harness) || pol.Ignored(m.Path, m.Project) {
+	if sources.HarnessExcluded(m.Harness) || sources.ExcludedProject(m.Project) || pol.Ignored(m.Path, m.Project) {
 		return false
 	}
 	if !pol.AllowsClientProject(activeClientForPolicy(), m.Project) {
