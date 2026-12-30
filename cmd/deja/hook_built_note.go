@@ -9,6 +9,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
+	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
 
@@ -26,7 +27,10 @@ func builtNoteFor(dir string, private bool) string {
 		return ""
 	}
 	pol := policy.Load()
-	allow := func(project string) bool { return pol.Allows(policy.ActivationSearch, project) }
+	ex := sources.NewExcluder()
+	allow := func(project string) bool {
+		return !ex.Match(project) && policyAllowsProject(pol, policy.ActivationSearch, project)
+	}
 	sessions, harnesses, repeated := index.BuiltSummary(dir, allow)
 	if sessions == 0 {
 		// Nothing to report yet; the note waits for the build that finds
