@@ -6,7 +6,9 @@ import (
 )
 
 func TestSignalLinesStreamingEquivalence(t *testing.T) {
-	pad := strings.Repeat("compiling example.go\n", 450)
+	pad := strings.Repeat("compiling example.go\n", 600)
+	const stray = "\nwarning: stray\ncontext\n"
+	fits := strings.Repeat("a", signalFloor) + stray + strings.Repeat("b", signalTail-len(stray))
 	cases := []struct {
 		name string
 		in   string
@@ -26,6 +28,16 @@ func TestSignalLinesStreamingEquivalence(t *testing.T) {
 			name: "exact floor plus tail unmatched",
 			in:   strings.Repeat("a", signalFloor+signalTail),
 			want: strings.Repeat("a", signalFloor+signalTail),
+		},
+		{
+			name: "exact floor plus tail matched",
+			in:   fits,
+			want: fits,
+		},
+		{
+			name: "one byte past floor plus tail matched",
+			in:   "x" + fits,
+			want: "warning: stray\ncontext\n",
 		},
 		{
 			name: "consecutive matches then context",

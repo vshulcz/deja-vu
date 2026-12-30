@@ -1718,6 +1718,18 @@ func TestIngestAndSyncProduceSamePostings(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// An output that fits in the head and tail budget is indexed whole even
+	// with a warning in the middle of it (#7064).
+	warnTool := "warnheadword " + pad[:5000] + "\nwarning: stray\ncontext\n" + pad[:5000] + " warntailword"
+	warnJSON, err := json.Marshal(warnTool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warnLine := `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":` + string(warnJSON) + `}]},"timestamp":"2026-04-06T06:07:08Z","sessionId":"warning-session","cwd":"/tmp/parity"}` + "\n"
+	if err = os.WriteFile(filepath.Join(projectA, "warning.jsonl"), []byte(warnLine), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
 	dirA := filepath.Join(tmp, "index-a.db")
 	if err = Ensure(dirA, "", false, nil); err != nil {
 		t.Fatal(err)
@@ -1732,6 +1744,7 @@ func TestIngestAndSyncProduceSamePostings(t *testing.T) {
 		"english-session": false,
 		"repeat-session":  false,
 		"tool-session":    false,
+		"warning-session": false,
 	}
 	if len(sourceManifest.Sessions) != len(wantSourceIDs) {
 		t.Fatalf("ingest produced %d sessions, want %d", len(sourceManifest.Sessions), len(wantSourceIDs))
@@ -1876,7 +1889,7 @@ func TestIngestAndSyncProduceSamePostings(t *testing.T) {
 	// The tool-bit half: postings for the tool-only session carry Tool on
 	// both routes.
 	for _, dir := range []string{dirA, dirB} {
-		for _, tok := range []string{"theadonlyword", "ttailonlyword"} {
+		for _, tok := range []string{"theadonlyword", "ttailonlyword", "twarnheadword", "twarntailword"} {
 			posts, err := postingsFor(dir, tok)
 			if err != nil {
 				t.Fatal(err)

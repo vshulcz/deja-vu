@@ -129,7 +129,10 @@ const signalTail = signalFloor / 2
 // The full text is still stored and still served: this decides what earns
 // postings, exactly as a replaced span stores its body and indexes its path.
 func signalLines(text string) string {
-	if len(text) < signalFloor {
+	// The fallback below keeps this many bytes of an output with no signal in
+	// it, so an output that fits is kept whole with or without one: a stray
+	// warning must not cost it the first and last lines (#7064).
+	if len(text) <= signalFloor+signalTail {
 		return text
 	}
 	var b strings.Builder
@@ -159,19 +162,12 @@ func signalLines(text string) string {
 		// the fallback keeps both ends: errors cluster at the end of a long
 		// output, and the head alone is the least informative part of exactly
 		// the records that matched nothing.
-		if len(text) > signalFloor {
-			// Rune-safe: this text is indexed and served back through recall,
-			// so a character split here is a broken byte in an answer (#1319).
-			head := utf8cut.Bytes(text, signalFloor)
-			if len(text) <= signalFloor+signalTail {
-				return text
-			}
-			// Both ends: the tail is cut from the other side, and a character
-			// split there is the same broken byte in the same answer.
-			tail := utf8cut.TailBytes(text, signalTail)
-			return head + "\n" + tail
-		}
-		return text
+		//
+		// Rune-safe: this text is indexed and served back through recall, so a
+		// character split at either cut is a broken byte in an answer (#1319).
+		head := utf8cut.Bytes(text, signalFloor)
+		tail := utf8cut.TailBytes(text, signalTail)
+		return head + "\n" + tail
 	}
 	return b.String()
 }
