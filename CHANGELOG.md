@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-30
+
+Pi Roam and PI-Desktop harness support (57 coding agents), MCP `show` session
+paging with role filtering, Orca `agent-session-domain.db` and `agy-sessions`
+store discovery, QoderWork desktop transcript indexing, persistent `deja stats`
+caching with cold-directory mtime skips, and privacy, redaction, index
+durability, and hook recall fixes across 29 contributors.
+
+### Added
+
+- `pi-roam` (`~/.pi/agent/roam.db` and `$DEJA_PI_ROAM_DB`, from @socaseinpoint, #7019) and `pi-desktop` (`~/.pi/desktop/sessions` and `$DEJA_PI_DESKTOP_ROOT`, from @hawchou1995, #7031) session indexing, bringing the registry to 57 coding agents.
+- MCP `show` mode paging through a session's messages in order with `offset`, `limit`, `role`, and UTF-8 continuation offsets, alongside updated `deja show` paging docs (from @Kh05ifr4nD, #6976, #6981).
+- Orca `agent-session-domain.db` SQLite store reading (#6924) and per-session `agy-sessions` Antigravity transcript discovery (from @Aylmz0, #6971), plus QoderWork desktop `~/.qoderwork/projects` transcripts, `state.json` sidecars, compaction scanning, and explicit `deja resume` guidance pointing to `deja show` (from @0718lol, #7046, #7056, #7058).
+
+### Changed
+
+- Kept `stats-cache.gob` warm across runs, cached cold source-directory mtimes, and bounded span and record reads across `stats`, `doctor`, `forget`, and `embed` (#7017, #7052, from @Kh05ifr4nD, #6950, #6952, #6953, #7066, and from @hawchou1995, #7062).
+- Moved the doctor check runner and linear UTF-8 `ServerPatternMatch` off-switch matchers into `internal/doctor` (from @tadatrolai, #6957, and @yuga-hashimoto, #6958), and refreshed site deletion-safety warnings, `claude purge` guidance, harness counts, and SEO metadata (#7012, #7015).
+
+### Fixed
+
+- Cut hook recall self-echo, duplicate radar hits, and rule-extraction false positives while tightening read-only and cross-project auto-inject guards, contrastive rule and non-environment wall filters, and scoped `gave-up` experience streaming (#6939, #6962, #6972, #7017, and from @trent130, #6933, #6937).
+- Enforced `DEJA_EXCLUDE_PROJECTS`, ignore rules, tombstones, client read/project scope, and secret scrubbing across `policy.json`, MCP (`context`, `show`, `handoff`, `resources`, and active-project trailers), hooks (`builtNoteFor`, `missingProgramLine`, `weekUsed`, and direct notes), `stats`, `search`, `friction`, `environment`, `fix`, `rules` (`candidates` and `promote`), `handoff`, `review`, `log --last`, `secrets --scrub`, `unforget`, and prefix or reachable-session checks (from @0718lol, #6988, #6989, #6992, #6996, #6997, #6998, #6999, #7016, #7021, #7022, #7023, #7036, #7037, #7038, #7039, #7041, #7042, #7043, #7044, #7045, #7057, #7059, #7060, #7061), and withheld all stores on every read path when the exclude file is unreadable (from @DevdattaRane, #6926).
+- Masked Slack app, GitLab, Shopify, and service tokens, passphrases and signing/encryption keys, secret-store values, `user:password` pairs, name/value and XML secrets, and passwords passed to `openssl`, `ssh-keygen`, `zip`, `keytool`, config/login CLIs, databases, LDAP, and archives in `internal/redact` (from @paulosouza9, #6900, #6927, #6934, #6963, #6977, #6986, #6987, #7020).
+- Rolled back interrupted index appends instead of rebuilding from scratch (from @quatrecentdouze, #6932), aborted rebuilds when dropped store sessions cannot be read (from @qelr, #7040), compacted forgotten sessions out of existing indexes (from @trent130, #6970), kept whole tool outputs that fit the byte budget without premature head/tail splitting (from @SamuelZ12, #7070), rejected English pronouns and demonstratives as pivot candidates (from @perdakovich, #6935), shared Russian stop words between `recall` and `search` while trimming Cyrillic sentence dots and scoping discourse stems (from @JuanMCanchala, #7055, and #7067), matched `--project` on segment boundaries (#7001), and counted `--since` calendar days across DST transitions (from @mmy-001, #6994).
+- Dropped replaced spans of refused Codex patches in `restore` (from @AyushRajSinghParihar, #7071), kept async assistant messages and stripped app context tags and encrypted `send_message` payloads in Codex rollouts (from @Kh05ifr4nD, #6951, #6975), stripped Orca dispatched-worker preambles in `digest` (from @ts721521, #7069), updated Antigravity token, multi-edit, `exit_code`, sidecar, hook workspace, and coord-brief handling (from @0718lol, #7024, #7025, #7034), tracked tool calls, errors, models, tokens, and sidecars across CodeBuddy, WorkBuddy, CodeArts Desktop, and Claude's PowerShell tool while guarding `piRoamSaid` against negative mention counts (from @0718lol, #7033, #7035, #7047, #7048, #7049, #7050, #7051), and cleared remaining sibling-prefix, case-insensitive extension, and UTF-8 BOM gaps across source readers, compaction, write-back, `vault`, `policy`, `usage`, and `peers` (from @fgyeu, #6920, @tadatrolai, #6964, #6966, @MokiMeow, #6959, and @0718lol, #6978, #6979, #6980, #6982, #6983, #6984).
+- Read `git` paths with `-z` and disabled `quotepath` across `review`, `blame`, `moved`, hooks, and TUI so non-ASCII, spaced, and renamed files resolve cleanly (from @Aeriss99, #6965, @0718lol, #6990, #6991, #7000, and @ds0008, #7013), normalized `./` and `../` paths in `restore`, quoted paths in printed `restore` and `blame` commands, and preserved active filters in printed `handoff` commands (from @Denzil10, #7018, #7032, #7063), validated session IDs before locating companions on delete (from @qwist1233-cpu, #7014), and retried Windows file-sharing refusals in `proc` marker tests (#6993).
+- Validated complete JSON-RPC request IDs before batch replies, handled bracketed IPv6 SCP remotes and inline SSH comments and preserved current topics across superseded events in `team`, preserved trailing comments when expanding inline JSONC blocks, staged VS Code extension installs while discovering Cargo and Linuxbrew binaries, and preserved the session harness on JetBrains fallback with normalized blame paths (from @AtharvVhanalkar, #6912, #6913, #6914, #6918, #6919, #6969). Kept the selected harness and `--` query separator in Neovim (from @M-Nabeegh, #6921), handled JSON-escaped quoted hook paths with spaces in `doctor` and blank binary settings in Zed (from @beiryu, #6923, #6956), and widened `DEJA_BIN`, `~`, Cargo, Linuxbrew, and execute-bit discovery across `pi`, Raycast, and Hermes (from @JayChauhan2, #6948, #6949, and @MokiMeow, #6960).
+
 ## [0.26.3] - 2026-12-24
 
 Qoder CLI install and resume wiring, `deja install --no-hook` event filtering,
@@ -3143,7 +3172,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.26.3...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/vshulcz/deja-vu/compare/v0.26.3...v0.27.0
 [0.26.3]: https://github.com/vshulcz/deja-vu/compare/v0.26.2...v0.26.3
 [0.26.2]: https://github.com/vshulcz/deja-vu/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/vshulcz/deja-vu/compare/v0.26.0...v0.26.1
