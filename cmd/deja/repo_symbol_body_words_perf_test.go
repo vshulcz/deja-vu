@@ -52,15 +52,16 @@ func referenceIndexFileBodyWords(content string, bodyWords map[string]int, seenB
 }
 
 func TestIndexFileBodyWordsMatchesReference(t *testing.T) {
-	samples := []string{"abc abcd abcde a_b_c_ QUASARWidget HTTPClient snake_case identifiers running retries retrying MISSING_Thing", "中文分隔 alpha🦖beta\x00gamma\xffdelta", strings.Repeat("a", 49) + " " + strings.Repeat("b", 48), strings.Repeat("Token token Tokenized Tokenizer other_word ", 1000)}
+	samples := make([]string, 0, 1005)
+	samples = append(samples, "abc abcd abcde a_b_c_ QUASARWidget HTTPClient snake_case identifiers running retries retrying MISSING_Thing", "中文分隔 alpha🦖beta\x00gamma\xffdelta", strings.Repeat("a", 49)+" "+strings.Repeat("b", 48), strings.Repeat("Token token Tokenized Tokenizer other_word ", 1000))
 	var unique strings.Builder
-	for i := 0; i < 3000; i++ {
+	for i := range 3000 {
 		fmt.Fprintf(&unique, "UniqueToken%d other_word Tokenizer ", i)
 	}
 	samples = append(samples, unique.String()+strings.Repeat("UniqueToken2999 UniqueToken0 other_word ", 24))
-	rng := rand.New(rand.NewPCG(1, 2))
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // seeded for a reproducible differential test
 	alphabet := []byte("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_! /-\t\n\xff\xe4\xb8\xad")
-	for j := 0; j < 1000; j++ {
+	for range 1000 {
 		b := make([]byte, rng.IntN(2048))
 		for i := range b {
 			b[i] = alphabet[rng.IntN(len(alphabet))]
@@ -85,7 +86,7 @@ func BenchmarkIndexFileBodyWordsComparison(b *testing.B) {
 		b.Fatal(err)
 	}
 	var unique strings.Builder
-	for i := 0; i < 3000; i++ {
+	for i := range 3000 {
 		fmt.Fprintf(&unique, "UniqueExpression%d OneTimeIdentifier%d staleCacheRecord%d; ", i, i, i)
 	}
 	for _, corpus := range []struct{ name, content string }{{"repeated", repeated}, {"source", string(src)}, {"unique", unique.String()}} {
@@ -96,7 +97,7 @@ func BenchmarkIndexFileBodyWordsComparison(b *testing.B) {
 			b.Run(corpus.name+"/"+tc.name, func(b *testing.B) {
 				b.SetBytes(int64(len(corpus.content)))
 				b.ReportAllocs()
-				for i := 0; i < b.N; i++ {
+				for range b.N {
 					tc.f(corpus.content, map[string]int{}, map[string]bool{})
 				}
 			})

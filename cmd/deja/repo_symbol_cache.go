@@ -1121,7 +1121,7 @@ func indexFileBodyWords(content string, bodyWords map[string]int, seenBody map[s
 	// The grammar is ASCII only; every non-ASCII byte is a separator,
 	// just as a non-ASCII rune was. Slice tokens without decoding/copying.
 	start := 0
-	for i := 0; i < len(content); i++ {
+	for i := range len(content) {
 		c := content[i]
 		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' {
 			continue
@@ -1136,7 +1136,7 @@ func indexFileBodyWords(content string, bodyWords map[string]int, seenBody map[s
 // as splitIdentifierWords without allocating a rune buffer or result slice.
 func visitASCIIBodyIdentifierWords(tok string, visit func(string)) {
 	start := 0
-	for i := 0; i < len(tok); i++ {
+	for i := range len(tok) {
 		c := tok[i]
 		if c == '_' {
 			if start < i {
