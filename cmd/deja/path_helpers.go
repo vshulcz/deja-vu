@@ -41,7 +41,8 @@ func isScratch(p string) bool {
 			return true
 		}
 	}
-	return strings.HasSuffix(p, ".output") || strings.HasSuffix(p, ".log")
+	lower := strings.ToLower(p)
+	return strings.HasSuffix(lower, ".output") || strings.HasSuffix(lower, ".log")
 }
 
 // trimPath keeps the identifying tail of a path without leading home segments.
