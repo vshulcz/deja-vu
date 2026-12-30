@@ -438,6 +438,12 @@ the lexical order and print one notice saying semantic search is off until
 `deja embed` runs again, the same way they treat a sidecar built for an earlier
 index, and `deja doctor` reports it as unreadable.
 
+Semantic search groups vectors from matching sessions by session key. Each
+candidate holds only its vector index and score. Both record readers use the
+same ranking. If an offset no longer identifies its record, the key reader can
+retry without scoring the vectors again. Lower-ranked candidates remain
+available when the best record fails a role or time filter.
+
 ### Hybrid reranking
 
 Search first produces lexical BM25 results. When a matching sidecar exists, up

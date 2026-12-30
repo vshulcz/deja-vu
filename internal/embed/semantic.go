@@ -1,9 +1,10 @@
 package embed
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,13 +22,23 @@ const semanticFloor = 0.55
 // (e.g. voyage-4-large, text-embedding-3-* — #5970).
 const lowCosineFloor = 0.40
 
-// match is one vector's session, the record it came from and how close it
-// scored — the unit both the served set and the held notes are kept in.
+// A query may score hundreds of thousands of vectors. Keep each candidate
+// pointer-free and refer back to the immutable sidecar for its record identity.
+type scoredVector struct {
+	index int
+	score float64
+}
+
 type match struct {
 	session model.Session
-	vector  Vector
 	record  index.Record
 	score   float64
+}
+
+type semanticRanking struct {
+	groups map[string][]scoredVector
+	top    map[string]match
+	floor  float64
 }
 
 // SemanticSearch searches every covered record and returns the best vector
@@ -49,21 +60,21 @@ func semanticHitsForQuery(dir string, o search.Options, sidecar Sidecar, query [
 	if err != nil {
 		return nil, err
 	}
-	byKey := make(map[string]model.Session, len(metaSessions))
-	for _, s := range metaSessions {
-		byKey[s.Key()] = s
-	}
 	gen, err := index.Generation(dir)
 	if err != nil {
 		return nil, err
 	}
+	ranking := rankSemanticCandidates(sidecar, query, metaSessions)
+	if len(ranking.groups) == 0 {
+		return []search.Hit{}, nil
+	}
 	layout := sameLayout(sidecar.Generation, gen)
 	if layout && o.Role == "" {
-		if hits, ok, oerr := semanticHitsByOffset(dir, o, sidecar, query, byKey); ok || oerr != nil {
+		if hits, ok, oerr := semanticHitsByOffset(dir, o, sidecar, ranking); ok || oerr != nil {
 			return hits, oerr
 		}
 	}
-	return semanticHitsByKeys(dir, o, sidecar, query, byKey, layout)
+	return semanticHitsByKeys(dir, o, sidecar, ranking, layout)
 }
 
 const semanticLimit = 10
@@ -78,35 +89,42 @@ func matchBefore(a, b match) bool {
 	return a.session.ID < b.session.ID
 }
 
-func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query []float32, byKey map[string]model.Session) ([]search.Hit, bool, error) {
-	groups := make(map[string][]match)
-	for _, vector := range sidecar.Vectors {
-		session, ok := byKey[vector.Key]
-		if !ok {
+// Score and order each session once. A failed offset lookup can reuse the
+// entire ranking, including candidates skipped by the offset reader.
+func rankSemanticCandidates(sidecar Sidecar, query []float32, sessions []model.Session) semanticRanking {
+	byKey := make(map[string]int, len(sessions))
+	for i := range sessions {
+		byKey[sessions[i].Key()] = i
+	}
+	groups := make(map[string][]scoredVector)
+	for i, v := range sidecar.Vectors {
+		if _, ok := byKey[v.Key]; !ok {
 			continue
 		}
-		groups[vector.Key] = append(groups[vector.Key], match{
-			session: session,
-			vector:  vector,
-			score:   Cosine(query, vector.Values),
-		})
-	}
-	if len(groups) == 0 {
-		return []search.Hit{}, true, nil
+		groups[v.Key] = append(groups[v.Key], scoredVector{index: i, score: Cosine(query, v.Values)})
 	}
 	top := make(map[string]match, len(groups))
-	cursor := make(map[string]int, len(groups))
 	for key, list := range groups {
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].score != list[j].score {
-				return list[i].score > list[j].score
+		slices.SortStableFunc(list, func(a, b scoredVector) int {
+			if a.score != b.score {
+				return cmp.Compare(b.score, a.score)
 			}
-			return list[i].vector.Offset < list[j].vector.Offset
+			return cmp.Compare(sidecar.Vectors[a.index].Offset, sidecar.Vectors[b.index].Offset)
 		})
-		groups[key] = list
-		top[key] = list[0]
+		top[key] = match{session: sessions[byKey[key]], score: list[0].score}
 	}
-	floor := effectiveSemanticFloor(sidecar.Model, top)
+	return semanticRanking{groups: groups, top: top, floor: effectiveSemanticFloor(sidecar.Model, top)}
+}
+
+func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, ranking semanticRanking) ([]search.Hit, bool, error) {
+	groups, floor := ranking.groups, ranking.floor
+	cursor := make(map[string]int, len(groups))
+	current := func(key string) scoredVector { return groups[key][cursor[key]] }
+	currentMatch := func(key string) match {
+		m := ranking.top[key]
+		m.score = current(key).score
+		return m
+	}
 	done := make(map[string]bool, len(groups))
 	var resolved []match
 	for {
@@ -116,7 +134,7 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 				continue
 			}
 			idx := cursor[key]
-			if idx >= len(list) || math.IsNaN(list[idx].score) || math.IsInf(list[idx].score, 0) || !(list[idx].score >= floor) {
+			if idx >= len(list) || list[idx].score < floor {
 				continue
 			}
 			pending = append(pending, key)
@@ -125,14 +143,14 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 			break
 		}
 		sort.Slice(pending, func(i, j int) bool {
-			return matchBefore(groups[pending[i]][cursor[pending[i]]], groups[pending[j]][cursor[pending[j]]])
+			return matchBefore(currentMatch(pending[i]), currentMatch(pending[j]))
 		})
 		if len(resolved) >= semanticLimit {
 			sort.Slice(resolved, func(i, j int) bool { return matchBefore(resolved[i], resolved[j]) })
 			cutoff := resolved[semanticLimit-1]
 			keep := 0
 			for _, key := range pending {
-				if matchBefore(groups[key][cursor[key]], cutoff) {
+				if matchBefore(currentMatch(key), cutoff) {
 					pending[keep] = key
 					keep++
 				} else {
@@ -148,7 +166,7 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 		}
 		offsets := make([]int64, 0, len(pending))
 		for _, key := range pending {
-			offsets = append(offsets, groups[key][cursor[key]].vector.Offset)
+			offsets = append(offsets, sidecar.Vectors[current(key).index].Offset)
 		}
 		records, err := index.ReadRecordsAt(dir, offsets)
 		if err != nil {
@@ -156,8 +174,8 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 		}
 		lookup := newRecordLookup(records, true, identOf(sidecar.Version))
 		for _, key := range pending {
-			cand := groups[key][cursor[key]]
-			found, ok := lookup.find(cand.vector)
+			cand := currentMatch(key)
+			found, ok := lookup.find(sidecar.Vectors[current(key).index])
 			if !ok {
 				return nil, false, nil
 			}
@@ -170,22 +188,7 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 			done[key] = true
 		}
 	}
-	sort.Slice(resolved, func(i, j int) bool { return matchBefore(resolved[i], resolved[j]) })
-	if len(resolved) > semanticLimit {
-		resolved = resolved[:semanticLimit]
-	}
-	out := make([]search.Hit, 0, len(resolved))
-	for _, found := range resolved {
-		out = append(out, search.Hit{
-			Session:    found.session,
-			Count:      0,
-			Snippets:   []string{search.Snippet(found.record.Text, o.Query)},
-			Score:      found.score,
-			Tier:       search.TierSemantic,
-			TierDetail: fmt.Sprintf("%.2f", found.score),
-		})
-	}
-	return out, true, nil
+	return semanticResults(resolved, o.Query), true, nil
 }
 
 func effectiveSemanticFloor(modelName string, candidates map[string]match) float64 {
@@ -213,39 +216,8 @@ func effectiveSemanticFloor(modelName string, candidates map[string]match) float
 // metadata. It ranks session upper bounds in memory first and reads records.bin
 // only for candidate sessions in descending upper-bound order until the top-N
 // cutoff proves no unread session can enter the result set.
-func semanticHitsByKeys(dir string, o search.Options, sidecar Sidecar, query []float32, byKey map[string]model.Session, layout bool) ([]search.Hit, error) {
-	groups := make(map[string][]match)
-	for _, vector := range sidecar.Vectors {
-		session, ok := byKey[vector.Key]
-		if !ok {
-			continue
-		}
-		score := Cosine(query, vector.Values)
-		if math.IsNaN(score) || math.IsInf(score, 0) {
-			continue
-		}
-		groups[vector.Key] = append(groups[vector.Key], match{
-			session: session,
-			vector:  vector,
-			score:   score,
-		})
-	}
-	if len(groups) == 0 {
-		return []search.Hit{}, nil
-	}
-	top := make(map[string]match, len(groups))
-	for key, list := range groups {
-		sort.SliceStable(list, func(i, j int) bool {
-			if list[i].score != list[j].score {
-				return list[i].score > list[j].score
-			}
-			return list[i].vector.Offset < list[j].vector.Offset
-		})
-		groups[key] = list
-		top[key] = list[0]
-	}
-	// Match semanticHitsByOffset by computing the adaptive floor from session upper bounds.
-	floor := effectiveSemanticFloor(sidecar.Model, top)
+func semanticHitsByKeys(dir string, o search.Options, sidecar Sidecar, ranking semanticRanking, layout bool) ([]search.Hit, error) {
+	groups, top, floor := ranking.groups, ranking.top, ranking.floor
 	pending := make([]string, 0, len(groups))
 	for key, best := range top {
 		if best.score < floor {
@@ -301,20 +273,24 @@ func semanticHitsByKeys(dir string, o search.Options, sidecar Sidecar, query []f
 		}
 		lookup := newRecordLookup(records, layout, identOf(sidecar.Version))
 		for _, key := range batch {
+			session := top[key].session
 			for _, cand := range groups[key] {
 				if cand.score < floor {
 					break
 				}
-				found, ok := lookup.find(cand.vector)
-				if !ok || !index.RecordServable(found.Record.Role, found.Record.Time, cand.session.ID, o) {
+				found, ok := lookup.find(sidecar.Vectors[cand.index])
+				if !ok || !index.RecordServable(found.Record.Role, found.Record.Time, session.ID, o) {
 					continue
 				}
-				cand.record = found.Record
-				resolved = append(resolved, cand)
+				resolved = append(resolved, match{session: session, score: cand.score, record: found.Record})
 				break
 			}
 		}
 	}
+	return semanticResults(resolved, o.Query), nil
+}
+
+func semanticResults(resolved []match, query string) []search.Hit {
 	sort.Slice(resolved, func(i, j int) bool { return matchBefore(resolved[i], resolved[j]) })
 	if len(resolved) > semanticLimit {
 		resolved = resolved[:semanticLimit]
@@ -324,11 +300,11 @@ func semanticHitsByKeys(dir string, o search.Options, sidecar Sidecar, query []f
 		out = append(out, search.Hit{
 			Session:    found.session,
 			Count:      0,
-			Snippets:   []string{search.Snippet(found.record.Text, o.Query)},
+			Snippets:   []string{search.Snippet(found.record.Text, query)},
 			Score:      found.score,
 			Tier:       search.TierSemantic,
 			TierDetail: fmt.Sprintf("%.2f", found.score),
 		})
 	}
-	return out, nil
+	return out
 }
