@@ -199,6 +199,7 @@ func findRestoreSpans(dir string, path string) ([]restoreSpan, error) {
 	if err := index.EnsureForSearch(dir, o, false, os.Stderr); err != nil {
 		return nil, ensureError(dir, err)
 	}
+	target := restoreTarget(path)
 	var spans []restoreSpan
 	seen := map[string]bool{}
 	// restore hands back the exact bytes a session recorded, so a trust rule
@@ -219,7 +220,7 @@ func findRestoreSpans(dir string, path string) ([]restoreSpan, error) {
 			return
 		}
 		recorded, body, found := strings.Cut(r.Text, "\n")
-		if !found || !pathMatches(recorded, path) {
+		if !found || (!pathMatches(recorded, path) && !pathMatches(recorded, target)) {
 			return
 		}
 		seen[meta.Key()] = true
@@ -232,6 +233,20 @@ func findRestoreSpans(dir string, path string) ([]restoreSpan, error) {
 	// that was replaced.
 	sort.Slice(spans, func(i, j int) bool { return spans[i].when.After(spans[j].when) })
 	return spans, nil
+}
+
+// restoreTarget is the path with its "." and ".." elements resolved: agents
+// record the plain path, so ./pkg/pool.go or ../pkg/pool.go is a suffix of none.
+// A path that climbs out of the working directory names one file, so it becomes
+// absolute: its tail alone would match the same name in another project.
+func restoreTarget(p string) string {
+	clean := filepath.Clean(p)
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		if abs, err := filepath.Abs(clean); err == nil {
+			return abs
+		}
+	}
+	return clean
 }
 
 // pathMatches accepts what someone would actually type — a bare file name, a

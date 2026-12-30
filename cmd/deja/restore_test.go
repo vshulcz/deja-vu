@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -105,5 +106,58 @@ func TestRestoreRepeatedEditsInOneSession(t *testing.T) {
 	}
 	if string(got) != "package main\n\nconst greek = \"gamma\"\n" {
 		t.Errorf("restore changed the working file: %q", got)
+	}
+}
+
+// A path typed with "." or ".." in it names the same file as the plain one. The
+// listing used to say that nothing was recorded for it.
+func TestRestoreResolvesDotsInThePath(t *testing.T) {
+	tmp := hermeticEnv(t)
+	pkg := filepath.Join(tmp, "work", "api", "pkg")
+	other := filepath.Join(tmp, "work", "web", "pkg")
+	for _, d := range []string{pkg, other} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := make([]string, 0, 4)
+	for i, file := range []string{filepath.Join(pkg, "pool.go"), filepath.Join(other, "pool.go")} {
+		input, err := json.Marshal(map[string]string{
+			"file_path": file, "old_string": fmt.Sprintf("const size = %d", i+1), "new_string": "const size = 9",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := fmt.Sprintf("toolu_%d", i)
+		lines = append(lines,
+			fmt.Sprintf(`{"type":"assistant","sessionId":"claude-dots","timestamp":"2026-03-04T05:0%d:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":%q,"name":"Edit","input":%s}]}}`, i, id, input),
+			fmt.Sprintf(`{"type":"user","sessionId":"claude-dots","timestamp":"2026-03-04T05:0%d:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":%q,"content":"The file has been updated."}]}}`, i, id))
+	}
+	writeClaudeFixture(t, filepath.Join(tmp, "claude", "project", "claude-dots.jsonl"), "claude-dots", lines)
+
+	const api, web = "const size = 1", "const size = 2"
+	for _, c := range []struct {
+		dir, path string
+		want      []string
+	}{
+		{filepath.Dir(pkg), "./pkg/pool.go", []string{api, web}},
+		{filepath.Dir(pkg), "pkg/../pkg/pool.go", []string{api, web}},
+		// These climb out of the working directory, so they name one file.
+		{pkg, "../pkg/pool.go", []string{api}},
+		{pkg, "../../web/pkg/pool.go", []string{web}},
+		{pkg, "../pool.go", nil},
+	} {
+		t.Run(c.path, func(t *testing.T) {
+			t.Chdir(c.dir)
+			out, err := captureRun(t, "restore", filepath.FromSlash(c.path))
+			if err != nil {
+				t.Fatalf("restore: %v\n%s", err, out)
+			}
+			for _, span := range []string{api, web} {
+				if got, want := strings.Contains(out, span), slices.Contains(c.want, span); got != want {
+					t.Errorf("lists %q = %v, want %v:\n%s", span, got, want, out)
+				}
+			}
+		})
 	}
 }
