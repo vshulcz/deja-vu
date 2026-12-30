@@ -17,7 +17,7 @@ func codexChanges(file string) []Change {
 	var out []Change
 	cwd, metaSeen := "", false
 	failed := map[string]bool{}
-	structRevert := map[string][]string{}
+	structRevert := map[string][]Change{}
 	structTest := map[string]int{}
 	applyTestResult := func(endIdx int, failedTest bool) {
 		limit := min(endIdx, len(out))
@@ -69,9 +69,7 @@ func codexChanges(file string) []Change {
 					if rps, ok := structRevert[o.CallID]; ok {
 						delete(structRevert, o.CallID)
 						if !callFail {
-							for _, rp := range rps {
-								out = append(out, Change{Path: cleanRepoPath(relTo(cwd, rp)), Reverted: true})
-							}
+							out = append(out, marksIn(cwd, rps)...)
 						}
 					}
 					if endIdx, ok := structTest[o.CallID]; ok {
