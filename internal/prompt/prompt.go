@@ -338,6 +338,7 @@ func termsFrom(prompt string, seen map[string]bool, add func(string) bool) {
 	// so the words are already there — they just need a length floor and the
 	// closed class removed, and the index matches their inflected forms.
 	for _, f := range fields {
+		f = strings.Trim(f, "._-/")
 		if seen[f] || !cyrPromptTerm(f) {
 			continue
 		}
@@ -520,7 +521,7 @@ func cyrPromptTerm(f string) bool {
 	// prompts, dropping the floor from five to three added nine distinct words
 	// across forty-one questions, and six of the nine were closed-class words
 	// missing from the list below; naming them is what makes the floor safe.
-	if letters < 3 || promptCyrillicStop(f) {
+	if letters < 3 || isCyrPromptStop(f) {
 		return false
 	}
 	// A compound made only of closed-class words is still filler: "то-то-сё"
@@ -531,7 +532,7 @@ func cyrPromptTerm(f string) bool {
 	// question holding a verb — In real-world stores, compound subjects
 	// came back on topic 68% of the time against 100% for plain ones.
 	for part := range strings.SplitSeq(f, "-") {
-		if len([]rune(part)) >= 3 && !promptCyrillicStop(part) {
+		if len([]rune(part)) >= 3 && !isCyrPromptStop(part) {
 			return true
 		}
 	}
@@ -651,68 +652,6 @@ func shortSubject(f string) bool {
 // measured, because two letters cannot be told apart by length.
 var shortSubjectWord = map[string]bool{
 	"pr": true, "mr": true, "ci": true, "db": true, "ui": true, "qa": true, "wg": true,
-}
-
-func promptCyrillicStop(f string) bool {
-	return cyrPromptStop[f] || query.IsStopWord(f)
-}
-
-// Workflow words that auto-recall ignores but an explicit search may still
-// name. Russian function and discourse words are shared through query.
-var cyrPromptStop = map[string]bool{
-	"работает": true, "работать": true,
-	// In live prompts, about a third of the terms
-	// extracted from a Russian question were words like these, and in the worst
-	// case four of five — `напомни, что мы уже выясняли про офсеты в kafka
-	// через cli` yielded [kafka напомни выясняли через дальше]. A filler term
-	// is not harmless: it matches a filler line, and that line then takes the
-	// slot the reader sees first.
-	//
-	// The English half of this list covers its own language well — the negative
-	// controls built from "can you run the tests again" fire on nothing. These
-	// are the Russian equivalents of exactly those words.
-	"проверь": true,
-	"текущую": true,
-	"текущий": true, "хочу": true, "нашел": true,
-	"нашёл": true, "выясняли": true, "разбирались": true,
-	// The closed class a three-letter floor lets through. Measured rather than
-	// guessed: these are the words that appeared when the floor came down over
-	// live questions from this machine.
-	"раз": true,
-	// "в итоге" is how a question asks for the outcome, not a thing to search
-	// for; it also sits in the decision markers, so keeping it made a line
-	// count as a conclusion because the asker had used the phrase.
-	"итоге": true, "итог": true, "конце": true, "концов": true,
-	// Imperatives that open a message and name nothing. Measured on a real
-	// store, "продолжай рефактор виджет-сервиса" matched a session on "продолжай" and
-	// showed "продолжай и не отключай больше сборку"; five messages of 142
-	// got a block whose only terms were words of this kind.
-	"хорошо": true,
-	"хотели": true, "хочется": true, "разобрать": true, "порядку": true,
-	"проблемы": true, "проблема": true, "улучшения": true, "улучшить": true,
-	"интереснее": true, "вариантом": true, "вариант": true, "варианты": true,
-	"лучшим": true, "лучше": true, "заметно": true, "требуется": true,
-	"механизмы": true, "механизм": true, "структуру": true, "структура": true,
-	"архитектуру": true, "архитектура": true, "продукт": true, "продукта": true,
-	"приоритетно": true, "остальном": true, "остальное": true, "заменить": true,
-	"изменить": true, "исправить": true, "починить": true, "умнее": true,
-	"эффективнее": true, "инструментом": true, "инструмент": true, "схему": true,
-	"схема": true, "найти": true,
-	"два": true, "три": true,
-	// Conversational process framing and workflow verbs observed in live
-	// Russian prompts ("сначала проверим что происходит в проекте", "посмотрим
-	// последние коммиты и разберемся что сломалось", "ничего не пушить пока я
-	// сам не посмотрю изменения", "выводы делай короткими без лишней воды").
-	// None of these name a technical subject; left in, they match unrelated
-	// sessions that happened to use the same conversational preamble.
-	"сначала": true, "проверим": true, "проверить": true, "происходит": true,
-	"проекте": true, "проект": true, "посмотрим": true, "посмотрю": true,
-	"последние": true, "последний": true, "разберемся": true,
-	"разберёмся": true, "сломалось": true, "сломался": true, "забыли": true,
-	"пушить": true, "пуш": true, "коммиты": true, "коммит": true,
-	"коммитом": true, "файлы": true, "файл": true, "изменения": true,
-	"выводы": true, "вывод": true,
-	"короткими": true, "коротко": true, "лишней": true, "воды": true,
 }
 
 // Candidates is how many ranked sessions the hook asks for before
