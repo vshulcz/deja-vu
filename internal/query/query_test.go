@@ -151,7 +151,7 @@ func TestIsStopWordRussianCoverage(t *testing.T) {
 			t.Errorf("%q should be a Russian stop word", w)
 		}
 	}
-	for _, w := range []string{"почему", "сеть", "диаризацию", "агрегированию", "тестами", "коммит", "архитектура"} {
+	for _, w := range []string{"почему", "сеть", "диаризацию", "агрегированию", "тестами", "коммит", "архитектура", "после", "между", "вместо", "кроме"} {
 		if IsStopWord(w) {
 			t.Errorf("%q should not be a query stop word", w)
 		}

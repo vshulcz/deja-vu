@@ -49,15 +49,14 @@ var russianStopWords = map[string]bool{
 	"никакой": true, "никакая": true, "никакое": true, "никакие": true, "никакого": true, "никаких": true, "никакому": true, "никаким": true, "никакую": true, "никаком": true,
 	"кто-то": true, "что-то": true, "какой-то": true, "некий": true, "некто": true, "нечто": true,
 
-	// Prepositions.
+	// Prepositions (keep relational/temporal bridges like "после", "между",
+	// "вместо", "кроме" searchable for paraphrase and clause matching).
 	"в": true, "во": true, "на": true, "с": true, "со": true, "к": true, "ко": true,
 	"о": true, "об": true, "обо": true, "от": true, "ото": true, "до": true, "по": true,
 	"из": true, "изо": true, "у": true, "за": true, "для": true, "при": true, "про": true,
 	"без": true, "безо": true, "над": true, "надо": true, "под": true, "подо": true,
-	"перед": true, "передо": true, "между": true, "меж": true, "через": true, "чрез": true,
-	"после": true, "вместо": true, "возле": true, "около": true, "среди": true,
-	"вдоль": true, "мимо": true, "вокруг": true, "кроме": true, "благодаря": true,
-	"согласно": true, "вопреки": true, "ради": true, "из-за": true, "из-под": true,
+	"перед": true, "передо": true, "через": true, "чрез": true,
+	"из-за": true, "из-под": true,
 
 	// Conjunctions.
 	"и": true, "а": true, "но": true, "да": true, "или": true, "либо": true, "ни": true,

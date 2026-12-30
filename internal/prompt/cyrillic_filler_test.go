@@ -217,6 +217,16 @@ func TestCyrillicLivePromptFillerAndTrailingDot(t *testing.T) {
 			prompt: "память погода дата-центры стоп-лист",
 			want:   []string{"память", "погода", "дата-центры", "стоп-лист"},
 		},
+		{
+			name:   "temporal bridge preserved",
+			prompt: "в какой момент строится поисковый указатель после сохранения",
+			want:   []string{"после"},
+		},
+		{
+			name:   "response predicate preserved",
+			prompt: "сколько раз мы пробуем достучаться, если получатель не ответил",
+			want:   []string{"ответил"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := Terms(tc.prompt)

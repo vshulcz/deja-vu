@@ -37,9 +37,7 @@ var cyrDiscourseExact = map[string]bool{
 	"смысл": true, "смысла": true, "смысле": true, "смыслу": true, "смыслом": true,
 	"имеет": true, "имело": true, "имеют": true, "имела": true, "иметь": true,
 	"погоди": true, "погодите": true, "подожди": true, "подождите": true,
-	"ответь": true, "ответьте": true, "ответить": true,
-	"ответил": true, "ответила": true, "ответили": true,
-	"отвечу": true, "ответишь": true, "ответит": true, "ответим": true, "ответите": true, "ответят": true,
+	"ответь": true, "ответьте": true,
 	// Infinitive forms whose suffix is outside cyrVerbEndings.
 	"посмотреть": true, "объяснить": true, "напомнить": true, "проверить": true, "продолжить": true, "выяснить": true,
 }
@@ -47,9 +45,9 @@ var cyrDiscourseExact = map[string]bool{
 var cyrDiscourseVerbStems = []string{
 	"слуша", "послуша", "смотр", "посмотр", "глян", "глядь", "гляд", "взглян",
 	"скаж", "сказа", "подскаж", "подсказа", "расскаж", "рассказа", "покаж", "показа",
-	"объясн", "напомн", "отвеча", "помн", "вспомн", "забуд", "забы",
+	"объясн", "напомн", "помн", "вспомн", "забуд", "забы",
 	"понима", "пойм", "поня", "дума", "подума", "зна", "счита", "предполага", "сомнева",
-	"продолжа", "продолж", "провер", "разбер", "разбира", "выясн", "выясня", "работа",
+	"продолжа", "продолж", "провер", "разбер", "разбира", "выясн", "выясня",
 }
 
 // cyrVerbEndings contains strictly verbal suffixes so noun derivatives like
@@ -85,6 +83,7 @@ func isCyrPromptDiscourse(w string) bool {
 // slots without turning them into global query stop words. "ответ"/"ответа"
 // remain unblocked.
 var cyrPromptMeta = map[string]bool{
+	"работает": true, "работать": true,
 	"итоге": true, "итог": true, "конце": true, "концов": true,
 	"раз": true, "два": true, "три": true,
 	"текущую": true, "текущий": true, "хочу": true, "хотели": true, "хочется": true,
