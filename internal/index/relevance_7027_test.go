@@ -137,6 +137,9 @@ func (a *refRelevanceAcc) message(off int64, place int32) int32 {
 	if i, ok := a.msgAt[off]; ok {
 		return i
 	}
+	if len(a.msgs) > math.MaxInt32 {
+		panic("refRelevanceAcc: message count overflows int32")
+	}
 	i := int32(len(a.msgs))
 	a.msgs = append(a.msgs, refMessageCredit{off: off, place: place})
 	a.msgAt[off] = i

@@ -117,7 +117,7 @@ type sessionCredit struct {
 	bestFocusIDF   float64
 	credited       bool
 	// boundIdx is 1-based into relevanceAcc.bounds (0 when unallocated),
-	// tucked into the trailing padding so sessionCredit stays 80 bytes.
+	// tucked into the trailing padding so sessionCredit stays 88 bytes on amd64.
 	boundIdx int32
 }
 
@@ -847,12 +847,25 @@ func (a *relevanceAcc) scoreTerm(term string, th termHits) {
 	if cap(a.bounds) == 0 && len(th.hits) > 0 {
 		a.bounds = make([]sessionBounds, 0, len(th.hits))
 	}
-	focusKind := focusNone
-	if informative {
-		focusKind = focusInfo
-	} else if inTitle && rank >= 0.45 {
-		focusKind = focusTitle
+	focusKind := classifyFocusKind(informative, inTitle, rank)
+	a.recordTermPlan(th, rank, focusKind)
+	a.markTermOffsets(th)
+	for _, p := range th.hits {
+		a.creditTermSession(p, rank, qMult, informative, inTitle, identifying, strong, focusKind)
 	}
+}
+
+func classifyFocusKind(informative, inTitle bool, rank float64) uint8 {
+	if informative {
+		return focusInfo
+	}
+	if inTitle && rank >= 0.45 {
+		return focusTitle
+	}
+	return focusNone
+}
+
+func (a *relevanceAcc) recordTermPlan(th termHits, rank float64, focusKind uint8) {
 	plan := termPlan{
 		union:     th.union,
 		rarest:    th.rarest,
@@ -865,6 +878,9 @@ func (a *relevanceAcc) scoreTerm(term string, th termHits) {
 		plan.lists = th.intersect
 	}
 	a.termPlans = append(a.termPlans, plan)
+}
+
+func (a *relevanceAcc) markTermOffsets(th termHits) {
 	for _, p := range th.hits {
 		a.inHit[p] = true
 	}
@@ -880,85 +896,91 @@ func (a *relevanceAcc) scoreTerm(term string, th termHits) {
 		a.termMsgCount[po.place]++
 		a.termLastOff[po.place] = po.off
 	}
-	for _, p := range th.hits {
-		s := &a.sess[p]
-		spoken := a.spoken[p]
-		mc := a.termMsgCount[p]
-		lastOff := a.termLastOff[p]
-		// Saturated term frequency: repeated mentions add confidence
-		// with quickly diminishing returns, so a marathon session cannot
-		// bury a focused one through sheer repetition.
-		weighted := rank * (1 + 0.25*math.Log2(float64(a.termTF[p])))
-		if qMult > 0 && (identifying || rank >= 0.45) {
-			weighted *= qMult
+}
+
+func (a *relevanceAcc) creditTermSession(p int32, rank, qMult float64, informative, inTitle, identifying, strong bool, focusKind uint8) {
+	s := &a.sess[p]
+	spoken := a.spoken[p]
+	mc := a.termMsgCount[p]
+	lastOff := a.termLastOff[p]
+	// Saturated term frequency: repeated mentions add confidence
+	// with quickly diminishing returns, so a marathon session cannot
+	// bury a focused one through sheer repetition.
+	weighted := rank * (1 + 0.25*math.Log2(float64(a.termTF[p])))
+	if qMult > 0 && (identifying || rank >= 0.45) {
+		weighted *= qMult
+	}
+	if !spoken {
+		weighted *= toolMatchWeight
+	}
+	a.inHit[p], a.spoken[p], a.termMsgCount[p] = false, false, 0
+	if !s.credited {
+		s.credited = true
+		a.credited = append(a.credited, p)
+	}
+	s.score += weighted
+	if informative {
+		s.focus += weighted
+		s.matched++
+	} else if inTitle && rank >= 0.45 {
+		s.focus += 0.5 * weighted
+	}
+	s.any++
+	if identifying {
+		s.identifying++
+	}
+	if rank > s.bestMatched {
+		s.bestMatched = rank
+	}
+	if strong {
+		s.strong++
+	}
+	if mc > 0 {
+		a.recordTermBound(p, mc, lastOff, spoken, rank, focusKind)
+	}
+}
+
+func (a *relevanceAcc) recordTermBound(p, mc int32, lastOff int64, spoken bool, rank float64, focusKind uint8) {
+	b := a.ensureBound(p)
+	if mc > b.minMsgs {
+		b.minMsgs = mc
+	}
+	b.maxMsgs += mc
+	b.noteOffset(mc, lastOff)
+	b.totalMsgTerms++
+	b.sumAllRank += rank
+	msgRank := rank
+	if spoken {
+		b.spokenMsgTerms++
+		b.sumSpokenRank += rank
+	} else {
+		msgRank *= toolMatchWeight
+	}
+	if msgRank > b.loBestIDF {
+		b.loBestIDF = msgRank
+	}
+	switch focusKind {
+	case focusInfo:
+		b.totalFocusTerms++
+		b.sumAllFocusRank += rank
+		if spoken {
+			b.spokenFocusTerms++
+			b.sumSpokenFocusRank += rank
 		}
-		if !spoken {
-			weighted *= toolMatchWeight
+		if msgRank > b.loBestFocusIDF {
+			b.loBestFocusIDF = msgRank
 		}
-		a.inHit[p], a.spoken[p], a.termMsgCount[p] = false, false, 0
-		if !s.credited {
-			s.credited = true
-			a.credited = append(a.credited, p)
+	case focusTitle:
+		fRank := 0.5 * rank
+		b.sumAllFocusRank += fRank
+		fMsgRank := fRank
+		if spoken {
+			b.sumSpokenFocusRank += fRank
+		} else {
+			fMsgRank *= toolMatchWeight
 		}
-		s.score += weighted
-		if informative {
-			s.focus += weighted
-			s.matched++
-		} else if inTitle && rank >= 0.45 {
-			s.focus += 0.5 * weighted
-		}
-		s.any++
-		if identifying {
-			s.identifying++
-		}
-		if rank > s.bestMatched {
-			s.bestMatched = rank
-		}
-		if strong {
-			s.strong++
-		}
-		if mc > 0 {
-			b := a.ensureBound(p)
-			if mc > b.minMsgs {
-				b.minMsgs = mc
-			}
-			b.maxMsgs += mc
-			b.noteOffset(mc, lastOff)
-			b.totalMsgTerms++
-			b.sumAllRank += rank
-			msgRank := rank
-			if spoken {
-				b.spokenMsgTerms++
-				b.sumSpokenRank += rank
-			} else {
-				msgRank *= toolMatchWeight
-			}
-			if msgRank > b.loBestIDF {
-				b.loBestIDF = msgRank
-			}
-			if focusKind == focusInfo {
-				b.totalFocusTerms++
-				b.sumAllFocusRank += rank
-				if spoken {
-					b.spokenFocusTerms++
-					b.sumSpokenFocusRank += rank
-				}
-				if msgRank > b.loBestFocusIDF {
-					b.loBestFocusIDF = msgRank
-				}
-			} else if focusKind == focusTitle {
-				fRank := 0.5 * rank
-				b.sumAllFocusRank += fRank
-				fMsgRank := fRank
-				if spoken {
-					b.sumSpokenFocusRank += fRank
-				} else {
-					fMsgRank *= toolMatchWeight
-				}
-				if fMsgRank > b.loBestFocusIDF {
-					b.loBestFocusIDF = fMsgRank
-				}
-			}
+		if fMsgRank > b.loBestFocusIDF {
+			b.loBestFocusIDF = fMsgRank
 		}
 	}
 }
@@ -974,56 +996,7 @@ func (a *relevanceAcc) candidateBounds(p int32, long bool, sumWords, nWords floa
 	fLo, fHi := s.focus, s.focus
 	exactSingle := b != nil && b.isExactSingle()
 	if !long && b != nil {
-		tailWeight := 0.25
-		if a.queryTerms >= 4 && meta.Counted > 64 {
-			tailWeight = 0.25 / math.Sqrt(float64(meta.Counted)/64.0)
-		}
-		if exactSingle {
-			bt, bi, bft, bfi := b.exactSingleStats()
-			best := max(1.0, bt)
-			coocc := 1 + 0.2*(best-1)
-			sc := bi*coocc + tailWeight*(s.score-bi)
-			scLo, scHi = sc, sc
-			if s.focus > 0 {
-				fBest := max(1.0, bft)
-				fCoocc := 1 + 0.2*(fBest-1)
-				fMsg := min(s.focus, bfi)
-				f := fMsg*fCoocc + tailWeight*max(0, s.focus-fMsg)
-				fLo, fHi = f, f
-			}
-		} else {
-			loBestTerms := 1.0
-			hiBestTerms := 1.0
-			if b.totalMsgTerms > 0 {
-				hiBestTerms = max(float64(b.spokenMsgTerms), 1+0.5*float64(b.totalMsgTerms-1))
-			}
-			loBestMsg := b.loBestIDF
-			hiBestMsg := max(b.sumSpokenRank, toolMatchWeight*b.sumAllRank)
-			if hiBestMsg > s.score {
-				hiBestMsg = s.score
-			}
-			if loBestMsg > hiBestMsg {
-				loBestMsg = hiBestMsg
-			}
-			loCoocc := 1 + 0.2*(loBestTerms-1)
-			hiCoocc := 1 + 0.2*(hiBestTerms-1)
-			scLo = loBestMsg*(loCoocc-tailWeight) + tailWeight*s.score
-			scHi = hiBestMsg*(hiCoocc-tailWeight) + tailWeight*s.score
-			if s.focus > 0 {
-				hiFB := 1.0
-				if b.totalFocusTerms > 0 {
-					hiFB = max(float64(b.spokenFocusTerms), 1+0.5*float64(b.totalFocusTerms-1))
-				}
-				hiFCoocc := 1 + 0.2*(hiFB-1)
-				loFMsg := min(s.focus, b.loBestFocusIDF)
-				hiFMsg := min(s.focus, max(b.sumSpokenFocusRank, toolMatchWeight*b.sumAllFocusRank))
-				if loFMsg > hiFMsg {
-					loFMsg = hiFMsg
-				}
-				fLo = loFMsg*(1-tailWeight) + tailWeight*s.focus
-				fHi = hiFMsg*(hiFCoocc-tailWeight) + tailWeight*s.focus
-			}
-		}
+		scLo, scHi, fLo, fHi = a.candidateMessageBounds(s, b, meta, exactSingle)
 	}
 	covered := coverageCount(s.matched, s.identifying, a.identifyingTerms)
 	if covered > 1 {
@@ -1065,6 +1038,57 @@ func (a *relevanceAcc) candidateBounds(p int32, long bool, sumWords, nWords floa
 	return scLo, scHi, fLo, fHi
 }
 
+func (a *relevanceAcc) candidateMessageBounds(s *sessionCredit, b *sessionBounds, meta *SessionMeta, exactSingle bool) (scLo, scHi, fLo, fHi float64) {
+	scLo, scHi = s.score, s.score
+	fLo, fHi = s.focus, s.focus
+	tailWeight := 0.25
+	if a.queryTerms >= 4 && meta.Counted > 64 {
+		tailWeight = 0.25 / math.Sqrt(float64(meta.Counted)/64.0)
+	}
+	if exactSingle {
+		bt, bi, bft, bfi := b.exactSingleStats()
+		best := max(1.0, bt)
+		coocc := 1 + 0.2*(best-1)
+		sc := bi*coocc + tailWeight*(s.score-bi)
+		scLo, scHi = sc, sc
+		if s.focus > 0 {
+			fBest := max(1.0, bft)
+			fCoocc := 1 + 0.2*(fBest-1)
+			fMsg := min(s.focus, bfi)
+			f := fMsg*fCoocc + tailWeight*max(0, s.focus-fMsg)
+			fLo, fHi = f, f
+		}
+		return scLo, scHi, fLo, fHi
+	}
+	hiBestTerms := 1.0
+	if b.totalMsgTerms > 0 {
+		hiBestTerms = max(float64(b.spokenMsgTerms), 1+0.5*float64(b.totalMsgTerms-1))
+	}
+	loBestMsg := b.loBestIDF
+	hiBestMsg := min(s.score, max(b.sumSpokenRank, toolMatchWeight*b.sumAllRank))
+	if loBestMsg > hiBestMsg {
+		loBestMsg = hiBestMsg
+	}
+	hiCoocc := 1 + 0.2*(hiBestTerms-1)
+	scLo = loBestMsg*(1-tailWeight) + tailWeight*s.score
+	scHi = hiBestMsg*(hiCoocc-tailWeight) + tailWeight*s.score
+	if s.focus > 0 {
+		hiFB := 1.0
+		if b.totalFocusTerms > 0 {
+			hiFB = max(float64(b.spokenFocusTerms), 1+0.5*float64(b.totalFocusTerms-1))
+		}
+		hiFCoocc := 1 + 0.2*(hiFB-1)
+		loFMsg := min(s.focus, b.loBestFocusIDF)
+		hiFMsg := min(s.focus, max(b.sumSpokenFocusRank, toolMatchWeight*b.sumAllFocusRank))
+		if loFMsg > hiFMsg {
+			loFMsg = hiFMsg
+		}
+		fLo = loFMsg*(1-tailWeight) + tailWeight*s.focus
+		fHi = hiFMsg*(hiFCoocc-tailWeight) + tailWeight*s.focus
+	}
+	return scLo, scHi, fLo, fHi
+}
+
 // computeCandidateMessages runs Pass 2 for candidate sessions only: exact
 // single-offset candidates are resolved in O(1) directly from their Pass 1
 // bounds, and multi-offset candidates are bucketed in O(N) directly into a
@@ -1086,7 +1110,7 @@ func (a *relevanceAcc) computeCandidateMessages(candPlaces []int32, long bool) [
 			}
 			continue
 		}
-		b.bufStart = int32(totalCap) //nolint:gosec // bounded by candidate postings
+		b.bufStart = int32(totalCap)
 		b.bufPos = b.bufStart
 		totalCap += int(b.maxMsgs)
 		multiPlaces = append(multiPlaces, p)
@@ -1100,63 +1124,7 @@ func (a *relevanceAcc) computeCandidateMessages(candPlaces []int32, long bool) [
 	}
 	hits := make([]candHit, totalCap)
 	for _, plan := range a.termPlans {
-		switch {
-		case plan.union:
-			union := a.unionPostings(plan.lists)
-			for _, pp := range union {
-				place := a.placeOf(pp.Sid)
-				if place < 0 || !isCand[place] {
-					continue
-				}
-				b := a.boundOf(place)
-				hits[b.bufPos] = candHit{off: pp.Off, place: place, tool: pp.Tool, focusKind: plan.focusKind, rank: plan.rank}
-				b.bufPos++
-			}
-		case len(plan.lists) > 1:
-			if len(a.candSeen) < len(a.sess) {
-				a.candSeen = make([]int32, len(a.sess))
-				a.candHitCount = make([]int32, len(a.sess))
-			}
-			need := int32(len(plan.lists)) //nolint:gosec // query term sub-tokens are tiny
-			for _, list := range plan.lists {
-				if a.candGen == math.MaxInt32 {
-					clear(a.candSeen)
-					a.candGen = 0
-				}
-				a.candGen++
-				gen := a.candGen
-				for _, pp := range list {
-					place := a.placeOf(pp.Sid)
-					if place < 0 || !isCand[place] || a.candSeen[place] == gen {
-						continue
-					}
-					a.candSeen[place] = gen
-					a.candHitCount[place]++
-				}
-			}
-			for _, pp := range plan.rarest {
-				place := a.placeOf(pp.Sid)
-				if place < 0 || !isCand[place] || a.candHitCount[place] != need {
-					continue
-				}
-				b := a.boundOf(place)
-				hits[b.bufPos] = candHit{off: pp.Off, place: place, tool: pp.Tool, focusKind: plan.focusKind, rank: plan.rank}
-				b.bufPos++
-			}
-			for _, p := range multiPlaces {
-				a.candHitCount[p] = 0
-			}
-		default:
-			for _, pp := range plan.rarest {
-				place := a.placeOf(pp.Sid)
-				if place < 0 || !isCand[place] {
-					continue
-				}
-				b := a.boundOf(place)
-				hits[b.bufPos] = candHit{off: pp.Off, place: place, tool: pp.Tool, focusKind: plan.focusKind, rank: plan.rank}
-				b.bufPos++
-			}
-		}
+		a.collectCandidatePlanHits(plan, isCand, multiPlaces, hits)
 	}
 	for _, ro := range a.rescueOffs {
 		if !isCand[ro.place] {
@@ -1173,77 +1141,150 @@ func (a *relevanceAcc) computeCandidateMessages(candPlaces []int32, long bool) [
 		if len(bucket) == 0 {
 			continue
 		}
-		if len(bucket) <= 32 {
-			for i := 1; i < len(bucket); i++ {
-				cur := bucket[i]
-				j := i - 1
-				for j >= 0 && bucket[j].off > cur.off {
-					bucket[j+1] = bucket[j]
-					j--
-				}
-				bucket[j+1] = cur
-			}
-		} else {
-			slices.SortFunc(bucket, func(x, y candHit) int {
-				return cmp.Compare(x.off, y.off)
-			})
-		}
-		s := &a.sess[place]
-		for i := 0; i < len(bucket); {
-			off := bucket[i].off
-			tool := bucket[i].tool
-			var terms, focusTerms int32
-			var idf, focusIDF float64
-			for ; i < len(bucket) && bucket[i].off == off; i++ {
-				h := bucket[i]
-				if h.tool {
-					tool = true
-				}
-				if !long {
-					terms++
-					idf += h.rank
-					switch h.focusKind {
-					case focusInfo:
-						focusTerms++
-						focusIDF += h.rank
-					case focusTitle:
-						focusIDF += 0.5 * h.rank
-					}
-				}
-			}
-			hits[uniq] = candHit{place: place, off: off}
-			uniq++
-			s.messages++
-			if !long {
-				// A tool record co-occurs at toolMatchWeight: a 50 KB file read or
-				// JSON dump holds most words of any question (#4780). Speech is
-				// weighed exactly as before.
-				kk, v := float64(terms), idf
-				fk, fv := float64(focusTerms), focusIDF
-				if tool {
-					kk = 1 + (kk-1)*toolMatchWeight
-					v *= toolMatchWeight
-					if fk > 1 {
-						fk = 1 + (fk-1)*toolMatchWeight
-					}
-					fv *= toolMatchWeight
-				}
-				if kk > s.bestTerms {
-					s.bestTerms = kk
-				}
-				if v > s.bestIDF {
-					s.bestIDF = v
-				}
-				if fk > s.bestFocusTerms {
-					s.bestFocusTerms = fk
-				}
-				if fv > s.bestFocusIDF {
-					s.bestFocusIDF = fv
-				}
-			}
-		}
+		sortCandBucket(bucket)
+		uniq = a.reduceCandBucket(place, bucket, long, hits, uniq)
 	}
 	return hits[:uniq]
+}
+
+func (a *relevanceAcc) collectCandidatePlanHits(plan termPlan, isCand []bool, multiPlaces []int32, hits []candHit) {
+	switch {
+	case plan.union:
+		union := a.unionPostings(plan.lists)
+		for _, pp := range union {
+			place := a.placeOf(pp.Sid)
+			if place < 0 || !isCand[place] {
+				continue
+			}
+			b := a.boundOf(place)
+			hits[b.bufPos] = candHit{off: pp.Off, place: place, tool: pp.Tool, focusKind: plan.focusKind, rank: plan.rank}
+			b.bufPos++
+		}
+	case len(plan.lists) > 1:
+		if len(a.candSeen) < len(a.sess) {
+			a.candSeen = make([]int32, len(a.sess))
+			a.candHitCount = make([]int32, len(a.sess))
+		}
+		need := int32(len(plan.lists)) //nolint:gosec // query term sub-tokens are tiny
+		for _, list := range plan.lists {
+			if a.candGen == math.MaxInt32 {
+				clear(a.candSeen)
+				a.candGen = 0
+			}
+			a.candGen++
+			gen := a.candGen
+			for _, pp := range list {
+				place := a.placeOf(pp.Sid)
+				if place < 0 || !isCand[place] || a.candSeen[place] == gen {
+					continue
+				}
+				a.candSeen[place] = gen
+				a.candHitCount[place]++
+			}
+		}
+		for _, pp := range plan.rarest {
+			place := a.placeOf(pp.Sid)
+			if place < 0 || !isCand[place] || a.candHitCount[place] != need {
+				continue
+			}
+			b := a.boundOf(place)
+			hits[b.bufPos] = candHit{off: pp.Off, place: place, tool: pp.Tool, focusKind: plan.focusKind, rank: plan.rank}
+			b.bufPos++
+		}
+		for _, p := range multiPlaces {
+			a.candHitCount[p] = 0
+		}
+	default:
+		for _, pp := range plan.rarest {
+			place := a.placeOf(pp.Sid)
+			if place < 0 || !isCand[place] {
+				continue
+			}
+			b := a.boundOf(place)
+			hits[b.bufPos] = candHit{off: pp.Off, place: place, tool: pp.Tool, focusKind: plan.focusKind, rank: plan.rank}
+			b.bufPos++
+		}
+	}
+}
+
+func sortCandBucket(bucket []candHit) {
+	if len(bucket) <= 32 {
+		for i := 1; i < len(bucket); i++ {
+			cur := bucket[i]
+			j := i - 1
+			for j >= 0 && bucket[j].off > cur.off {
+				bucket[j+1] = bucket[j]
+				j--
+			}
+			bucket[j+1] = cur
+		}
+		return
+	}
+	slices.SortFunc(bucket, func(x, y candHit) int {
+		return cmp.Compare(x.off, y.off)
+	})
+}
+
+func (a *relevanceAcc) reduceCandBucket(place int32, bucket []candHit, long bool, hits []candHit, uniq int) int {
+	s := &a.sess[place]
+	for i := 0; i < len(bucket); {
+		off := bucket[i].off
+		tool := bucket[i].tool
+		var terms, focusTerms int32
+		var idf, focusIDF float64
+		for ; i < len(bucket) && bucket[i].off == off; i++ {
+			h := bucket[i]
+			if h.tool {
+				tool = true
+			}
+			if !long {
+				terms++
+				idf += h.rank
+				switch h.focusKind {
+				case focusInfo:
+					focusTerms++
+					focusIDF += h.rank
+				case focusTitle:
+					focusIDF += 0.5 * h.rank
+				}
+			}
+		}
+		hits[uniq] = candHit{place: place, off: off}
+		uniq++
+		s.messages++
+		if !long {
+			updateBestMessage(s, terms, focusTerms, idf, focusIDF, tool)
+		}
+	}
+	return uniq
+}
+
+func updateBestMessage(s *sessionCredit, terms, focusTerms int32, idf, focusIDF float64, tool bool) {
+	// A tool record co-occurs at toolMatchWeight: a 50 KB file read or
+	// JSON dump holds most words of any question (#4780). Speech is
+	// weighed exactly as before.
+	kk, v := float64(terms), idf
+	fk, fv := float64(focusTerms), focusIDF
+	if tool {
+		kk = 1 + (kk-1)*toolMatchWeight
+		v *= toolMatchWeight
+		if fk > 1 {
+			fk = 1 + (fk-1)*toolMatchWeight
+		}
+		fv *= toolMatchWeight
+	}
+	if kk > s.bestTerms {
+		s.bestTerms = kk
+	}
+	if v > s.bestIDF {
+		s.bestIDF = v
+	}
+	if fk > s.bestFocusTerms {
+		s.bestFocusTerms = fk
+	}
+	if fv > s.bestFocusIDF {
+		s.bestFocusIDF = fv
+	}
 }
 
 // scoreSession turns one session's collected credit into its final score.
