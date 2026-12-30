@@ -135,6 +135,9 @@ func StripClosedHarnessBlocks(text string) string {
 	if rest, ok := StripAgentsBlock(strings.TrimSpace(text)); ok {
 		text = rest
 	}
+	if task, ok := splitOrcaWorkerPreamble(text); ok {
+		text = task
+	}
 	if !strings.Contains(text, "<") {
 		return strings.TrimSpace(text)
 	}
@@ -167,6 +170,9 @@ var harnessBlockOpenRe = func() *regexp.Regexp {
 // out of that is the host's, not the person's.
 func BeforeHarnessBlock(text string) string {
 	text = stripForkBoilerplate(text)
+	if _, ok := splitOrcaWorkerPreamble(text); ok {
+		return ""
+	}
 	if loc := harnessBlockOpenRe.FindStringIndex(text); loc != nil {
 		text = text[:loc[0]]
 	}
@@ -191,6 +197,9 @@ func StripHarnessBlocks(prompt string) string {
 		prompt = rest
 	}
 	prompt = stripForkBoilerplate(prompt)
+	if task, ok := splitOrcaWorkerPreamble(prompt); ok {
+		prompt = task
+	}
 	if strings.Contains(prompt, checkpointOpen) {
 		prompt = checkpointTurn(prompt)
 	}
@@ -251,6 +260,34 @@ func stripForkBoilerplate(text string) string {
 		return before
 	}
 	return before + "\n" + after
+}
+
+const (
+	orcaWorkerHead       = "You are working inside Orca, a multi-agent IDE. You are a dispatched worker."
+	orcaWorkerTaskMarker = "=== TASK ==="
+)
+
+// splitOrcaWorkerPreamble detects Orca's dispatched-worker orchestration
+// envelope: a standalone opening banner line followed later by a standalone
+// "=== TASK ===" divider line. When matched, it returns the trimmed task
+// directive after the divider and ok == true.
+func splitOrcaWorkerPreamble(text string) (string, bool) {
+	trimmed := strings.TrimSpace(text)
+	first, rest, hasNL := strings.Cut(trimmed, "\n")
+	if !hasNL || strings.TrimSpace(first) != orcaWorkerHead {
+		return text, false
+	}
+	for len(rest) > 0 {
+		line, after, more := strings.Cut(rest, "\n")
+		if strings.TrimSpace(line) == orcaWorkerTaskMarker {
+			return strings.TrimSpace(after), true
+		}
+		if !more {
+			break
+		}
+		rest = after
+	}
+	return text, false
 }
 
 const (
