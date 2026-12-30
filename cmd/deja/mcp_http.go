@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -536,11 +537,48 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpserver.Ser
 		writeMCPHTTPRefusal(w, r, req.ID, -32600, "request has no method")
 		return
 	}
+	hdrVer := strings.TrimSpace(r.Header.Get("MCP-Protocol-Version"))
+	hdrMethod := strings.TrimSpace(r.Header.Get("Mcp-Method"))
+	meta, hasMeta := parseMCPRequestMeta(req.Params)
+	if hdrMethod != "" && hdrMethod != req.Method {
+		writeMCPHTTPRefusal(w, r, req.ID, -32020, "Mcp-Method header does not match request method")
+		return
+	}
+	if meta.hasProtocolVersion && (!meta.protocolVersionValid || hdrVer == "" || hdrVer != meta.protocolVersion) {
+		writeMCPHTTPRefusal(w, r, req.ID, -32020, "MCP-Protocol-Version header does not match _meta protocolVersion")
+		return
+	}
+	if !meta.hasProtocolVersion && hdrVer == mcpModernProtocolVersion {
+		writeMCPHTTPRefusal(w, r, req.ID, -32020, "MCP-Protocol-Version 2026-07-28 requires _meta protocolVersion")
+		return
+	}
+	if meta.hasProtocolVersion && meta.protocolVersion != mcpModernProtocolVersion {
+		writeMCPHTTPRefusalWithData(w, r, req.ID, -32022, "Unsupported protocol version", map[string]any{
+			"supported": slices.Clone(mcpSupportedVersions),
+			"requested": meta.protocolVersion,
+		})
+		return
+	}
+	if !meta.hasProtocolVersion && hdrVer != "" && !slices.Contains(mcpLegacyVersions, hdrVer) {
+		writeMCPHTTPRefusalWithData(w, r, req.ID, -32022, "Unsupported protocol version", map[string]any{
+			"supported": slices.Clone(mcpSupportedVersions),
+			"requested": hdrVer,
+		})
+		return
+	}
+	if meta.protocolVersion == mcpModernProtocolVersion && req.Method == "initialize" {
+		writeMCPHTTPRefusal(w, r, req.ID, -32601, "method not found")
+		return
+	}
 	if existingSession && req.Method == "initialize" {
 		writeMCPHTTPRefusal(w, r, req.ID, -32600, "session already initialized")
 		return
 	}
-	req.Scope = mcpSessionScope{sess: sess}
+	reqSess := sess
+	if meta.hasProtocolVersion || (req.Method == "server/discover" && hasMeta) {
+		reqSess = deriveRequestMCPSession(sess, meta)
+	}
+	req.Scope = mcpSessionScope{sess: reqSess}
 
 	ch := make(chan mcpHTTPReply, 1)
 	cancelled := make(chan struct{})
@@ -618,13 +656,21 @@ func writeMCPHTTPRefusal(w http.ResponseWriter, r *http.Request, id any, code in
 	writeMCPHTTPReply(w, r, mcpHTTPReply{id: id, code: code, msg: msg})
 }
 
+func writeMCPHTTPRefusalWithData(w http.ResponseWriter, r *http.Request, id any, code int, msg string, data any) {
+	writeMCPHTTPReply(w, r, mcpHTTPReply{id: id, result: data, code: code, msg: msg})
+}
+
 func writeMCPHTTPReply(w http.ResponseWriter, r *http.Request, rep mcpHTTPReply) {
 	var payload map[string]any
 	if rep.code != 0 {
+		errObj := map[string]any{"code": rep.code, "message": rep.msg}
+		if rep.result != nil {
+			errObj["data"] = rep.result
+		}
 		payload = map[string]any{
 			"jsonrpc": "2.0",
 			"id":      rep.id,
-			"error":   map[string]any{"code": rep.code, "message": rep.msg},
+			"error":   errObj,
 		}
 	} else {
 		payload = map[string]any{
@@ -635,6 +681,20 @@ func writeMCPHTTPReply(w http.ResponseWriter, r *http.Request, rep mcpHTTPReply)
 	}
 	var buf bytes.Buffer
 	_ = json.NewEncoder(&buf).Encode(payload) //nolint:errchkjson // map payload with validated JSON-RPC fields
+
+	status := http.StatusOK
+	switch rep.code {
+	case -32601:
+		status = http.StatusNotFound
+	case -32020, -32022:
+		status = http.StatusBadRequest
+	}
+	if status != http.StatusOK {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write(buf.Bytes())
+		return
+	}
 
 	accept := strings.ToLower(r.Header.Get("Accept"))
 	if strings.Contains(accept, "text/event-stream") && !strings.Contains(accept, "application/json") && !strings.Contains(accept, "*/*") {

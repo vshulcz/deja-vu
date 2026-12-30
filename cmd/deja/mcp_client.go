@@ -24,8 +24,12 @@ func mcpClientInitialize(frame []byte, cwd, token string) ([]byte, error) {
 		return nil, fmt.Errorf("mcp: invalid initialize: %w", err)
 	}
 	var method string
-	if err := json.Unmarshal(message["method"], &method); err != nil || method != "initialize" {
-		return nil, errors.New("mcp: first client message must be initialize")
+	if err := json.Unmarshal(message["method"], &method); err != nil || method == "" {
+		return nil, errors.New("mcp: first client message must be initialize, server/discover, or include _meta protocolVersion")
+	}
+	metaCfg, _ := parseMCPRequestMeta(message["params"])
+	if method != "initialize" && method != "server/discover" && !metaCfg.protocolVersionValid {
+		return nil, errors.New("mcp: first client message must be initialize, server/discover, or include _meta protocolVersion")
 	}
 	params := make(map[string]json.RawMessage)
 	if raw := message["params"]; raw != nil {

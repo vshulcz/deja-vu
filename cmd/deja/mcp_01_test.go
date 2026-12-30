@@ -1660,7 +1660,7 @@ func TestContextSearchSurface(t *testing.T) {
 	if caps, _ := jsonAtPath(init1, "result", "capabilities").(map[string]any); len(caps) != 1 || caps["tools"] == nil {
 		t.Errorf("capabilities beyond tools: %v", caps)
 	}
-	if jsonAtPath(resp[1], "result", "protocolVersion") != mcpProtocolVersion {
+	if jsonAtPath(resp[1], "result", "protocolVersion") != "2024-11-05" {
 		t.Errorf("old client got %v", resp[1]["result"])
 	}
 	tools, _ := jsonAtPath(resp[2], "result", "tools").([]any)

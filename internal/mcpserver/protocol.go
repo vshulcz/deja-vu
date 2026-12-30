@@ -138,10 +138,20 @@ func ReadLine(br *bufio.Reader, most int) (line []byte, overlong bool, err error
 // a caller that keeps one (the server's write-error slot) can record it, and
 // so a dropped reply is never silently ignored.
 func WriteError(enc *json.Encoder, id any, code int, msg string) error {
+	return WriteErrorWithData(enc, id, code, msg, nil)
+}
+
+// WriteErrorWithData writes one JSON-RPC error reply, attaching data when it is
+// non-nil.
+func WriteErrorWithData(enc *json.Encoder, id any, code int, msg string, data any) error {
+	errObj := map[string]any{"code": code, "message": msg}
+	if data != nil {
+		errObj["data"] = data
+	}
 	return enc.Encode(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      id,
-		"error":   map[string]any{"code": code, "message": msg},
+		"error":   errObj,
 	})
 }
 

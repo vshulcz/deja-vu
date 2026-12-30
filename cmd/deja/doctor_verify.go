@@ -111,7 +111,7 @@ func runDoctorVerify(dir string, jsonOut bool, stdout io.Writer) error {
 }
 
 func probeMCPCallThrough(dir, bin string) doctorVerifyRow {
-	const req = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"deja-doctor-verify","version":"1.0"}}}` + "\n" +
+	const req = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"deja-doctor-verify","version":"1.0"}}}` + "\n" +
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}` + "\n"
 
 	var out bytes.Buffer
