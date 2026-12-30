@@ -1065,43 +1065,96 @@ var commonFourLetterBodyStop = map[string]bool{
 }
 
 func indexFileBodyWords(content string, bodyWords map[string]int, seenBody map[string]bool) {
-	addBodyToken := func(w string) {
-		if localizeStopWords[w] || commonFourLetterBodyStop[w] || bodyWords[w] >= 8 {
+	// After eight identical spellings, every emitted word has reached its
+	// frequency cap. Bound the temporary table even for unique-heavy files.
+	var repeats map[string]uint8
+	if len(content) >= 4096 {
+		repeats = make(map[string]uint8, 128)
+	}
+	addBodyToken := func(w string, borrowed bool) {
+		n := bodyWords[w]
+		if n >= 8 || localizeStopWords[w] || commonFourLetterBodyStop[w] {
 			return
 		}
-		bodyWords[w]++
+		// Tokens may be slices of content. Retain only the small key, not
+		// the entire source file through a map entry.
+		if borrowed {
+			w = strings.Clone(w)
+		}
+		bodyWords[w] = n + 1
 		seenBody[w] = true
 	}
-	var cur []rune
-	flush := func() {
-		if len(cur) < 4 || len(cur) > 48 {
-			cur = cur[:0]
+	flush := func(tok string) {
+		if len(tok) < 4 || len(tok) > 48 {
 			return
 		}
-		tok := string(cur)
-		cur = cur[:0]
-		low := strings.ToLower(tok)
-		addBodyToken(low)
-		if r := asciiMorphRoot(low); r != low && len(r) >= 5 {
-			addBodyToken(r)
-		}
-		if hasMixedCaseOrUnderscore(tok) {
-			for _, sub := range splitIdentifierWords(tok) {
-				if len(sub) >= 5 {
-					addBodyToken(sub)
-					if r := asciiMorphRoot(sub); r != sub && len(r) >= 5 {
-						addBodyToken(r)
-					}
+		if repeats != nil {
+			if n, ok := repeats[tok]; ok {
+				if n == 8 {
+					return
 				}
+				repeats[tok] = n + 1
+			} else if len(repeats) < 256 {
+				repeats[tok] = 1
 			}
 		}
-	}
-	for _, r := range content {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' {
-			cur = append(cur, r)
-		} else {
-			flush()
+		low := strings.ToLower(tok)
+		borrowed := low == tok
+		addBodyToken(low, borrowed)
+		if r := asciiMorphRoot(low); r != low && len(r) >= 5 {
+			addBodyToken(r, borrowed)
+		}
+		if hasMixedCaseOrUnderscore(tok) {
+			visitASCIIBodyIdentifierWords(tok, func(word string) {
+				if len(word) < 5 {
+					return
+				}
+				sub := strings.ToLower(word)
+				borrowed := sub == word
+				addBodyToken(sub, borrowed)
+				if r := asciiMorphRoot(sub); r != sub && len(r) >= 5 {
+					addBodyToken(r, borrowed)
+				}
+			})
 		}
 	}
-	flush()
+	// The grammar is ASCII only; every non-ASCII byte is a separator,
+	// just as a non-ASCII rune was. Slice tokens without decoding/copying.
+	start := 0
+	for i := range len(content) {
+		c := content[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' {
+			continue
+		}
+		flush(content[start:i])
+		start = i + 1
+	}
+	flush(content[start:])
+}
+
+// Body tokens are already ASCII. Visit the same camel/snake-case subwords
+// as splitIdentifierWords without allocating a rune buffer or result slice.
+func visitASCIIBodyIdentifierWords(tok string, visit func(string)) {
+	start := 0
+	for i := range len(tok) {
+		c := tok[i]
+		if c == '_' {
+			if start < i {
+				visit(tok[start:i])
+			}
+			start = i + 1
+			continue
+		}
+		if i <= start || c < 'A' || c > 'Z' {
+			continue
+		}
+		prev := tok[i-1]
+		if (prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z' && i+1 < len(tok) && tok[i+1] >= 'a' && tok[i+1] <= 'z') {
+			visit(tok[start:i])
+			start = i
+		}
+	}
+	if start < len(tok) {
+		visit(tok[start:])
+	}
 }
