@@ -223,7 +223,7 @@ func threadHasDigest(dir, source, sessionID, transcript string) bool {
 // returns ErrUnsupportedCompactionTranscript because there are no messages yet
 // (#5930).
 func codexRolloutMetaHead(path, sessionID string) (model.Session, bool) {
-	base := filepath.Base(path)
+	base := strings.ToLower(filepath.Base(path))
 	if !strings.HasPrefix(base, "rollout-") || !strings.HasSuffix(base, ".jsonl") {
 		return model.Session{}, false
 	}
