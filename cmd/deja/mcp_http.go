@@ -339,49 +339,49 @@ func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bo
 	return &mcpHTTPHandler{
 		srv: srv,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" && r.URL.Path != "/mcp" {
-			http.NotFound(w, r)
-			return
-		}
-		if !mcpHTTPAllowedRequestWithOpts(w, r, token, unixSocket) {
-			return
-		}
-		switch r.Method {
-		case http.MethodDelete:
-			rawSessID := strings.TrimSpace(r.Header.Get("Mcp-Session-Id"))
-			if rawSessID == "" {
+			if r.URL.Path != "/" && r.URL.Path != "/mcp" {
+				http.NotFound(w, r)
+				return
+			}
+			if !mcpHTTPAllowedRequestWithOpts(w, r, token, unixSocket) {
+				return
+			}
+			switch r.Method {
+			case http.MethodDelete:
+				rawSessID := strings.TrimSpace(r.Header.Get("Mcp-Session-Id"))
+				if rawSessID == "" {
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				sessID := cleanMCPSessionID(rawSessID)
+				if sessID == "" {
+					http.Error(w, "invalid session id", http.StatusBadRequest)
+					return
+				}
+				sess, ok := store.get(sessID)
+				if !ok {
+					http.Error(w, "session not found", http.StatusNotFound)
+					return
+				}
+				if _, _, ok := checkMCPHTTPSessionHeaders(w, r, sess, true); !ok {
+					return
+				}
+				if !store.delete(sessID) {
+					http.Error(w, "session not found", http.StatusNotFound)
+					return
+				}
 				w.WriteHeader(http.StatusNoContent)
-				return
+			case http.MethodGet:
+				// Streamable HTTP allows 405 when the server does not offer a
+				// standalone server-to-client SSE stream.
+				w.Header().Set("Allow", "POST, DELETE")
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			case http.MethodPost:
+				serveMCPHTTPPost(w, r, srv, store)
+			default:
+				w.Header().Set("Allow", "POST, DELETE")
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
-			sessID := cleanMCPSessionID(rawSessID)
-			if sessID == "" {
-				http.Error(w, "invalid session id", http.StatusBadRequest)
-				return
-			}
-			sess, ok := store.get(sessID)
-			if !ok {
-				http.Error(w, "session not found", http.StatusNotFound)
-				return
-			}
-			if _, _, ok := checkMCPHTTPSessionHeaders(w, r, sess, true); !ok {
-				return
-			}
-			if !store.delete(sessID) {
-				http.Error(w, "session not found", http.StatusNotFound)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-		case http.MethodGet:
-			// Streamable HTTP allows 405 when the server does not offer a
-			// standalone server-to-client SSE stream.
-			w.Header().Set("Allow", "POST, DELETE")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		case http.MethodPost:
-			serveMCPHTTPPost(w, r, srv, store)
-		default:
-			w.Header().Set("Allow", "POST, DELETE")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		}
 		}),
 	}
 }
