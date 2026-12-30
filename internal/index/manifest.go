@@ -30,7 +30,7 @@ func ReadableSnapshot(dir string) bool {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return false
 	}
@@ -46,7 +46,7 @@ func AnswersWhileRebuilding(dir string) bool {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	return err == nil && !mustRebuildBeforeAnswering(m, version)
 }
 
@@ -63,7 +63,7 @@ func IsCurrentVersion(dir string) bool {
 	// short-lived process, so decoding the manifest three times per action was
 	// pure waste. The cache is keyed on manifest.gob's mtime+size, so a changed
 	// or corrupt store still forces a fresh read.
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	return err == nil && (m.Version == version || newerIndex(m))
 }
 
@@ -79,7 +79,7 @@ func FormatDirection(dir string) int {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return 0
 	}
@@ -129,7 +129,7 @@ func ReadStateOf(dir string) ReadState {
 	// Cached, like SessionCount: readManifest also decodes sessions.gob, and
 	// the session-start hook asks this on a path where that is the expensive
 	// part. The cache stats the file, so it still sees a rebuild that landed.
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return ReadStateCurrent
 	}
@@ -214,7 +214,7 @@ func ManifestBuiltAt(dir string) time.Time {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err == nil && !m.BuiltAt.IsZero() {
 		return m.BuiltAt
 	}
@@ -234,7 +234,7 @@ func ManifestSourcesReadAt(dir string) time.Time {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err == nil && !m.SourcesReadAt.IsZero() {
 		return m.SourcesReadAt
 	}
@@ -244,7 +244,7 @@ func ManifestSourcesReadAt(dir string) time.Time {
 	// shape — a store written before this field has files, and answering
 	// "never" for it would call every store behind the moment someone
 	// upgrades.
-	if err == nil && len(m.Files) == 0 {
+	if err == nil && !m.hasFiles && len(m.Files) == 0 {
 		return time.Time{}
 	}
 	return ManifestBuiltAt(dir)
@@ -277,7 +277,7 @@ func IndexedFilePaths(dir string) ([]string, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestIngest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +339,7 @@ func HarnessUnreadCountsFor(dir string, byHarness map[string][]string) map[strin
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestIngest(dir)
 	if err != nil {
 		return nil
 	}
@@ -421,7 +421,7 @@ func Redactions(dir string) (RedactionStats, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestIngest(dir)
 	if err != nil {
 		return RedactionStats{}, err
 	}
@@ -519,12 +519,16 @@ func manifestFresh(m Manifest, files map[string]FileState, scope string) bool {
 var manifestDecodes atomic.Int64
 
 func readManifest(dir string) (Manifest, error) {
-	if err := ensureVaultUnlocked(dir); err != nil {
+	core, err := readManifestCore(dir)
+	if err != nil {
 		return Manifest{}, err
 	}
-	manifestDecodes.Add(1)
-	var core manifestCore
-	if err := readGob(filepath.Join(dir, "manifest.gob"), &core); err != nil {
+	ing, err := readIngestState(dir, core)
+	if err != nil {
+		return Manifest{}, err
+	}
+	exp, err := readExportState(dir, core)
+	if err != nil {
 		return Manifest{}, err
 	}
 	sessions, err := readSessionsCatalog(dir)
@@ -532,13 +536,23 @@ func readManifest(dir string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	m := manifestFromCore(core, sessions)
+	m.Files = ing.Files
+	m.Empty = fromGobSessionMetaMap(ing.Empty)
+	m.Deferred = ing.Deferred
+	m.IngestFiles = ing.IngestFiles
+	m.ExportWatermarks = exp.ExportWatermarks
+	m.ExportBoundary = exp.ExportBoundary
+	m.ingestLoaded = true
+	m.exportLoaded = true
 	m.vaultDir = canonicalVaultDir(dir)
 	return m, nil
 }
 
 // manifestFromCore is the Manifest that manifest.gob's core and sessions make.
 func manifestFromCore(core manifestCore, sessions map[string]SessionMeta) Manifest {
-	return Manifest{Version: core.Version, Format: core.Format, Files: core.Files, BuiltAt: core.BuiltAt, SourcesReadAt: core.SourcesReadAt, Generation: core.Generation, Scope: core.Scope, Redacted: core.Redacted, RedactionRules: core.RedactionRules, ExportWatermarks: core.ExportWatermarks, ExportBoundary: core.ExportBoundary, ImportedRecords: core.ImportedRecords, RecordStrings: core.RecordStrings, RecordsSize: core.RecordsSize, DeadRecords: core.DeadRecords, DeadBytes: core.DeadBytes, BucketFiles: core.BucketFiles, IngestHealth: core.IngestHealth, IngestFiles: core.IngestFiles, ExcludeFingerprint: core.ExcludeFingerprint, AliasFingerprint: core.AliasFingerprint, ToolFingerprint: core.ToolFingerprint, Compactions: core.Compactions, KeptDated: core.KeptDated, ReadZone: core.ReadZone, Deferred: core.Deferred, PartialOf: core.PartialOf, SearchOnly: core.SearchOnly, Empty: fromGobSessionMetaMap(core.Empty), Dirs: core.Dirs, Sessions: sessions}
+	hasFiles := core.HasFiles || len(core.Files) > 0
+	hasSessions := core.HasSessions || len(sessions) > 0
+	return Manifest{Version: core.Version, Format: core.Format, Files: core.Files, BuiltAt: core.BuiltAt, SourcesReadAt: core.SourcesReadAt, Generation: core.Generation, Scope: core.Scope, Redacted: core.Redacted, RedactionRules: core.RedactionRules, ExportWatermarks: core.ExportWatermarks, ExportBoundary: core.ExportBoundary, ImportedRecords: core.ImportedRecords, RecordStrings: core.RecordStrings, RecordsSize: core.RecordsSize, DeadRecords: core.DeadRecords, DeadBytes: core.DeadBytes, BucketFiles: core.BucketFiles, IngestHealth: core.IngestHealth, IngestFiles: core.IngestFiles, ExcludeFingerprint: core.ExcludeFingerprint, AliasFingerprint: core.AliasFingerprint, ToolFingerprint: core.ToolFingerprint, Compactions: core.Compactions, KeptDated: core.KeptDated, ReadZone: core.ReadZone, Deferred: core.Deferred, PartialOf: core.PartialOf, SearchOnly: core.SearchOnly, Empty: fromGobSessionMetaMap(core.Empty), Dirs: core.Dirs, Sessions: sessions, splitIngest: core.SplitIngest, hasFiles: hasFiles, hasSessions: hasSessions}
 }
 
 // importedFile stores sync import deduplication keys outside manifest.gob
@@ -581,7 +595,30 @@ func writeManifestOnly(dir string, m Manifest) error {
 	if err := writeImportedRecords(dir, m.ImportedRecords); err != nil {
 		return err
 	}
-	core := manifestCore{Version: m.Version, Format: m.Format, Files: m.Files, BuiltAt: m.BuiltAt, SourcesReadAt: m.SourcesReadAt, Generation: m.Generation, Scope: m.Scope, Redacted: m.Redacted, RedactionRules: m.RedactionRules, ExportWatermarks: m.ExportWatermarks, ExportBoundary: m.ExportBoundary, RecordStrings: m.RecordStrings, DeadRecords: m.DeadRecords, DeadBytes: m.DeadBytes, IngestHealth: m.IngestHealth, IngestFiles: m.IngestFiles, ExcludeFingerprint: m.ExcludeFingerprint, AliasFingerprint: m.AliasFingerprint, ToolFingerprint: m.ToolFingerprint, Compactions: m.Compactions, KeptDated: m.KeptDated, ReadZone: m.ReadZone, Deferred: m.Deferred, PartialOf: m.PartialOf, SearchOnly: m.SearchOnly, Empty: toGobSessionMetaMap(m.Empty), Dirs: m.Dirs}
+	splitIngest := m.splitIngest
+	hasFiles := m.hasFiles
+	if m.ingestLoaded || len(m.Files) > 0 || len(m.Empty) > 0 || len(m.Deferred) > 0 || len(m.IngestFiles) > 0 {
+		if err := writeIngestState(dir, ingestState{
+			Files:       m.Files,
+			Empty:       toGobSessionMetaMap(m.Empty),
+			Deferred:    m.Deferred,
+			IngestFiles: m.IngestFiles,
+		}); err != nil {
+			return err
+		}
+		splitIngest = true
+		hasFiles = len(m.Files) > 0
+	}
+	if m.exportLoaded || len(m.ExportWatermarks) > 0 || len(m.ExportBoundary) > 0 {
+		if err := writeExportState(dir, exportState{
+			ExportWatermarks: m.ExportWatermarks,
+			ExportBoundary:   m.ExportBoundary,
+		}); err != nil {
+			return err
+		}
+	}
+	hasSessions := m.hasSessions || len(m.Sessions) > 0
+	core := manifestCore{Version: m.Version, Format: m.Format, BuiltAt: m.BuiltAt, SourcesReadAt: m.SourcesReadAt, Generation: m.Generation, Scope: m.Scope, Redacted: m.Redacted, RedactionRules: m.RedactionRules, RecordStrings: m.RecordStrings, DeadRecords: m.DeadRecords, DeadBytes: m.DeadBytes, IngestHealth: m.IngestHealth, ExcludeFingerprint: m.ExcludeFingerprint, AliasFingerprint: m.AliasFingerprint, ToolFingerprint: m.ToolFingerprint, Compactions: m.Compactions, KeptDated: m.KeptDated, ReadZone: m.ReadZone, PartialOf: m.PartialOf, SearchOnly: m.SearchOnly, Dirs: m.Dirs, SplitIngest: splitIngest, HasFiles: hasFiles, HasSessions: hasSessions}
 	stampStore(dir, &core, m, false)
 	err := writeGobAtomic(filepath.Join(dir, "manifest.gob"), core)
 	invalidateManifestCache(dir)
@@ -636,9 +673,23 @@ func commitManifest(dir string, m Manifest, wroteRecords, share bool) error {
 		return err
 	}
 	mergeIngestDiag(&m)
-	core := manifestCore{Version: m.Version, Format: m.Format, Files: m.Files, BuiltAt: m.BuiltAt, SourcesReadAt: m.SourcesReadAt, Generation: m.Generation, Scope: m.Scope, Redacted: m.Redacted, RedactionRules: m.RedactionRules, ExportWatermarks: m.ExportWatermarks, ExportBoundary: m.ExportBoundary, RecordStrings: m.RecordStrings, DeadRecords: m.DeadRecords, DeadBytes: m.DeadBytes, IngestHealth: m.IngestHealth, IngestFiles: m.IngestFiles, ExcludeFingerprint: m.ExcludeFingerprint, AliasFingerprint: m.AliasFingerprint, ToolFingerprint: m.ToolFingerprint, Compactions: m.Compactions, KeptDated: m.KeptDated, ReadZone: m.ReadZone, Deferred: m.Deferred, PartialOf: m.PartialOf, SearchOnly: m.SearchOnly, Empty: toGobSessionMetaMap(m.Empty), Dirs: m.Dirs}
+	if err := writeIngestState(dir, ingestState{
+		Files:       m.Files,
+		Empty:       toGobSessionMetaMap(m.Empty),
+		Deferred:    m.Deferred,
+		IngestFiles: m.IngestFiles,
+	}); err != nil {
+		return err
+	}
+	if err := writeExportState(dir, exportState{
+		ExportWatermarks: m.ExportWatermarks,
+		ExportBoundary:   m.ExportBoundary,
+	}); err != nil {
+		return err
+	}
+	core := manifestCore{Version: m.Version, Format: m.Format, BuiltAt: m.BuiltAt, SourcesReadAt: m.SourcesReadAt, Generation: m.Generation, Scope: m.Scope, Redacted: m.Redacted, RedactionRules: m.RedactionRules, RecordStrings: m.RecordStrings, DeadRecords: m.DeadRecords, DeadBytes: m.DeadBytes, IngestHealth: m.IngestHealth, ExcludeFingerprint: m.ExcludeFingerprint, AliasFingerprint: m.AliasFingerprint, ToolFingerprint: m.ToolFingerprint, Compactions: m.Compactions, KeptDated: m.KeptDated, ReadZone: m.ReadZone, PartialOf: m.PartialOf, SearchOnly: m.SearchOnly, Dirs: m.Dirs, SplitIngest: true, HasFiles: len(m.Files) > 0, HasSessions: len(m.Sessions) > 0}
 	stampStore(dir, &core, m, wroteRecords)
-	sfi, err := writeSessionsBinAtomicStat(filepath.Join(dir, "sessions.bin"), m.Sessions)
+	sfi, err := writeSessionsBinWithIdxAtomicStat(dir, m.Sessions)
 	if err != nil {
 		return err
 	}
@@ -687,7 +738,7 @@ func commitManifest(dir string, m Manifest, wroteRecords, share bool) error {
 // state is not a reason to tell someone to rebuild.
 func ExclusionsChanged(dir string) bool {
 	now := sources.ExclusionFingerprint()
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil || m.ExcludeFingerprint == "" {
 		return false
 	}
@@ -700,7 +751,7 @@ func ExclusionsChanged(dir string) bool {
 // An index from before the field is taken as built with no file: that deja
 // never read one.
 func ProjectAliasesChanged(dir string) bool {
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return false
 	}
@@ -738,7 +789,7 @@ func parseToolFingerprint(s string) (sqlite, zstd bool) {
 // priorToolFingerprint reads what the index on disk recorded, so a rebuild does
 // not forget a tool this process happens not to see.
 func priorToolFingerprint(dir string) string {
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return ""
 	}

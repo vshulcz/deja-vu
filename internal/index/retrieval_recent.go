@@ -515,7 +515,7 @@ func sessionsForMetasInRolesWindowed(dir string, metas []SessionMeta, roles map[
 }
 
 func sessionsForMetasInRolesWindowedTail(dir string, metas []SessionMeta, roles map[string]bool, matchedOffsets map[uint32][]int64, tail int) ([]model.Session, error) {
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -581,7 +581,7 @@ var sessionReread func()
 // been zeroed in the log they share (#5449). Every pass stamps its build
 // time, and one that zeroes records lists them dead.
 func liveManifest(dir string, m Manifest) (Manifest, bool) {
-	cur, err := readVisibleManifest(dir)
+	cur, err := readVisibleCoreManifest(dir)
 	if err != nil || len(cur.DeadRecords) == len(m.DeadRecords) && len(cur.Sessions) == len(m.Sessions) && cur.BuiltAt.Equal(m.BuiltAt) && cur.Generation == m.Generation {
 		return m, false
 	}

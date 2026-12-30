@@ -31,17 +31,21 @@ func SnapshotCoverage(dir string) Coverage {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readVisibleManifest(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return Coverage{}
 	}
-	c := Coverage{At: m.SourcesReadAt, Sessions: len(m.Sessions)}
+	sessions, serr := SessionCount(dir)
+	if serr != nil {
+		return Coverage{}
+	}
+	c := Coverage{At: m.SourcesReadAt, Sessions: sessions}
 	if c.At.IsZero() {
 		c.At = m.BuiltAt
 	}
 	// Only while nothing has been recorded over the slice: it is written with
 	// no file states, and the first pass that records any is past it.
-	if m.PartialOf > 0 && len(m.Files) == 0 {
+	if m.PartialOf > 0 && !m.hasFiles && len(m.Files) == 0 {
 		c.PartialOf = m.PartialOf
 	}
 	return c

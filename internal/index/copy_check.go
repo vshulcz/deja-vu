@@ -603,7 +603,7 @@ func FindForRecallConclusions(dir string, hitSession model.Session, quoted []str
 	}
 	defer release()
 
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}
@@ -614,6 +614,7 @@ func FindForRecallConclusions(dir string, hitSession model.Session, quoted []str
 		if !found || metaIgnoredOrExcluded(pol, excluded, meta) {
 			return model.Session{}, false, nil
 		}
+		meta = hydrateMeta(dir, m, meta)
 
 		s, handled, lerr := loadRecallEpisodes(dir, m, meta, wantQuoted, quotedRoles, quotedTimes, allowZeroTime, longTurns, roles)
 		if lerr != nil {

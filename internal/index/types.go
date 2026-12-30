@@ -496,7 +496,13 @@ type Manifest struct {
 	// subtrees can skip listing on search staleness checks (#7026).
 	Dirs map[string]int64 `json:"-"`
 
-	vaultDir string
+	vaultDir     string
+	splitIngest  bool
+	hasFiles     bool
+	hasSessions  bool
+	ingestLoaded bool
+	exportLoaded bool
+	sessionsSlim bool
 }
 
 // HarnessIngest is one harness's ingestion health from its last indexing pass.
@@ -573,6 +579,9 @@ type manifestCore struct {
 	SearchOnly         bool
 	Empty              map[string]gobSessionMeta
 	Dirs               map[string]int64
+	SplitIngest        bool
+	HasFiles           bool
+	HasSessions        bool
 }
 
 // RedactionStats counts what redaction masked, in total, per file and per

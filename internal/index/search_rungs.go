@@ -92,6 +92,9 @@ func relevanceOverClose(dir string, m Manifest, o query.Options, rel SearchResul
 	var serr error
 	if cut := cutPostingsBySession(posts, m, o); len(cut) > 0 {
 		closeSS, serr = scanRecordsWithVariants(dir, m, o, postingOffsets(cut), variants)
+		if serr == nil {
+			hydrateWinningSessions(dir, m, closeSS)
+		}
 	}
 	agree := false
 	if serr == nil {

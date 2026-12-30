@@ -170,7 +170,7 @@ func termSessionCounts(dir string, terms []string, spokenOnly bool) map[string]i
 // nil when the manifest cannot be read, which the callers treat as "count
 // everything" rather than "count nothing".
 func servableSids(dir string) map[uint32]bool {
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
 	if err != nil {
 		return nil
 	}
@@ -188,7 +188,7 @@ func servableSids(dir string) map[uint32]bool {
 // ignoredSids is the set of session ordinals withheld by the ignore rule (and
 // not from an excluded harness).
 func ignoredSids(dir string) map[uint32]bool {
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
 	if err != nil {
 		return nil
 	}

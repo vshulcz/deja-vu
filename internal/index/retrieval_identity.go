@@ -346,7 +346,7 @@ func FindByIdentityInRoles(dir, harness, id string, roles map[string]bool) (mode
 	if ok {
 		defer unlock()
 	}
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}
@@ -362,6 +362,7 @@ func FindByIdentityInRoles(dir, harness, id string, roles map[string]bool) (mode
 	if !ok {
 		return model.Session{}, false, nil
 	}
+	meta = hydrateMeta(dir, m, meta)
 	return loadSessionMetaInRolesTail(dir, m, meta, roles, 0)
 }
 
@@ -461,7 +462,7 @@ func FindManyByIdentityInRolesTail(dir string, ids []Identity, roles map[string]
 	if ok {
 		defer unlock()
 	}
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -474,6 +475,7 @@ func FindManyByIdentityInRolesTail(dir string, ids []Identity, roles map[string]
 	if len(metas) == 0 {
 		return nil, nil
 	}
+	metas = hydrateMetas(dir, m, metas)
 	return sessionsForMetasInRolesWindowedTail(dir, metas, roles, nil, tail)
 }
 

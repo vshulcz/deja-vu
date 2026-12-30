@@ -328,6 +328,9 @@ func ensureHeldFrom(dir string, harness string, force bool, progress io.Writer, 
 			c.prior, c.files = Manifest{}, nil
 		}
 		prior, priorErr = readManifestCached(dir)
+		if priorErr == nil {
+			prior, priorErr = hydrateIngestState(dir, prior)
+		}
 		walkStart := time.Now()
 		want = currentFilesReusing(harness, priorFiles(prior, priorErr))
 		noteIndexWalk(dir, time.Since(walkStart))
@@ -518,6 +521,9 @@ func ensureLocked(dir string, o query.Options, force bool, progress io.Writer) e
 	// Cached, and only read: the search that follows reads the same one, and
 	// decoding it twice was most of the manifest's cost to a search (#5386).
 	prior, priorErr := readManifestCached(dir)
+	if priorErr == nil {
+		prior, priorErr = hydrateIngestState(dir, prior)
+	}
 	want := currentFilesReusing("", priorFiles(prior, priorErr))
 	scope := ""
 	m, err := prior, priorErr
@@ -651,6 +657,9 @@ func staleLockedOpts(dir string, o query.Options, progress io.Writer, mark func(
 	// writes to it: a long-lived server decoded every session's metadata on
 	// every recall, 12 MB on a 25k-session store (#5386).
 	m, err := readManifestCached(dir)
+	if err == nil {
+		m, err = hydrateIngestState(dir, m)
+	}
 	mark("manifest")
 	if err == nil && m.Scope == "" && recordsIntact(dir, m) && !mustRebuildBeforeAnswering(m, version) {
 		if newerIndex(m) {

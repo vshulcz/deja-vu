@@ -311,17 +311,11 @@ const recallTouchedFiles = 4
 // three paths. The line exists so an agent that has just learned "this was
 // solved here" knows where to look, and alphabetical order does not know that.
 func recallTouchedLine(dir string, s model.Session, terms []string) string {
-	metas, err := index.AllMetaShared(dir)
-	if err != nil {
+	m, ok := index.MetaForKey(dir, s.Key())
+	if !ok || len(m.Touched) == 0 {
 		return ""
 	}
-	for _, m := range metas {
-		if m.Key() != s.Key() || len(m.Touched) == 0 {
-			continue
-		}
-		return formatRecallTouchedPaths(m.Touched, terms)
-	}
-	return ""
+	return formatRecallTouchedPaths(m.Touched, terms)
 }
 
 func recallTouchedLineFromMessages(ms []model.Message, terms []string) string {

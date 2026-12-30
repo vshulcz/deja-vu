@@ -183,8 +183,10 @@ func importedSessions(dir string) (importedState, error) {
 		}
 		var core manifestCore
 		if readGob(filepath.Join(dir, "manifest.gob"), &core) == nil {
-			_, hasSyncFile := core.Files[syncImportPath]
-			if len(core.ImportedRecords) > 0 || len(core.ExportWatermarks) > 0 || len(core.ExportBoundary) > 0 ||
+			ing, _ := readIngestState(dir, core)
+			exp, _ := readExportState(dir, core)
+			_, hasSyncFile := ing.Files[syncImportPath]
+			if len(core.ImportedRecords) > 0 || len(exp.ExportWatermarks) > 0 || len(exp.ExportBoundary) > 0 ||
 				hasSyncFile || slices.Contains(core.RecordStrings, syncImportPath) {
 				return out, err
 			}
@@ -288,7 +290,11 @@ func hasDeletedOrphanInCore(dir, harness string, files map[string]FileState) boo
 	if readGob(filepath.Join(dir, "manifest.gob"), &core) != nil {
 		return false
 	}
-	for p := range core.Files {
+	ing, ierr := readIngestState(dir, core)
+	if ierr != nil {
+		return true
+	}
+	for p := range ing.Files {
 		if p == syncImportPath {
 			continue
 		}

@@ -135,11 +135,25 @@ func dropRevoked(rules, revoked []string) []string {
 // say where recall cuts orders, are filled for every session.
 func MarkUserRules(dir string, s *model.Session, scope []string) {
 	s.UserRules, s.TakenBack, s.Planted, s.Foreign = nil, nil, nil, false
+	key := s.Key()
+	if !hasSessionRevokes(dir) {
+		row, ok := MetaForKey(dir, key)
+		if !ok {
+			return
+		}
+		s.Planted = slices.Clone(row.Planted)
+		s.Foreign = len(scope) > 0 && !inAnyScope(row.Project, scope)
+		if len(scope) == 0 || s.Foreign || !localPersonSession(s.Project, s.From, s.OrigID, s.Kind) ||
+			!localPersonSession(row.Project, row.From, row.OrigID, row.Kind) {
+			return
+		}
+		s.UserRules = slices.Clone(row.Rules)
+		return
+	}
 	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return
 	}
-	key := s.Key()
 	row, ok := m.Sessions[key]
 	if !ok {
 		return
