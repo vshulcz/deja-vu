@@ -903,10 +903,16 @@ func compactionPlanQoder(id string, safeID bool) compactionSearchPlan {
 	if !safeID {
 		return compactionSearchPlan{}
 	}
-	root := QoderRoot()
+	projRoots := QoderProjectRoots()
+	direct := make([]string, 0, len(projRoots))
+	shallow := make([]compactionShallowSpec, 0, len(projRoots))
+	for _, projRoot := range projRoots {
+		direct = append(direct, filepath.Join(filepath.Dir(projRoot), id+".jsonl"))
+		shallow = append(shallow, compactionShallowSpec{dir: projRoot, rels: []string{id + ".jsonl"}})
+	}
 	return compactionSearchPlan{
-		direct:  []string{filepath.Join(root, id+".jsonl")},
-		shallow: []compactionShallowSpec{{dir: filepath.Join(root, "projects"), rels: []string{id + ".jsonl"}}},
+		direct:  direct,
+		shallow: shallow,
 	}
 }
 
