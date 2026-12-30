@@ -2823,6 +2823,12 @@ func TestCodexAndCopilotResumesOnlyOnAFailureForAStoredCall(t *testing.T) {
 	codexOut := func(id, code string) string {
 		return `{"timestamp":"2026-07-31T00:00:03Z","type":"response_item","payload":{"type":"function_call_output","call_id":"` + id + `","output":"Process exited with code ` + code + `\nOutput:\nFAIL\n"}}` + "\n"
 	}
+	codexPatchCall := func(id string) string {
+		return `{"timestamp":"2026-07-31T00:00:02Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","call_id":"` + id + `","input":"*** Begin Patch\n*** Update File: a.go\n@@\n-a\n+b\n*** End Patch"}}` + "\n"
+	}
+	codexPatchOut := func(id, out string) string {
+		return `{"timestamp":"2026-07-31T00:00:03Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"` + id + `","output":"` + out + `"}}` + "\n"
+	}
 	copilotCall := func(id string) string {
 		return `{"type":"tool.execution_start","timestamp":"2026-09-05T10:00:01Z","data":{"toolName":"bash","toolCallId":"` + id + `","arguments":{"command":"go vet ./..."}}}` + "\n"
 	}
@@ -2840,6 +2846,9 @@ func TestCodexAndCopilotResumesOnlyOnAFailureForAStoredCall(t *testing.T) {
 		{"codex call and failure both in the tail", codexResumes, "", codexCall("c2") + codexOut("c2", "1"), true},
 		{"codex call and clean exit both in the tail", codexResumes, "", codexCall("c2") + codexOut("c2", "0"), true},
 		{"codex half-written answer", codexResumes, codexCall("c1"), `{"type":"response_item","payload":{"type":"function_call_output","call_id":"c1","out` + "\n", true},
+		{"codex refused patch for a stored call", codexResumes, codexPatchCall("c1"), codexPatchOut("c1", "apply_patch verification failed: Failed to find expected lines"), false},
+		{"codex applied patch for a stored call", codexResumes, codexPatchCall("c1"), codexPatchOut("c1", "Success. Updated the following files:"), true},
+		{"codex patch and refusal both in the tail", codexResumes, "", codexPatchCall("c2") + codexPatchOut("c2", "patch rejected by user"), true},
 		{"codex failure then more", codexResumes, codexCall("c1"), codexOut("c1", "1") + codexCall("c3") + codexOut("c3", "0"), false},
 		{"copilot failed exit for a stored call", copilotResumes, copilotCall("k1"), copilotOut("k1", "1"), false},
 		{"copilot clean exit for a stored call", copilotResumes, copilotCall("k1"), copilotOut("k1", "0"), false},

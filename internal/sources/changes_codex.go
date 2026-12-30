@@ -216,10 +216,14 @@ func unwrapShellArgv(parts []string) (string, bool) {
 	return "", false
 }
 
+// codexPatchRejected opens Codex's answer to a patch the person or the approval
+// policy turned down: "patch rejected by user", "patch rejected: <reason>".
+const codexPatchRejected = "patch rejected"
+
 // codexCallFailed reads a tool call's output for a failure: a nonzero exit
 // code, in the text header a custom tool's output starts with or in a shell
-// call's JSON metadata, or apply_patch saying it could not apply. An output
-// it cannot read is not taken as a failure.
+// call's JSON metadata, or apply_patch saying it could not apply or was not
+// allowed to. An output it cannot read is not taken as a failure.
 func codexCallFailed(out any) bool {
 	text, _ := out.(string)
 	if text == "" {
@@ -243,7 +247,8 @@ func codexCallFailed(out any) bool {
 	if json.Unmarshal([]byte(text), &meta) == nil && meta.Metadata.ExitCode != nil {
 		return *meta.Metadata.ExitCode != 0
 	}
-	return strings.Contains(text, "apply_patch verification failed") || strings.Contains(text, "Failed to apply patch")
+	return strings.HasPrefix(strings.TrimSpace(text), codexPatchRejected) ||
+		strings.Contains(text, "apply_patch verification failed") || strings.Contains(text, "Failed to apply patch")
 }
 
 // patchTexts finds the apply_patch texts in a tool call: a string field that
