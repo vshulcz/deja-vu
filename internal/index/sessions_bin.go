@@ -75,7 +75,7 @@ func writeSessionsBinWithIdxAtomicStat(dir string, sessions map[string]SessionMe
 	if idxData, ierr := encodeSessionsIdx(sessions, data); ierr == nil {
 		// Derived sidecar validated by sessions.bin's trailing SHA-256; avoid
 		// an extra hardware fsync barrier on the commit path.
-		_, _ = writeSealedAtomicStat(filepath.Join(dir, sessionsIdxFile), idxData)
+		_ = writeSealedFileAtomic(filepath.Join(dir, sessionsIdxFile), idxData)
 	}
 	return sfi, nil
 }

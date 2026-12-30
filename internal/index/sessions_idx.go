@@ -117,7 +117,8 @@ func sessionsIdxHeaderCRC(hdr []byte) uint32 {
 
 func appendPrefixStr(dst []byte, prev, cur string) []byte {
 	n := commonPrefixLen(prev, cur)
-	dst = binary.AppendUvarint(dst, uint64(n))
+	u, _ := intToU64(n)
+	dst = binary.AppendUvarint(dst, u)
 	return appendStr(dst, cur[n:])
 }
 
@@ -201,28 +202,29 @@ func parseSessionsIdxHeader(hdr []byte, wantSize int64, wantTail [sessionsBinHas
 	return n, binary.LittleEndian.Uint32(hdr[16:20]), nil
 }
 
-func readSessionsIdxHeader(dir string) (count int, flags uint32, err error) {
+func readSessionsIdxHeader(dir string) (flags uint32, err error) {
 	size, tail, err := readSessionsBinTail(dir)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	f, err := openIndexBlobFile(filepath.Join(dir, sessionsIdxFile))
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	defer func() { _ = f.Close() }()
 	idxSize, err := f.PlainSize()
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	if idxSize < sessionsIdxMinSize {
-		return 0, 0, fmt.Errorf("%w: sessions_idx.bin truncated (%d bytes)", errCorruptIndex, idxSize)
+		return 0, fmt.Errorf("%w: sessions_idx.bin truncated (%d bytes)", errCorruptIndex, idxSize)
 	}
 	var hdr [sessionsIdxHeaderSize]byte
 	if _, err = io.ReadFull(f, hdr[:]); err != nil {
-		return 0, 0, fmt.Errorf("%w: sessions_idx.bin header: %w", errCorruptIndex, err)
+		return 0, fmt.Errorf("%w: sessions_idx.bin header: %w", errCorruptIndex, err)
 	}
-	return parseSessionsIdxHeader(hdr[:], size, tail)
+	_, flags, err = parseSessionsIdxHeader(hdr[:], size, tail)
+	return flags, err
 }
 
 func readSessionsIdx(dir string) (map[string]SessionMeta, uint32, error) {

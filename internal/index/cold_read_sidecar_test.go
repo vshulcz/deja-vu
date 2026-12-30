@@ -15,20 +15,20 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 )
 
-func testColdReadHome(t *testing.T) (tmp, dir, proj string) {
+func testColdReadHome(t *testing.T) (dir, proj string) {
 	t.Helper()
-	tmp = hermeticIndexEnv(t)
+	tmp := hermeticIndexEnv(t)
 	proj = filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-tmp-coldread")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	dir = filepath.Join(tmp, "idx")
 	t.Setenv("DEJA_INDEX_DIR", dir)
-	return tmp, dir, proj
+	return dir, proj
 }
 
 func TestManifestIngestExportSidecarSplitAndLegacy(t *testing.T) {
-	_, dir, proj := testColdReadHome(t)
+	dir, proj := testColdReadHome(t)
 	s1 := `{"type":"user","sessionId":"s1","cwd":"/tmp/coldread","timestamp":"2026-06-01T10:00:00Z","message":{"role":"user","content":"alpha sidecarsplitneedle one"}}` + "\n" +
 		`{"type":"assistant","sessionId":"s1","cwd":"/tmp/coldread","timestamp":"2026-06-01T10:01:00Z","message":{"role":"assistant","content":"answered alpha"}}` + "\n"
 	s2 := `{"type":"user","sessionId":"s2","cwd":"/tmp/coldread","timestamp":"2026-06-02T10:00:00Z","message":{"role":"user","content":"beta othertopic two"}}` + "\n" +
@@ -216,7 +216,7 @@ func TestManifestIngestExportSidecarSplitAndLegacy(t *testing.T) {
 }
 
 func TestLazySessionMetaDecoding(t *testing.T) {
-	_, dir, proj := testColdReadHome(t)
+	dir, proj := testColdReadHome(t)
 	needle := "quicksilverlazyneedle"
 	for i := range 25 {
 		sid := "sess-" + string(rune('a'+i))
@@ -460,7 +460,7 @@ func TestSidecarHelpersFallbackAndSwap(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, sessionsIdxFile), []byte("short"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = readSessionsIdxHeader(dir); !errors.Is(err, errCorruptIndex) {
+	if _, err = readSessionsIdxHeader(dir); !errors.Is(err, errCorruptIndex) {
 		t.Fatalf("readSessionsIdxHeader(truncated) = %v, want errCorruptIndex", err)
 	}
 
@@ -874,7 +874,7 @@ func TestSessionsIdxHeaderRejectsFlippedFlags(t *testing.T) {
 				t.Fatal(werr)
 			}
 			resetAllSnapshots()
-			if _, _, rerr := readSessionsIdxHeader(dir); !errors.Is(rerr, errCorruptIndex) {
+			if _, rerr := readSessionsIdxHeader(dir); !errors.Is(rerr, errCorruptIndex) {
 				t.Fatalf("readSessionsIdxHeader(%s) = %v, want errCorruptIndex", tc.name, rerr)
 			}
 			if !HasImportedOrigins(dir) {
@@ -882,6 +882,209 @@ func TestSessionsIdxHeaderRejectsFlippedFlags(t *testing.T) {
 			}
 			if !hasSessionRevokes(dir) {
 				t.Fatalf("hasSessionRevokes(%s) = false, want true via fallback", tc.name)
+			}
+		})
+	}
+}
+
+func TestSessionsIdxRowTruncationAllFields(t *testing.T) {
+	t0 := time.Date(2026, 7, 1, 9, 15, 30, 0, time.UTC)
+	sessions := map[string]SessionMeta{
+		"claude:rich": {
+			ID: "rich", Harness: "claude", Project: "org/repo",
+			Path: "/workspace/org/repo/rich.jsonl", From: "laptop",
+			OrigID: "orig-rich", Kind: model.KindSubagent, Parent: "parent-1",
+			Updated: t0, Started: t0.Add(-10 * time.Minute), Ord: 7,
+			Shared: true, NoText: true,
+			SessionWatermark: SessionWatermark{Counted: 5, Words: 120},
+			SessionDerived:   SessionDerived{Revokes: []string{"old-rule"}},
+		},
+	}
+	binData := mustEncodeSessionsBin(t, sessions)
+	idxData, err := encodeSessionsIdx(sessions, binData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err = os.WriteFile(filepath.Join(dir, "sessions.bin"), binData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rawRow := idxData[sessionsIdxHeaderSize : len(idxData)-sessionsIdxCRCSize]
+	for cut := range rawRow {
+		buf := make([]byte, 0, sessionsIdxHeaderSize+cut+sessionsIdxCRCSize)
+		buf = append(buf, idxData[:sessionsIdxHeaderSize]...)
+		buf = append(buf, rawRow[:cut]...)
+		buf = binary.LittleEndian.AppendUint32(buf, crc32.Checksum(buf, sessionsIdxCRC32Table))
+		if err = os.WriteFile(filepath.Join(dir, sessionsIdxFile), buf, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, rerr := readSessionsIdx(dir); !errors.Is(rerr, errCorruptIndex) {
+			t.Fatalf("readSessionsIdx(cut=%d/%d) = %v, want errCorruptIndex", cut, len(rawRow), rerr)
+		}
+	}
+}
+
+func TestSidecarErrorsHydrationAndTombstones(t *testing.T) {
+	dir, _ := testColdReadHome(t)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sessions := map[string]SessionMeta{
+		"claude:live": {
+			ID: "live", Harness: "claude", Project: "p", Ord: 1,
+			SessionDerived: SessionDerived{
+				Touched: []string{"cmd/deja/main.go"},
+				Rules:   []string{"run tests with -race"},
+			},
+		},
+		"claude:gone": {
+			ID: "gone", Harness: "claude", Project: "p", Ord: 2,
+			SessionDerived: SessionDerived{
+				Touched: []string{"old.go"},
+			},
+		},
+	}
+	base := Manifest{
+		Version:     version,
+		Format:      onDiskFormat,
+		Sessions:    sessions,
+		Files:       map[string]FileState{"/live.jsonl": {Path: "/live.jsonl", Size: 12}},
+		splitIngest: true,
+		hasSessions: true,
+	}
+	if err := writeManifest(dir, base); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fast path when ingestLoaded is already true.
+	already := Manifest{ingestLoaded: true, Files: map[string]FileState{"/x": {Path: "/x"}}}
+	if got, err := hydrateIngestState(dir, already); err != nil || len(got.Files) != 1 {
+		t.Fatalf("hydrateIngestState(loaded) = (%d, %v)", len(got.Files), err)
+	}
+
+	// MetaForKey without tombstones preserves Touched and Rules.
+	resetAllSnapshots()
+	liveMeta, ok := MetaForKey(dir, "claude:live")
+	if !ok || !slices.Equal(liveMeta.Touched, []string{"cmd/deja/main.go"}) || !slices.Equal(liveMeta.Rules, []string{"run tests with -race"}) {
+		t.Fatalf("MetaForKey(live, no tombstones) = (%+v, %v)", liveMeta, ok)
+	}
+
+	// readVisibleCoreManifest with tombstones excludes forgotten key and caches slimVisibleOK.
+	if err := writeTombstones(map[string]bool{"claude:gone": true}); err != nil {
+		t.Fatal(err)
+	}
+	resetAllSnapshots()
+	vis1, err := readVisibleCoreManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, liveOK := vis1.Sessions["claude:live"]; !liveOK {
+		t.Fatal("readVisibleCoreManifest dropped live session")
+	}
+	if _, goneOK := vis1.Sessions["claude:gone"]; goneOK {
+		t.Fatal("readVisibleCoreManifest retained tombstoned session")
+	}
+	vis2, err := readVisibleCoreManifest("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, goneOK := vis2.Sessions["claude:gone"]; goneOK {
+		t.Fatal("warm readVisibleCoreManifest(\"\") retained tombstoned session")
+	}
+	norm := normSnapshotDir(dir)
+	snapshots.mu.Lock()
+	snap := snapshots.byDir[norm]
+	warmVis := snap != nil && snap.slimVisibleOK
+	snapshots.mu.Unlock()
+	if !warmVis {
+		t.Fatal("expected slimVisibleOK warm cache after readVisibleCoreManifest")
+	}
+
+	// MetaForKey with tombstones preserves live Touched/Rules and hides tombstoned key.
+	liveMeta, ok = MetaForKey(dir, "claude:live")
+	if !ok || !slices.Equal(liveMeta.Touched, []string{"cmd/deja/main.go"}) || !slices.Equal(liveMeta.Rules, []string{"run tests with -race"}) {
+		t.Fatalf("MetaForKey(live, tombstoned) = (%+v, %v)", liveMeta, ok)
+	}
+	if _, goneOK := MetaForKey(dir, "claude:gone"); goneOK {
+		t.Fatal("MetaForKey(gone, tombstoned) = true, want false")
+	}
+
+	// hydrateWinningSessions and hydrateMeta fallback when key is absent or sessions.bin unreadable.
+	slimM := Manifest{sessionsSlim: true}
+	missingMeta := SessionMeta{ID: "ghost", Harness: "claude", Title: "fallback-title"}
+	if got := hydrateMeta(dir, slimM, missingMeta); got.Title != "fallback-title" {
+		t.Fatalf("hydrateMeta(missing key) = %+v, want fallback-title", got)
+	}
+	winners := []model.Session{{ID: "ghost", Harness: "claude", Title: "keep-title"}}
+	hydrateWinningSessions(dir, slimM, winners)
+	if winners[0].Title != "keep-title" {
+		t.Fatalf("hydrateWinningSessions(missing key) = %+v", winners[0])
+	}
+	badDir := t.TempDir()
+	if err = os.WriteFile(filepath.Join(badDir, "sessions.bin"), []byte("bad"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hydrateWinningSessions(badDir, slimM, winners)
+	if winners[0].Title != "keep-title" {
+		t.Fatalf("hydrateWinningSessions(corrupt sessions.bin) = %+v", winners[0])
+	}
+	if got := hydrateMeta(badDir, slimM, missingMeta); got.Title != "fallback-title" {
+		t.Fatalf("hydrateMeta(corrupt sessions.bin) = %+v", got)
+	}
+
+	// Missing ingest.gob when SplitIngest=true returns os.ErrNotExist.
+	if err = os.Remove(filepath.Join(dir, ingestStateFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = readManifestIngest(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("readManifestIngest(missing split ingest.gob) = %v, want ErrNotExist", err)
+	}
+	if _, err = hydrateIngestState(dir, Manifest{splitIngest: true}); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("hydrateIngestState(missing split ingest.gob) = %v, want ErrNotExist", err)
+	}
+
+	// Corrupt ingest.gob and export.gob return decode errors.
+	if err = os.WriteFile(filepath.Join(dir, ingestStateFile), []byte("not-a-gob"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = readManifestIngest(dir); err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("readManifestIngest(corrupt ingest.gob) = %v, want decode error", err)
+	}
+	if err = writeIngestState(dir, ingestState{}); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, exportStateFile), []byte("not-a-gob"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = readManifest(dir); err == nil || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("readManifest(corrupt export.gob) = %v, want decode error", err)
+	}
+}
+
+func TestSessionsBinKeyLookupCorruptGuards(t *testing.T) {
+	sessions := map[string]SessionMeta{
+		"claude:a": {ID: "a", Harness: "claude", Project: "p", Ord: 1},
+	}
+	valid := mustEncodeSessionsBin(t, sessions)
+	cases := []struct {
+		name   string
+		mutate func([]byte) []byte
+	}{
+		{"bad magic", func(b []byte) []byte { copy(b[0:8], "NOPE0000"); return b }},
+		{"bad version", func(b []byte) []byte { binary.LittleEndian.PutUint32(b[8:12], 99); return b }},
+		{"dir offset out of bounds", func(b []byte) []byte { binary.LittleEndian.PutUint64(b[16:24], uint64(len(b)+8)); return b }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			if err := os.WriteFile(filepath.Join(d, "sessions.bin"), tc.mutate(bytes.Clone(valid)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := readSessionsBinKey(d, "claude:a"); !errors.Is(err, errCorruptIndex) {
+				t.Fatalf("readSessionsBinKey(%s) = %v, want errCorruptIndex", tc.name, err)
+			}
+			if _, err := readSessionsBinKeys(d, []string{"claude:a"}); !errors.Is(err, errCorruptIndex) {
+				t.Fatalf("readSessionsBinKeys(%s) = %v, want errCorruptIndex", tc.name, err)
 			}
 		})
 	}

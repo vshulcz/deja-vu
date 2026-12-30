@@ -100,12 +100,13 @@ func maybeSealBytes(dek []byte, domain string, raw []byte) ([]byte, error) {
 	return vault.SealBytes(dek, domain, raw)
 }
 
-func writeSealedAtomicStat(p string, data []byte) (os.FileInfo, error) {
+func writeSealedAtomic(p string, data []byte) error {
 	sealed, err := sealIndexDataForFile(p, data)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return writeRawFileAtomicStat(p, sealed)
+	_, err = writeRawFileAtomicStat(p, sealed)
+	return err
 }
 
 func writeRawFileCommitAtomicStat(p string, data []byte) (os.FileInfo, error) {
@@ -149,8 +150,7 @@ func writeSealedCommitAtomicStat(p string, data []byte) (os.FileInfo, error) {
 }
 
 func writeSealedFileAtomic(p string, data []byte) error {
-	_, err := writeSealedAtomicStat(p, data)
-	return err
+	return writeSealedAtomic(p, data)
 }
 
 func writeSealedIndexFile(p string, data []byte) error {

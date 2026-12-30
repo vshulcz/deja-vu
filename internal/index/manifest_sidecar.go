@@ -81,7 +81,7 @@ func writeExportState(dir string, st exportState) error {
 	// Always write export.gob (even when empty) so clearing watermarks or
 	// boundaries overwrites stale sidecar data and prevents stageIndexState
 	// from resurrecting an older file across directory swaps. Empty clears
-	// use writeSealedAtomicStat to avoid adding an extra commit fsync barrier
+	// use writeSealedFileAtomic to avoid adding an extra commit fsync barrier
 	// on ordinary builds that have no export state.
 	p := filepath.Join(dir, exportStateFile)
 	if len(st.ExportWatermarks) == 0 && len(st.ExportBoundary) == 0 {
@@ -89,8 +89,7 @@ func writeExportState(dir string, st exportState) error {
 		if err := gob.NewEncoder(&buf).Encode(st); err != nil {
 			return err
 		}
-		_, err := writeSealedAtomicStat(p, buf.Bytes())
-		return err
+		return writeSealedFileAtomic(p, buf.Bytes())
 	}
 	return writeGobAtomic(p, st)
 }
@@ -269,7 +268,6 @@ func readManifestCoreSessionsCached(dir string) (Manifest, error) {
 		if catErr != nil {
 			return Manifest{}, catErr
 		}
-		slim = full
 		m.Sessions = full
 		m.sessionsSlim = false
 		storeManifestAndSlimAtEpoch(dir, wantEpoch, fi, si, m)
@@ -420,7 +418,7 @@ func HasImportedOrigins(dir string) bool {
 	if ensureVaultUnlocked(dir) != nil {
 		return false
 	}
-	if _, flags, err := readSessionsIdxHeader(dir); err == nil {
+	if flags, err := readSessionsIdxHeader(dir); err == nil {
 		return flags&sessionsIdxFlagHasOrigID != 0
 	}
 	m, err := readVisibleManifest(dir)
@@ -439,7 +437,7 @@ func HasImportedOrigins(dir string) bool {
 // checking the sessions_idx.bin header without decoding sessions.bin when the
 // sidecar is present.
 func hasSessionRevokes(dir string) bool {
-	if _, flags, err := readSessionsIdxHeader(dir); err == nil {
+	if flags, err := readSessionsIdxHeader(dir); err == nil {
 		return flags&sessionsIdxFlagHasRevokes != 0
 	}
 	return true
