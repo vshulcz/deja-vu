@@ -66,7 +66,7 @@ func AmpThreadsServerSide() bool {
 // AmpThreadFiles lists Amp's one-thread-per-JSON files.
 func AmpThreadFiles() []string {
 	return walkFiles(AmpRoot(), func(p string) bool {
-		return strings.HasSuffix(p, ".json")
+		return strings.EqualFold(filepath.Ext(p), ".json")
 	})
 }
 
