@@ -2198,3 +2198,37 @@ func TestSyncTimerUnitsCarryNothingOnADefaultSetup(t *testing.T) {
 		t.Errorf("a default setup carries an environment:\n%s", s)
 	}
 }
+
+func TestHasSyncBatchesCaseInsensitive(t *testing.T) {
+	cases := []struct {
+		name  string
+		entry string
+		isDir bool
+		want  bool
+	}{
+		{name: "lowercase", entry: "deja-sync-001.jsonl", want: true},
+		{name: "uppercase", entry: "DEJA-SYNC-001.JSONL", want: true},
+		{name: "mixed case suffix", entry: "deja-sync-001.JSONL", want: true},
+		{name: "mixed case prefix", entry: "Deja-Sync-001.jsonl", want: true},
+		{name: "directory ignored", entry: "DEJA-SYNC-001.JSONL", isDir: true, want: false},
+		{name: "other file", entry: "notes.jsonl", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := filepath.Join(dir, tc.entry)
+			if tc.isDir {
+				if err := os.Mkdir(p, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := os.WriteFile(p, []byte("{}\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := hasSyncBatches(dir); got != tc.want {
+				t.Fatalf("hasSyncBatches(%q) = %v, want %v", tc.entry, got, tc.want)
+			}
+		})
+	}
+}
