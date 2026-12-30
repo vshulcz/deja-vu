@@ -74,6 +74,22 @@ func hasRecordsSizeStamp(m Manifest) bool {
 	return m.RecordsSize > 0 || m.Format > 0
 }
 
+func hasAnySessions(dir string, m Manifest) bool {
+	if m.Sessions != nil {
+		return len(m.Sessions) > 0
+	}
+	if m.hasSessions {
+		return true
+	}
+	if m.splitIngest {
+		return false
+	}
+	if n, err := readSessionsBinCount(dir); err == nil {
+		return n > 0
+	}
+	return false
+}
+
 func recordsBaseDamage(dir string, m Manifest, tolerateLonger bool) string {
 	if !tolerateLonger {
 		if _, pErr := os.Stat(filepath.Join(dir, appendPendingFile)); pErr == nil {
@@ -81,7 +97,8 @@ func recordsBaseDamage(dir string, m Manifest, tolerateLonger bool) string {
 		}
 	}
 	stampedSize := hasRecordsSizeStamp(m)
-	if stampedSize || len(m.Sessions) > 0 {
+	hasSessions := hasAnySessions(dir, m)
+	if stampedSize || hasSessions {
 		// Plain stat, deliberately: every caller reads the manifest first, and that
 		// read waits the swap out — measured, removing the wait here changes
 		// nothing (#1319).
@@ -111,7 +128,7 @@ func recordsBaseDamage(dir string, m Manifest, tolerateLonger bool) string {
 	// This check is the detector. The wording of the empty-result message
 	// never was: it said "no matches in 0 indexed sessions" on every ordinary
 	// miss too, and since #637 it reports the manifest count instead.
-	if len(m.Sessions) > 0 {
+	if hasSessions {
 		buckets := filepath.Join(dir, "buckets")
 		bi, err := os.Stat(buckets)
 		if err != nil || !bi.IsDir() {
@@ -144,7 +161,7 @@ func recordsDamage(dir string, m Manifest, tolerateLonger bool) string {
 	// called that index healthy (#1088). Fewer than committed only: a
 	// larger count belongs to a build this manifest does not describe, and
 	// the freshness check already covers that.
-	if len(m.Sessions) > 0 && m.BucketFiles > 0 && countBucketFilesCached(filepath.Join(dir, "buckets")) < m.BucketFiles {
+	if hasAnySessions(dir, m) && m.BucketFiles > 0 && countBucketFilesCached(filepath.Join(dir, "buckets")) < m.BucketFiles {
 		return "some postings files are missing"
 	}
 	return ""
@@ -211,10 +228,13 @@ func HookDamaged(dir string) bool {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		_, statErr := statIndexFile(filepath.Join(dir, "manifest.gob"))
 		return statErr == nil
+	}
+	if _, sErr := statSessionsFile(dir); sErr != nil {
+		return true
 	}
 	if recordsBaseDamage(dir, m, false) == "" {
 		return false

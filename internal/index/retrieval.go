@@ -111,7 +111,7 @@ func searchDetailedRead(dir string, o query.Options) (SearchResult, error) {
 	if ok {
 		defer unlock()
 	}
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
 	if err != nil {
 		return SearchResult{}, fmt.Errorf("manifest: %w", err)
 	}
@@ -135,9 +135,20 @@ func searchDetailedRead(dir string, o query.Options) (SearchResult, error) {
 	posts, fallbackVariants, fallbackTier := hit.posts, hit.variants, hit.tier
 	if len(posts) == 0 {
 		if hit.used {
-			return noPostingsLadder(ranking, dir, m, o)
+			res, lerr := noPostingsLadder(ranking, dir, m, o)
+			if lerr == nil && ranking.full {
+				// Relevance ranking already decoded full SessionMeta rows.
+				return res, nil
+			}
+			if lerr == nil {
+				hydrateWinningSessions(dir, m, res.Sessions)
+			}
+			return res, lerr
 		}
 		ss, scanErr := scanRecords(dir, m, o, nil)
+		if scanErr == nil {
+			hydrateWinningSessions(dir, m, ss)
+		}
 		return SearchResult{Sessions: ss, Tier: fallbackTier, Variants: fallbackVariants}, scanErr
 	}
 	// When every session holding the words is filtered out — most often the
@@ -171,6 +182,9 @@ func searchDetailedRead(dir string, o query.Options) (SearchResult, error) {
 	}
 	if err == nil && len(ss) == 0 {
 		if res, done, ferr := wordLadder(ranking, dir, m, o); done {
+			if ferr == nil && !ranking.full {
+				hydrateWinningSessions(dir, m, res.Sessions)
+			}
 			return res, ferr
 		}
 		// Settled for any narrower search only when every candidate was
@@ -179,7 +193,11 @@ func searchDetailedRead(dir string, o query.Options) (SearchResult, error) {
 		if len(posts) == 0 || unread == nil {
 			fell = query.FellNoText
 		}
-		return rankedTail(ranking, dir, m, o, fell)
+		res, rerr := rankedTail(ranking, dir, m, o, fell)
+		if rerr == nil && !ranking.full {
+			hydrateWinningSessions(dir, m, res.Sessions)
+		}
+		return res, rerr
 	}
 	if err != nil {
 		return SearchResult{}, err
@@ -189,7 +207,14 @@ func searchDetailedRead(dir string, o query.Options) (SearchResult, error) {
 	// answer, and only onto a plain exact one: that is the only answer a
 	// narrower one is cut from.
 	if scopeWhole && res.Unread == unread && res.Tier == query.TierExact {
-		return withPoolScope(dir, m, o, res, unread, scoped, fallbackVariants), nil
+		res = withPoolScope(dir, m, o, res, unread, scoped, fallbackVariants)
+	}
+	// Hydrate full SessionMeta for any winning sessions produced from slim
+	// rows. Only winning keys are fetched via readSessionsBinKeys.
+	if m.sessionsSlim {
+		if res.Tier != query.TierRelevance || len(res.StrictIDs) > 0 {
+			hydrateWinningSessions(dir, m, res.Sessions)
+		}
 	}
 	return res, nil
 }
@@ -435,6 +460,7 @@ func withRelevanceTail(once *relevanceOnce, dir string, m Manifest, o query.Opti
 // time it is asked for and handed back after that.
 type relevanceOnce struct {
 	done      bool
+	full      bool
 	lastQuery string
 	res       SearchResult
 	err       error
@@ -442,11 +468,29 @@ type relevanceOnce struct {
 
 func (r *relevanceOnce) get(dir string, m Manifest, o query.Options) (SearchResult, error) {
 	if !r.done || r.lastQuery != o.Query {
+		if m.sessionsSlim && canRunRelevance(o) {
+			full, err := ensureFullSessions(dir, m)
+			if err != nil {
+				r.res, r.err = SearchResult{}, err
+				r.lastQuery = o.Query
+				r.done = true
+				return r.res, r.err
+			}
+			m = full
+			r.full = true
+		}
 		r.res, r.err = relevanceSearch(dir, m, o)
 		r.lastQuery = o.Query
 		r.done = true
 	}
 	return r.res, r.err
+}
+
+func canRunRelevance(o query.Options) bool {
+	if strings.Contains(o.Query, "\"") || o.Regex {
+		return false
+	}
+	return len(RelevanceTermsWithTime(cleanIssueQuery(o.Query), o.Now)) >= 2
 }
 
 // DroppedAWord reports that the word-form ladder gave up on one of the query's
@@ -736,7 +780,7 @@ func TopIDF(dir string) float64 {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
 	if err != nil {
 		return math.Inf(1)
 	}

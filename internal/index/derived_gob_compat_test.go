@@ -226,9 +226,18 @@ func TestDerivedGobEmbeddedAndFlatJSONAndGobCompat(t *testing.T) {
 			if runErr := tc.fn(dirOut, m); runErr != nil {
 				t.Fatalf("%s: %v", tc.name, runErr)
 			}
-			var decoded testFlatManifestCore
-			if decodeErr := readGob(filepath.Join(dirOut, "manifest.gob"), &decoded); decodeErr != nil {
+			var decodedCore testFlatManifestCore
+			if decodeErr := readGob(filepath.Join(dirOut, "manifest.gob"), &decodedCore); decodeErr != nil {
 				t.Fatalf("readGob flat manifest.gob: %v", decodeErr)
+			}
+			if len(decodedCore.Empty) != 0 {
+				t.Fatalf("manifest.gob retained Empty (%d entries), want 0 after sidecar split", len(decodedCore.Empty))
+			}
+			var decoded struct {
+				Empty map[string]testFlatSessionMeta
+			}
+			if decodeErr := readGob(filepath.Join(dirOut, ingestStateFile), &decoded); decodeErr != nil {
+				t.Fatalf("readGob flat %s: %v", ingestStateFile, decodeErr)
 			}
 			if !reflect.DeepEqual(decoded.Empty["claude:e1"], flatRow) {
 				t.Fatalf("decoded flat Empty mismatch:\ngot:  %+v\nwant: %+v", decoded.Empty["claude:e1"], flatRow)

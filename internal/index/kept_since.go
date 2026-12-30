@@ -23,7 +23,11 @@ func KeptSince(dir string, from, to time.Time) ([]KeptSession, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readVisibleManifest(dir)
+	m, err := readVisibleCoreManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	m, err = hydrateIngestState(dir, m)
 	if err != nil {
 		return nil, err
 	}

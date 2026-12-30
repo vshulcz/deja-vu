@@ -36,7 +36,7 @@ func BuiltSearchOnly(dir string) bool {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	return err == nil && m.SearchOnly
 }
 
@@ -62,7 +62,7 @@ func searchOnlyFor(dir string) bool {
 	if settingBuilds.Load() > 0 {
 		return SearchOnly()
 	}
-	if m, err := readManifestCached(dir); err == nil {
+	if m, err := readManifestCoreOnlyCached(dir); err == nil {
 		return m.SearchOnly
 	}
 	return SearchOnly()

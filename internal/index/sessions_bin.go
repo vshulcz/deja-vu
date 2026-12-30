@@ -63,6 +63,23 @@ func writeSessionsBinAtomicStat(p string, sessions map[string]SessionMeta) (os.F
 	return writeSealedCommitAtomicStat(p, data)
 }
 
+func writeSessionsBinWithIdxAtomicStat(dir string, sessions map[string]SessionMeta) (os.FileInfo, error) {
+	data, err := encodeSessionsBin(sessions)
+	if err != nil {
+		return nil, err
+	}
+	sfi, err := writeSealedCommitAtomicStat(filepath.Join(dir, "sessions.bin"), data)
+	if err != nil {
+		return nil, err
+	}
+	if idxData, ierr := encodeSessionsIdx(sessions, data); ierr == nil {
+		// Derived sidecar validated by sessions.bin's trailing SHA-256; avoid
+		// an extra hardware fsync barrier on the commit path.
+		_ = writeSealedFileAtomic(filepath.Join(dir, sessionsIdxFile), idxData)
+	}
+	return sfi, nil
+}
+
 func encodeSessionsBin(sessions map[string]SessionMeta) ([]byte, error) {
 	keys := slices.Sorted(maps.Keys(sessions))
 	cntU32, ok := intToU32(len(keys))
@@ -153,6 +170,7 @@ func readSessionsBinCount(dir string) (int, error) {
 }
 
 func readSessionsBin(dir string) (map[string]SessionMeta, error) {
+	sessionsFullDecodes.Add(1)
 	data, err := readIndexBytes(filepath.Join(dir, "sessions.bin"))
 	if err != nil {
 		return nil, err
@@ -254,6 +272,7 @@ func readSessionsBinKey(dir, target string) (SessionMeta, bool, error) {
 			if dErr != nil {
 				return SessionMeta{}, false, fmt.Errorf("%w: sessions.bin row %q: %w", errCorruptIndex, key, dErr)
 			}
+			sessionsKeyDecodes.Add(1)
 			return meta, true, nil
 		}
 		if key < target {
@@ -263,6 +282,104 @@ func readSessionsBinKey(dir, target string) (SessionMeta, bool, error) {
 		}
 	}
 	return SessionMeta{}, false, nil
+}
+
+// readSessionsBinKeys opens sessions.bin once and binary-searches the sorted
+// directory for only the requested keys, decoding full SessionMeta rows for
+// matching entries without hashing or decoding the full catalog.
+func readSessionsBinKeys(dir string, targets []string) (map[string]SessionMeta, error) {
+	if len(targets) == 0 {
+		return map[string]SessionMeta{}, nil
+	}
+	sorted := slices.Clone(targets)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+
+	f, err := openIndexBlobFile(filepath.Join(dir, "sessions.bin"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+
+	size, err := f.PlainSize()
+	if err != nil {
+		return nil, err
+	}
+	if size < sessionsBinMinSize {
+		return nil, fmt.Errorf("%w: sessions.bin truncated (%d bytes)", errCorruptIndex, size)
+	}
+	var hdr [sessionsBinHeaderSize]byte
+	if _, err = f.ReadAt(hdr[:], 0); err != nil {
+		return nil, fmt.Errorf("%w: sessions.bin header: %w", errCorruptIndex, err)
+	}
+	cnt, dirOffset, err := parseSessionsBinHeader(hdr[:], size)
+	if err != nil {
+		return nil, err
+	}
+	n, ok := u32ToInt(cnt)
+	if !ok {
+		return nil, fmt.Errorf("%w: sessions.bin count overflows int", errCorruptIndex)
+	}
+
+	out := make(map[string]SessionMeta, len(sorted))
+	var dirBuf []byte
+	if len(sorted) > 32 && n > 0 {
+		dirSize := int64(n) * sessionsBinDirEntrySize
+		dirBuf = make([]byte, dirSize)
+		if _, err = f.ReadAt(dirBuf, dirOffset); err != nil {
+			return nil, fmt.Errorf("%w: sessions.bin dir read: %w", errCorruptIndex, err)
+		}
+	}
+	loBase := 0
+	var ent [sessionsBinDirEntrySize]byte
+	for _, target := range sorted {
+		lo, hi := loBase, n
+		for lo < hi {
+			mid := lo + (hi-lo)/2
+			var entSlice []byte
+			if dirBuf != nil {
+				off := mid * sessionsBinDirEntrySize
+				entSlice = dirBuf[off : off+sessionsBinDirEntrySize]
+			} else {
+				if _, err = f.ReadAt(ent[:], dirOffset+int64(mid)*sessionsBinDirEntrySize); err != nil {
+					return nil, fmt.Errorf("%w: sessions.bin dir read: %w", errCorruptIndex, err)
+				}
+				entSlice = ent[:]
+			}
+			kOff, kEnd, vOff, vEnd, bErr := parseDirEntryBounds(entSlice, dirOffset)
+			if bErr != nil {
+				return nil, bErr
+			}
+			keyBuf := make([]byte, kEnd-kOff)
+			if _, err = f.ReadAt(keyBuf, int64(kOff)); err != nil {
+				return nil, fmt.Errorf("%w: sessions.bin key read: %w", errCorruptIndex, err)
+			}
+			key := string(keyBuf)
+			if key == target {
+				valBuf := make([]byte, vEnd-vOff)
+				if _, err = f.ReadAt(valBuf, int64(vOff)); err != nil {
+					return nil, fmt.Errorf("%w: sessions.bin value read: %w", errCorruptIndex, err)
+				}
+				meta, dErr := decodeSessionMetaExact(valBuf)
+				if dErr != nil {
+					return nil, fmt.Errorf("%w: sessions.bin row %q: %w", errCorruptIndex, key, dErr)
+				}
+				sessionsKeyDecodes.Add(1)
+				out[key] = meta
+				loBase = mid + 1
+				break
+			}
+			if key < target {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		if lo >= hi {
+			loBase = lo
+		}
+	}
+	return out, nil
 }
 
 func parseSessionsBinHeader(hdr []byte, fileSize int64) (uint32, int64, error) {

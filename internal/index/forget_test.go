@@ -578,9 +578,9 @@ func TestReadManifestCachedAllowlist(t *testing.T) {
 					t.Errorf("%s:%d (%s): unexpected call to readManifestCached; use readVisibleManifest for visible sessions",
 						filepath.Base(filePath), pos.Line, fn.Name.Name)
 				}
-				if id.Name == "withoutTombstonedSessions" && fn.Name.Name != "readVisibleManifest" {
+				if id.Name == "withoutTombstonedSessions" && fn.Name.Name != "readVisibleManifest" && fn.Name.Name != "readVisibleCoreManifest" {
 					pos := fset.Position(call.Pos())
-					t.Errorf("%s:%d (%s): unexpected call to withoutTombstonedSessions outside readVisibleManifest",
+					t.Errorf("%s:%d (%s): unexpected call to withoutTombstonedSessions outside readVisibleManifest/readVisibleCoreManifest",
 						filepath.Base(filePath), pos.Line, fn.Name.Name)
 				}
 				return true

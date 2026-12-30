@@ -27,6 +27,21 @@ type indexSnapshot struct {
 	visibleM     Manifest
 	visibleViews *metaViews
 
+	coreFI os.FileInfo
+	coreM  Manifest
+	coreOK bool
+
+	slimFI           os.FileInfo
+	slimSessionsFI   os.FileInfo
+	slimM            Manifest
+	slimOK           bool
+	slimViews        *metaViews
+	slimTombGlobalFI os.FileInfo
+	slimTombMirrorFI os.FileInfo
+	slimVisibleOK    bool
+	slimVisibleM     Manifest
+	slimVisibleViews *metaViews
+
 	catalogSig string
 	catalogIdx *tokenIndex
 	catalogOK  bool
@@ -64,10 +79,14 @@ func (s *indexSnapshot) clearDerived() {
 	s.fileCountTarget, s.fileCountMtime, s.fileCount, s.fileCountOK = "", 0, 0, false
 	s.tombGlobalFI, s.tombMirrorFI = nil, nil
 	s.visibleM, s.visibleOK, s.visibleViews = Manifest{}, false, nil
+	s.slimTombGlobalFI, s.slimTombMirrorFI = nil, nil
+	s.slimVisibleM, s.slimVisibleOK, s.slimVisibleViews = Manifest{}, false, nil
 }
 
 func (s *indexSnapshot) clearAll() {
 	s.fi, s.sessions, s.m, s.manifestOK, s.views = nil, nil, Manifest{}, false, nil
+	s.coreFI, s.coreM, s.coreOK = nil, Manifest{}, false
+	s.slimFI, s.slimSessionsFI, s.slimM, s.slimOK, s.slimViews = nil, nil, Manifest{}, false, nil
 	s.clearDerived()
 }
 
@@ -80,7 +99,8 @@ func (s *indexSnapshot) hasDerived() bool {
 		s.sessionFactsOK ||
 		s.commandsOK ||
 		s.fileCountOK ||
-		s.visibleOK
+		s.visibleOK ||
+		s.slimVisibleOK
 }
 
 // snapshotStore manages per-directory indexSnapshot entries and monotonic epochs.
@@ -232,6 +252,18 @@ func moveSnapshot(tmp, dir string) {
 		dstSnap.manifestOK = true
 		dstSnap.views = srcSnap.views
 	}
+	if srcSnap != nil && srcSnap.coreOK {
+		dstSnap.coreFI = srcSnap.coreFI
+		dstSnap.coreM = srcSnap.coreM
+		dstSnap.coreOK = true
+	}
+	if srcSnap != nil && srcSnap.slimOK {
+		dstSnap.slimFI = srcSnap.slimFI
+		dstSnap.slimSessionsFI = srcSnap.slimSessionsFI
+		dstSnap.slimM = srcSnap.slimM
+		dstSnap.slimOK = true
+		dstSnap.slimViews = srcSnap.slimViews
+	}
 	dstSnap.epoch = snapshots.nextEpochLocked()
 	snapshots.touchLocked(dst)
 }
@@ -290,18 +322,32 @@ func cachedViewsFor(m Manifest) *metaViews {
 	snapshots.mu.Lock()
 	for _, d := range slices.Backward(snapshots.order) {
 		snap := snapshots.byDir[d]
-		if snap == nil || !snap.manifestOK {
+		if snap == nil {
 			continue
 		}
-		if snap.views != nil && sameTable(snap.views.sessions, m.Sessions) {
-			v := snap.views
-			snapshots.mu.Unlock()
-			return v
+		if snap.manifestOK {
+			if snap.views != nil && sameTable(snap.views.sessions, m.Sessions) {
+				v := snap.views
+				snapshots.mu.Unlock()
+				return v
+			}
+			if snap.visibleOK && snap.visibleViews != nil && sameTable(snap.visibleViews.sessions, m.Sessions) {
+				v := snap.visibleViews
+				snapshots.mu.Unlock()
+				return v
+			}
 		}
-		if snap.visibleOK && snap.visibleViews != nil && sameTable(snap.visibleViews.sessions, m.Sessions) {
-			v := snap.visibleViews
-			snapshots.mu.Unlock()
-			return v
+		if snap.slimOK {
+			if snap.slimViews != nil && sameTable(snap.slimViews.sessions, m.Sessions) {
+				v := snap.slimViews
+				snapshots.mu.Unlock()
+				return v
+			}
+			if snap.slimVisibleOK && snap.slimVisibleViews != nil && sameTable(snap.slimVisibleViews.sessions, m.Sessions) {
+				v := snap.slimVisibleViews
+				snapshots.mu.Unlock()
+				return v
+			}
 		}
 	}
 	snapshots.mu.Unlock()
@@ -316,6 +362,8 @@ func invalidateTombstoneSnapshots() {
 		}
 		snap.tombGlobalFI, snap.tombMirrorFI = nil, nil
 		snap.visibleM, snap.visibleOK, snap.visibleViews = Manifest{}, false, nil
+		snap.slimTombGlobalFI, snap.slimTombMirrorFI = nil, nil
+		snap.slimVisibleM, snap.slimVisibleOK, snap.slimVisibleViews = Manifest{}, false, nil
 		snap.fixesFI, snap.fixesPairs, snap.fixesOK = nil, nil, false
 	}
 	snapshots.mu.Unlock()
@@ -396,8 +444,99 @@ func storeManifestAtEpoch(dir string, wantEpoch uint64, fi, si os.FileInfo, m Ma
 	snap.fi, snap.sessions = fi, si
 	snap.m, snap.manifestOK = m, true
 	snap.views = &metaViews{sessions: m.Sessions}
+	coreOnly := m
+	coreOnly.Sessions = nil
+	coreOnly.sessionsSlim = false
+	snap.coreFI, snap.coreM, snap.coreOK = fi, coreOnly, true
 	snap.tombGlobalFI, snap.tombMirrorFI = nil, nil
 	snap.visibleM, snap.visibleOK, snap.visibleViews = Manifest{}, false, nil
+	snapshots.touchLocked(norm)
+	return true
+}
+
+func storeCoreAtEpoch(dir string, wantEpoch uint64, fi os.FileInfo, m Manifest) bool {
+	norm := normSnapshotDir(dir)
+	if norm == "" {
+		return false
+	}
+	warmFileIdentity(fi)
+	snapshots.mu.Lock()
+	defer snapshots.mu.Unlock()
+	snap := snapshots.byDir[norm]
+	if snap == nil || snap.epoch != wantEpoch {
+		return false
+	}
+	snap.coreFI, snap.coreM, snap.coreOK = fi, m, true
+	snapshots.touchLocked(norm)
+	return true
+}
+
+func storeSlimAtEpoch(dir string, wantEpoch uint64, fi, si os.FileInfo, m Manifest) bool {
+	norm := normSnapshotDir(dir)
+	if norm == "" {
+		return false
+	}
+	warmFileIdentity(fi)
+	warmFileIdentity(si)
+	snapshots.mu.Lock()
+	defer snapshots.mu.Unlock()
+	snap := snapshots.byDir[norm]
+	if snap == nil || snap.epoch != wantEpoch {
+		return false
+	}
+	if snap.slimOK && (!sameGeneration(snap.slimFI, fi) || !sameGeneration(snap.slimSessionsFI, si)) {
+		snap.clearDerived()
+		snap.epoch = snapshots.nextEpochLocked()
+	}
+	snap.slimFI, snap.slimSessionsFI = fi, si
+	snap.slimM, snap.slimOK = m, true
+	snap.slimViews = &metaViews{sessions: m.Sessions}
+	coreOnly := m
+	coreOnly.Sessions = nil
+	coreOnly.sessionsSlim = false
+	snap.coreFI, snap.coreM, snap.coreOK = fi, coreOnly, true
+	snap.slimTombGlobalFI, snap.slimTombMirrorFI = nil, nil
+	snap.slimVisibleM, snap.slimVisibleOK, snap.slimVisibleViews = Manifest{}, false, nil
+	snapshots.touchLocked(norm)
+	return true
+}
+
+// storeManifestAndSlimAtEpoch stores a full-session fallback manifest into both
+// the full and slim snapshot slots under one lock acquisition so a generation
+// bump does not invalidate wantEpoch between the two stores.
+func storeManifestAndSlimAtEpoch(dir string, wantEpoch uint64, fi, si os.FileInfo, m Manifest) bool {
+	norm := normSnapshotDir(dir)
+	if norm == "" {
+		return false
+	}
+	warmFileIdentity(fi)
+	warmFileIdentity(si)
+	snapshots.mu.Lock()
+	defer snapshots.mu.Unlock()
+	snap := snapshots.byDir[norm]
+	if snap == nil || snap.epoch != wantEpoch {
+		return false
+	}
+	if (snap.manifestOK && (!sameGeneration(snap.fi, fi) || !sameGeneration(snap.sessions, si))) ||
+		(snap.slimOK && (!sameGeneration(snap.slimFI, fi) || !sameGeneration(snap.slimSessionsFI, si))) {
+		snap.clearDerived()
+		snap.epoch = snapshots.nextEpochLocked()
+	}
+	views := &metaViews{sessions: m.Sessions}
+	snap.fi, snap.sessions = fi, si
+	snap.m, snap.manifestOK = m, true
+	snap.views = views
+	snap.slimFI, snap.slimSessionsFI = fi, si
+	snap.slimM, snap.slimOK = m, true
+	snap.slimViews = views
+	coreOnly := m
+	coreOnly.Sessions = nil
+	coreOnly.sessionsSlim = false
+	snap.coreFI, snap.coreM, snap.coreOK = fi, coreOnly, true
+	snap.tombGlobalFI, snap.tombMirrorFI = nil, nil
+	snap.visibleM, snap.visibleOK, snap.visibleViews = Manifest{}, false, nil
+	snap.slimTombGlobalFI, snap.slimTombMirrorFI = nil, nil
+	snap.slimVisibleM, snap.slimVisibleOK, snap.slimVisibleViews = Manifest{}, false, nil
 	snapshots.touchLocked(norm)
 	return true
 }

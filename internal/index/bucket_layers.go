@@ -96,7 +96,7 @@ func liveOnly(posts []posting, dead []int64) []posting {
 // say. A postings read and the manifest are separate reads, as they always
 // were; a swap between them is the window a reader already rides out.
 func deadRecordsOf(dir string) []int64 {
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return nil
 	}

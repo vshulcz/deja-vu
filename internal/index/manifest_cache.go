@@ -40,11 +40,11 @@ func readManifestCached(dir string) (Manifest, error) {
 	// swap out itself, so a wait added here cannot be made to fail (#1319).
 	fi, err := os.Stat(filepath.Join(dir, "manifest.gob"))
 	if err != nil {
-		return readManifest(dir)
+		return readManifestCoreSessions(dir)
 	}
 	si, err := statSessionsFile(dir)
 	if err != nil {
-		return readManifest(dir)
+		return readManifestCoreSessions(dir)
 	}
 	norm := normSnapshotDir(dir)
 	warmFileIdentity(fi)
@@ -59,7 +59,7 @@ func readManifestCached(dir string) (Manifest, error) {
 	}
 	wantEpoch := snap.epoch
 	snapshots.mu.Unlock()
-	m, err := readManifest(dir)
+	m, err := readManifestCoreSessions(dir)
 	if err != nil {
 		return m, err
 	}
@@ -147,8 +147,10 @@ func cacheManifest(dir string, fi, si os.FileInfo, m Manifest) {
 		snap.fi, snap.sessions = fi, si
 		snap.m, snap.manifestOK = m, true
 		snap.views = &metaViews{sessions: m.Sessions}
+		snap.coreFI, snap.coreM, snap.coreOK = fi, m, true
 	} else {
 		snap.m = m
+		snap.coreFI, snap.coreM, snap.coreOK = fi, m, true
 		if snap.views == nil || !sameTable(snap.views.sessions, m.Sessions) {
 			snap.views = &metaViews{sessions: m.Sessions}
 		}

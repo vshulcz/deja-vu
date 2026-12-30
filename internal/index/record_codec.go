@@ -290,7 +290,7 @@ func tablesFromManifest(m Manifest) *recordTables {
 func loadRecordTables(dir string) (*recordTables, error) {
 	// Cached: this sits on the search path, and re-decoding the whole
 	// manifest per query is what the interning was meant to avoid paying for.
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return nil, err
 	}

@@ -49,7 +49,7 @@ func IngestHealth(dir string) map[string]HarnessIngest {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readManifestCoreOnlyCached(dir)
 	if err != nil {
 		return nil
 	}

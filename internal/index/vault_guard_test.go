@@ -849,7 +849,7 @@ func TestVaultIOHelpersAndMigrationEdgeCases(t *testing.T) {
 	t.Setenv("DEJA_VAULT_FILE", origVF)
 	vault.ClearCache()
 
-	// Locked vault rejects readIndexBytes, openIndexBlobFile, writeSealedAtomicStat, writeSealedIndexFile, and spiller.append.
+	// Locked vault rejects readIndexBytes, openIndexBlobFile, writeSealedAtomic, writeSealedIndexFile, and spiller.append.
 	if rErr := writeRawFileAtomic(filepath.Join(dir, "stale.lock"), []byte("1")); rErr != nil {
 		t.Fatal(rErr)
 	}

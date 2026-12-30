@@ -195,7 +195,7 @@ func newestParked(dir string) string {
 // warmup.sentinel) or lives out-of-band so ordinary rebuilds and metadata
 // rewrites avoid decoding and rewriting it (imported.gob). Every swap stages it
 // into the replacement directory before parking the live index (#5052).
-var indexState = []string{"deferred", importedFile, "warmup.sentinel", teamEntriesFile, teamSourcesFile, "stats-cache.gob", frictionSidecarFile}
+var indexState = []string{"deferred", importedFile, ingestStateFile, exportStateFile, sessionsIdxFile, "warmup.sentinel", teamEntriesFile, teamSourcesFile, "stats-cache.gob", frictionSidecarFile}
 
 // stageIndexState copies or hard-links indexState entries from srcDir into
 // dstDir without mutating srcDir, so srcDir remains intact if the swap fails.
