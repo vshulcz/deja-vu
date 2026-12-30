@@ -20,7 +20,7 @@ func TestRelevanceTerms(t *testing.T) {
 		{"drops repeats", "release release workflow", []string{"release", "workflow"}},
 		{"lowercases", "Windows RUNNER", []string{"windows", "runner"}},
 		{"punctuation splits", "timeout: exit 137, retry?", []string{"timeout", "exit", "137", "retry"}},
-		{"cyrillic survives", "почему сеть отваливается", []string{"почему", "сеть", "отваливается"}},
+		{"cyrillic survives", "почему база сеть отваливается", []string{"база", "сеть", "отваливается"}},
 		{"cjk expands to bigrams, pure grammar dropped", "装订计数是什么", []string{"装订", "订计", "计数", "数是"}},
 	}
 	for _, c := range cases {
