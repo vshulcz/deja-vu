@@ -487,6 +487,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 	// so the command line is annotated after the fact — the same shape opencode
 	// gets for free from a column.
 	calls := map[string]int{}
+	edits := codexEditCalls{}
 	cwd := knownCWD
 	branchState := seedBranchState
 	if branchState == nil {
@@ -558,6 +559,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 					delete(calls, id)
 				}
 			}
+			edits.truncate(inheritedAt)
 			inheritedAt = -1
 			return
 		}
@@ -590,13 +592,18 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 		}
 		switch pt, _ := payload["type"].(string); pt {
 		case "function_call":
+			from := len(s.Messages)
 			codexCallWithBranch(&s, payload, calls, cwd, t, branchState)
+			edits.note(s.Messages, from, payload)
 			return
 		case "function_call_output", "custom_tool_call_output":
+			edits.settle(s.Messages, payload)
 			codexCallOutputWithBranch(&s, payload, calls, t, branchState)
 			return
 		case "custom_tool_call":
+			from := len(s.Messages)
 			codexCustomCallWithBranch(&s, payload, calls, cwd, t, branchState)
+			edits.note(s.Messages, from, payload)
 			return
 		}
 		role, _ := payload["role"].(string)
@@ -672,6 +679,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 		s.Messages = events.turns
 		sort.SliceStable(s.Messages, func(i, j int) bool { return s.Messages[i].Time.Before(s.Messages[j].Time) })
 	}
+	s.Messages = slices.DeleteFunc(s.Messages, func(m model.Message) bool { return m.Role == codexRefusedEdit })
 	if len(s.Messages) == 0 {
 		// An appended tail of records with a time and no message, such as
 		// thread_settings_applied, still moves Updated: a full read touches
@@ -1434,6 +1442,10 @@ var codexSettlingResumes = resumesUnlessSettling(`_call`, func(m map[string]any)
 				} else {
 					failed = append(failed, id)
 				}
+			} else if codexPatchRefused(out, typ == "custom_tool_call_output") {
+				// No exit code to stamp, but the span stored for the call
+				// has to go.
+				failed = append(failed, id)
 			}
 		}
 	}
@@ -1810,6 +1822,76 @@ func codexPatchText(s *model.Session, body, cwd string, t time.Time) {
 		span = capEditSpan(span)
 		s.Messages = append(s.Messages, model.Message{Role: RoleEdit, Text: f + "\n" + span, Time: t})
 	}
+}
+
+// codexRefusedEdit stands in for the role of a replaced span whose patch was
+// not applied, until the parse is over and the span is dropped: the calls map
+// holds positions in the same slice, so nothing can be cut out before that.
+const codexRefusedEdit = "refused-edit"
+
+// codexEditCalls holds where each call's replaced spans landed, by call_id, so
+// the output that says the patch was not applied can take them back: text a
+// refused patch wanted to replace is still in the file, or never was there.
+type codexEditCalls map[string]codexEditCall
+
+type codexEditCall struct {
+	at []int
+	// patchTool is a call of the apply_patch tool itself, whose exit code is
+	// the patch's. A shell call's belongs to whatever else the command ran.
+	patchTool bool
+}
+
+// note files the spans payload's call appended to msgs from index from on.
+func (e codexEditCalls) note(msgs []model.Message, from int, payload map[string]any) {
+	id, _ := payload["call_id"].(string)
+	if id == "" {
+		return
+	}
+	c := codexEditCall{patchTool: str(payload["name"]) == "apply_patch"}
+	for i := from; i < len(msgs); i++ {
+		if msgs[i].Role == RoleEdit {
+			c.at = append(c.at, i)
+		}
+	}
+	if len(c.at) > 0 {
+		e[id] = c
+	}
+}
+
+// settle marks the spans of the call payload answers when it was refused.
+func (e codexEditCalls) settle(msgs []model.Message, payload map[string]any) {
+	id, _ := payload["call_id"].(string)
+	c, ok := e[id]
+	if !ok {
+		return
+	}
+	delete(e, id)
+	if !codexPatchRefused(textFromContent(payload["output"]), c.patchTool) {
+		return
+	}
+	for _, i := range c.at {
+		msgs[i].Role = codexRefusedEdit
+	}
+}
+
+// truncate forgets the calls whose spans were cut off with msgs[n:].
+func (e codexEditCalls) truncate(n int) {
+	for id, c := range e {
+		if c.at[0] >= n {
+			delete(e, id)
+		}
+	}
+}
+
+// codexPatchRefused reports whether a call's output says its patch was not
+// applied. Codex answers a shell apply_patch it refuses with the refusal
+// alone; any other failure of a shell command may come after the patch went in.
+func codexPatchRefused(out string, patchTool bool) bool {
+	if patchTool {
+		return codexCallFailed(out)
+	}
+	out = strings.TrimSpace(out)
+	return strings.HasPrefix(out, "apply_patch verification failed") || strings.HasPrefix(out, codexPatchRejected)
 }
 
 // codexRoledBefore reports whether a rollout's first offset bytes hold a

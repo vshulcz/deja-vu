@@ -559,6 +559,8 @@ func TestChangesLeaveOutEditsThatFailed(t *testing.T) {
 		rec("session_meta", map[string]any{"id": "s", "cwd": "/w"}),
 		rec("response_item", map[string]any{"type": "custom_tool_call", "call_id": "c1", "name": "apply_patch", "input": patch("bad.go", "NEVER")}),
 		rec("response_item", map[string]any{"type": "custom_tool_call_output", "call_id": "c1", "output": "Exit code: 1\nWall time: 0.1 seconds\nOutput:\napply_patch verification failed: Failed to find expected lines"}),
+		rec("response_item", map[string]any{"type": "custom_tool_call", "call_id": "c5", "name": "apply_patch", "input": patch("declined.go", "NEVER")}),
+		rec("response_item", map[string]any{"type": "custom_tool_call_output", "call_id": "c5", "output": "patch rejected by user"}),
 		rec("response_item", map[string]any{"type": "custom_tool_call", "call_id": "c2", "name": "apply_patch", "input": patch("good.go", "b")}),
 		rec("response_item", map[string]any{"type": "custom_tool_call_output", "call_id": "c2", "output": "Exit code: 0\nWall time: 0.1 seconds\nOutput:\nSuccess. Updated the following files:\nM good.go\n"}),
 		rec("response_item", map[string]any{"type": "custom_tool_call", "call_id": "c4", "name": "apply_patch", "input": patch("echo.go", "d")}),
