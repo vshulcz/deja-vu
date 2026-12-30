@@ -265,7 +265,10 @@ func TestParseShellRevertVariants(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		got := parseShellRevert(tc.cmd)
+		var got []string
+		for _, c := range parseShellRevert(tc.cmd) {
+			got = append(got, c.Path)
+		}
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("parseShellRevert(%q) = %v, want %v", tc.cmd, got, tc.want)
 		}

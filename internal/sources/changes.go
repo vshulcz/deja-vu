@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"path"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +31,11 @@ type Change struct {
 	// call is the tool call that made the change, to drop it when the
 	// harness reports that call failed.
 	call string
+	// git marks a `git add` of Path ("" is every file) or a `git commit`, not
+	// an edit. staged and committed are set on the edits those covered, and
+	// toCommit on a revert that leaves committed edits in place.
+	git                         string
+	staged, committed, toCommit bool
 }
 
 // withoutFailed drops the changes whose tool call came back an error: an
@@ -269,7 +276,7 @@ const (
 type pendingInlineCall struct {
 	kind        pendingInlineKind
 	callID      string
-	revertPaths []string
+	revertPaths []Change
 	isTest      bool
 	editEnd     int
 }
@@ -278,7 +285,7 @@ type claudeChangeTracker struct {
 	out           []Change
 	cwd           string
 	failed        map[string]bool
-	structRevert  map[string][]string
+	structRevert  map[string][]Change
 	structTest    map[string]int
 	inlinePending []pendingInlineCall
 	inlineSeq     int
@@ -394,9 +401,7 @@ func (t *claudeChangeTracker) handleToolResult(p claudeMsgPart) {
 		if rps, ok := t.structRevert[p.toolUseID]; ok {
 			delete(t.structRevert, p.toolUseID)
 			if !p.isErr {
-				for _, rp := range rps {
-					t.out = append(t.out, Change{Path: cleanRepoPath(relTo(t.cwd, rp)), Reverted: true})
-				}
+				t.out = append(t.out, marksIn(t.cwd, rps)...)
 			}
 		}
 		if endIdx, ok := t.structTest[p.toolUseID]; ok {
@@ -416,10 +421,8 @@ func (t *claudeChangeTracker) handleToolResult(p claudeMsgPart) {
 			t.failed[pend.callID] = true
 		}
 	case pendingBash:
-		if len(pend.revertPaths) > 0 && !p.isErr {
-			for _, rp := range pend.revertPaths {
-				t.out = append(t.out, Change{Path: cleanRepoPath(relTo(t.cwd, rp)), Reverted: true})
-			}
+		if !p.isErr {
+			t.out = append(t.out, marksIn(t.cwd, pend.revertPaths)...)
 		}
 		if pend.isTest {
 			t.applyTestResult(pend.editEnd, p.isErr || testOutputFailed(p.text))
@@ -432,7 +435,7 @@ func (t *claudeChangeTracker) handleToolResult(p claudeMsgPart) {
 func claudeChanges(file, id string) []Change {
 	t := claudeChangeTracker{
 		failed:       map[string]bool{},
-		structRevert: map[string][]string{},
+		structRevert: map[string][]Change{},
 		structTest:   map[string]int{},
 	}
 
@@ -502,6 +505,43 @@ func absPath(p string) bool {
 	return strings.HasPrefix(p, "/") || len(p) >= 3 && p[1] == ':' && p[2] == '/'
 }
 
+// marksIn is the marks of a command run in cwd, with paths as edits have them.
+func marksIn(cwd string, marks []Change) []Change {
+	for i := range marks {
+		marks[i].Path = cleanRepoPath(relTo(cwd, marks[i].Path))
+	}
+	return marks
+}
+
+// unreverted is the edits in cs that no later revert threw away.
+func unreverted(cs []Change) []Change {
+	var out []Change
+	added := false
+	for _, c := range cs {
+		switch {
+		case c.Reverted:
+			out = slices.DeleteFunc(out, func(o Change) bool { return o.Path == c.Path && (!c.toCommit || !o.committed) })
+		case c.git == "add":
+			added = true
+			for i, o := range out {
+				// The suffix is for a path given from a subdirectory.
+				if c.Path == "" || strings.HasPrefix(o.Path+"/", c.Path+"/") || strings.HasSuffix(o.Path, "/"+c.Path) {
+					out[i].staged = true
+				}
+			}
+		case c.git == "commit":
+			// With no add seen, the files were staged out of view: any may be in.
+			for i := range out {
+				out[i].committed = out[i].committed || out[i].staged || !added
+			}
+			added = false
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // FinalChanges is what a session's edits came to: an edit that rewrites text
 // an earlier edit put in is folded into that earlier one, so each change reads
 // from the code as it was to the code as the session left it, and files the
@@ -511,20 +551,7 @@ func absPath(p string) bool {
 func FinalChanges(cs []Change) []Change {
 	var kept []Change
 	var keptOrd []int
-	for idx, c := range cs {
-		if c.Reverted {
-			n := 0
-			for i, k := range kept {
-				if k.Path != c.Path {
-					kept[n] = k
-					keptOrd[n] = keptOrd[i]
-					n++
-				}
-			}
-			kept = kept[:n]
-			keptOrd = keptOrd[:n]
-			continue
-		}
+	for idx, c := range unreverted(cs) {
 		if scratchFile(c, cs) {
 			continue
 		}
@@ -841,11 +868,12 @@ func parseGitRestoreRevert(rest []string, addPath func(string)) {
 	}
 }
 
-func parseGitRevert(args []string, addPath func(string)) {
+// gitSubcommand is the subcommand after git's own options, and its arguments.
+func gitSubcommand(args []string) (string, []string) {
 	i := 0
 	for i < len(args) {
 		a := args[i]
-		if a == "-C" || a == "--git-dir" || a == "--work-tree" {
+		if a == "-C" || a == "-c" || a == "--git-dir" || a == "--work-tree" {
 			i += 2
 			continue
 		}
@@ -856,32 +884,73 @@ func parseGitRevert(args []string, addPath func(string)) {
 		break
 	}
 	if i >= len(args) {
-		return
+		return "", nil
 	}
-	sub := args[i]
-	rest := args[i+1:]
-	switch sub {
-	case "checkout":
-		parseGitCheckoutRevert(rest, addPath)
-	case "restore":
-		parseGitRestoreRevert(rest, addPath)
+	return args[i], args[i+1:]
+}
+
+var (
+	gitAllFlag   = regexp.MustCompile(`^-[^-m]*[aAu]|^--(all|update)$`)
+	gitValueFlag = regexp.MustCompile(`^-[^-mFCct]*[mFCct]$|^--(message|file|author|date|fixup|trailer)$`)
+)
+
+// parseGitSave reads what a `git add` or `git commit` covers: an add mark for
+// each path it names, "" for every file or when the path cannot be told.
+func parseGitSave(sub string, rest []string) []Change {
+	var out []Change
+	all := false
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
+		all = all || gitAllFlag.MatchString(a)
+		switch {
+		case sub == "commit" && gitValueFlag.MatchString(a):
+			i++
+			if i < len(rest) && strings.HasPrefix(rest[i], "$(") {
+				i = len(rest) // a heredoc message, which its own quotes may have split
+			}
+		case strings.ContainsAny(a, "*?[$:"):
+			out = append(out, Change{git: "add"})
+		case !strings.HasPrefix(a, "-"):
+			out = append(out, Change{Path: a, git: "add"})
+		}
 	}
+	if all && len(out) == 0 {
+		out = append(out, Change{git: "add"})
+	}
+	if sub == "commit" {
+		out = append(out, Change{git: "commit"})
+	}
+	return out
+}
+
+// namesSource reports whether a checkout or restore names a commit to take the
+// file from, which may be older than what the session committed.
+func namesSource(sub string, rest []string) bool {
+	dash := slicesIndex(rest, "--")
+	for i, a := range rest {
+		if i == dash {
+			break
+		}
+		if sub == "restore" && (a == "-s" || strings.HasPrefix(a, "--source")) ||
+			sub == "checkout" && a != "HEAD" && !strings.HasPrefix(a, "-") && (dash >= 0 || !strings.Contains(a, ".")) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseShellRevert extracts repo file paths explicitly reverted or deleted by
-// shell commands such as `git checkout -- ...`, `git restore ...`, or `rm ...`.
-func parseShellRevert(cmd string) []string {
-	var out []string
-	seen := map[string]bool{}
+// shell commands such as `git checkout -- ...`, `git restore ...`, or `rm ...`,
+// and the `git add` and `git commit` marks between them, in order.
+func parseShellRevert(cmd string) []Change {
+	var out []Change
+	toCommit := false
 	addPath := func(p string) {
 		p = strings.TrimSpace(p)
 		if p == "" || p == "." || p == ".." || strings.HasPrefix(p, "-") {
 			return
 		}
-		if !seen[p] {
-			seen[p] = true
-			out = append(out, p)
-		}
+		out = append(out, Change{Path: p, Reverted: true, toCommit: toCommit})
 	}
 	for _, seg := range splitShellSegments(cmd) {
 		args := stripRedirections(trimShellPrefixes(seg))
@@ -891,9 +960,19 @@ func parseShellRevert(cmd string) []string {
 		bin := path.Base(strings.ReplaceAll(args[0], `\`, "/"))
 		switch bin {
 		case "rm":
+			toCommit = false
 			parseRmRevert(args[1:], addPath)
 		case "git":
-			parseGitRevert(args[1:], addPath)
+			sub, rest := gitSubcommand(args[1:])
+			toCommit = !namesSource(sub, rest)
+			switch sub {
+			case "checkout":
+				parseGitCheckoutRevert(rest, addPath)
+			case "restore":
+				parseGitRestoreRevert(rest, addPath)
+			case "add", "commit":
+				out = append(out, parseGitSave(sub, rest)...)
+			}
 		}
 	}
 	return out
