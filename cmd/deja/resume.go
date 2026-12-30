@@ -752,6 +752,10 @@ func resumeHarnessCommand(s model.Session) (string, string, error) {
 	case "codebuddy":
 		return resumeCodeBuddySession(s)
 	case "qoder":
+		if sources.IsQoderWorkTranscript(s.Path) {
+			short := digest.Short(s.ID)
+			return "", "", fmt.Errorf("session %s is QoderWork's, and deja knows no command that reopens one — `deja show %s` has the conversation", short, short)
+		}
 		// `qodercli -r <uuid>` (docs/registry/qoder.md), from the directory the
 		// transcript records when it is still there.
 		return existingDir(sources.QoderSessionDir(s.Path)), "qodercli -r " + s.ID, nil

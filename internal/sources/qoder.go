@@ -82,6 +82,15 @@ func QoderSidecarFiles() []string {
 	return out
 }
 
+// IsQoderWorkTranscript reports whether p lives under ~/.qoderwork/projects,
+// which belongs to the QoderWork desktop app rather than qodercli's ~/.qoder.
+func IsQoderWorkTranscript(p string) bool {
+	if p == "" {
+		return false
+	}
+	return ingestio.UnderRoot(p, filepath.Join(QoderWorkConfigDir(), "projects"), ".jsonl")
+}
+
 // QoderUnderRoot reports whether a path belongs to this store, so the registry
 // can claim it without stealing a stock Claude transcript or a sibling folder.
 func QoderUnderRoot(p string) bool {
