@@ -23,6 +23,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -773,20 +774,69 @@ func TestRunMCPAndHTTPContextCancel(t *testing.T) {
 	// Verify Server.Cancel and the overdue reply path.
 	srv := newMCPSurface(dir, json.NewEncoder(io.Discard), false, nil)
 	srv.Cancel(nil)
-	prevHandler := mcpHandler
-	mcpHandler = func(_ string, _ rpcRequest) (any, int, string) {
-		time.Sleep(60 * time.Millisecond)
+	inFlightStarted := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseAll := func() { releaseOnce.Do(func() { close(release) }) }
+	restore := setMCPHandler(func(_ string, req rpcRequest) (any, int, string) {
+		if strings.Contains(string(req.Params), `"inflight"`) {
+			select {
+			case inFlightStarted <- struct{}{}:
+			default:
+			}
+			<-release
+		}
 		return toolText("done"), 0, ""
-	}
-	defer func() { mcpHandler = prevHandler }()
+	})
+	defer restore()
 
-	reqCtx, reqCancel := context.WithCancel(t.Context())
-	reqCancel()
 	h := newMCPHTTPHandler(dir, false, "", false, nil)
-	req := httptest.NewRequestWithContext(reqCtx, http.MethodPost, "http://127.0.0.1:8788/mcp",
-		strings.NewReader(`{"jsonrpc":"2.0","id":77,"method":"tools/call","params":{"name":"deja","arguments":{"mode":"orient"}}}`))
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	if wh, ok := h.(interface{ WaitWorkers() }); ok {
+		defer wh.WaitWorkers()
+	}
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	defer releaseAll()
+	inFlightCtx, inFlightCancel := context.WithCancel(t.Context())
+	defer inFlightCancel()
+	inFlightReq, err := http.NewRequestWithContext(inFlightCtx, http.MethodPost, ts.URL+"/mcp",
+		strings.NewReader(`{"jsonrpc":"2.0","id":78,"method":"tools/call","params":{"name":"deja","arguments":{"mode":"orient","note":"inflight"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		resp, doErr := ts.Client().Do(inFlightReq)
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		errCh <- doErr
+	}()
+	select {
+	case <-inFlightStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight handler did not start")
+	}
+	inFlightCancel()
+	select {
+	case doErr := <-errCh:
+		if doErr == nil {
+			t.Fatal("cancelled in-flight HTTP request succeeded; want error")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled in-flight HTTP request did not return")
+	}
+	releaseAll()
+
+	// Send pre-cancelled requests right before deferred worker drain and handler restore run.
+	for i := range 20 {
+		reqCtx, reqCancel := context.WithCancel(t.Context())
+		reqCancel()
+		req := httptest.NewRequestWithContext(reqCtx, http.MethodPost, "http://127.0.0.1:8788/mcp",
+			strings.NewReader(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"deja","arguments":{"mode":"orient","n":%d}}}`, 100+i, i)))
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+	}
 }
 
 // Hosts that honour the field (copilot, behind --allow-all-mcp-server-instructions)
@@ -1070,8 +1120,7 @@ type servedHandler struct {
 func (h *servedHandler) install(t *testing.T) {
 	t.Helper()
 	h.done = make(chan string, 16)
-	saved := mcpHandler
-	mcpHandler = func(dir string, req rpcRequest) (any, int, string) {
+	restore := setMCPHandler(func(dir string, req rpcRequest) (any, int, string) {
 		if req.Method != "tools/call" {
 			return handleMCP(dir, req)
 		}
@@ -1093,8 +1142,8 @@ func (h *servedHandler) install(t *testing.T) {
 		}
 		defer func() { h.done <- q }()
 		return toolText(page), 0, ""
-	}
-	t.Cleanup(func() { mcpHandler = saved })
+	})
+	t.Cleanup(restore)
 }
 
 // runPastDeadline sends q, takes the wait note, lets the work finish and

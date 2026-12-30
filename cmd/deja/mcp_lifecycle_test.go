@@ -90,9 +90,7 @@ func TestMCPServerSnapshotsWorkspaceAcrossMidFlightDrift(t *testing.T) {
 	gotCWD := make(chan string, 1)
 	var calls atomic.Int64
 
-	prevHandler := mcpHandler
-	t.Cleanup(func() { mcpHandler = prevHandler })
-	mcpHandler = func(_ string, _ rpcRequest) (any, int, string) {
+	restore := setMCPHandler(func(_ string, _ rpcRequest) (any, int, string) {
 		n := calls.Add(1)
 		if n == 1 {
 			close(entered)
@@ -105,7 +103,8 @@ func TestMCPServerSnapshotsWorkspaceAcrossMidFlightDrift(t *testing.T) {
 			gotCWD <- cwd
 		}
 		return toolText(cwd), 0, ""
-	}
+	})
+	t.Cleanup(restore)
 
 	srv := newMCPSurface(t.TempDir(), json.NewEncoder(io.Discard), false, nil)
 	params := json.RawMessage(`{"name":"deja","arguments":{"mode":"recall","query":"drift"}}`)

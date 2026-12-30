@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -54,7 +55,29 @@ func mcpDurationFrom(v string, def time.Duration) time.Duration {
 }
 
 // mcpHandler answers one request. A variable so tests can make one slow.
-var mcpHandler = handleMCP
+var (
+	mcpHandlerMu sync.RWMutex
+	mcpHandler   = handleMCP
+)
+
+func getMCPHandler() func(string, mcpserver.Request) (any, int, string) {
+	mcpHandlerMu.RLock()
+	h := mcpHandler
+	mcpHandlerMu.RUnlock()
+	return h
+}
+
+func setMCPHandler(fn func(string, mcpserver.Request) (any, int, string)) func() {
+	mcpHandlerMu.Lock()
+	prev := mcpHandler
+	mcpHandler = fn
+	mcpHandlerMu.Unlock()
+	return func() {
+		mcpHandlerMu.Lock()
+		mcpHandler = prev
+		mcpHandlerMu.Unlock()
+	}
+}
 
 // newMCPSurface builds the dispatch server for one session: the handler that
 // answers requests — deja's tool, or the profile's context_search when
@@ -75,7 +98,7 @@ func newMCPSurface(dir string, enc *json.Encoder, contextOnly bool, idle *idleRe
 					res, code, msg = handleContextMCP(dir, req)
 					return
 				}
-				res, code, msg = mcpHandler(dir, req)
+				res, code, msg = getMCPHandler()(dir, req)
 			}
 			withMCPClientSession(mcpSessionOf(req), func() {
 				if sc, ok := req.Scope.(mcpSessionScope); ok && sc.cwdCaptured {

@@ -205,8 +205,9 @@ func serveMCPHTTPUntil(dir, addr string, contextOnly bool, stop <-chan struct{})
 	idle := startMCPIdle()
 	defer idle.stop()
 
+	handler := newMCPHTTPHandler(dir, contextOnly, token, false, idle)
 	httpSrv := &http.Server{
-		Handler:           newMCPHTTPHandler(dir, contextOnly, token, false, idle),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -215,8 +216,15 @@ func serveMCPHTTPUntil(dir, addr string, contextOnly bool, stop <-chan struct{})
 		errCh <- httpSrv.Serve(ln)
 	}()
 
+	waitWorkers := func() {
+		if wh, ok := handler.(interface{ WaitWorkers() }); ok {
+			wh.WaitWorkers()
+		}
+	}
+
 	select {
 	case err := <-errCh:
+		waitWorkers()
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
@@ -225,6 +233,7 @@ func serveMCPHTTPUntil(dir, addr string, contextOnly bool, stop <-chan struct{})
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(shutCtx)
+		waitWorkers()
 		return nil
 	}
 }
@@ -312,11 +321,24 @@ func (s *mcpHTTPSessionStore) delete(id string) bool {
 	return true
 }
 
+type mcpHTTPHandler struct {
+	http.Handler
+	srv *mcpserver.Server
+}
+
+func (h *mcpHTTPHandler) WaitWorkers() {
+	if h != nil && h.srv != nil {
+		h.srv.WaitWorkers()
+	}
+}
+
 func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bool, idle *idleRelease) http.Handler {
 	store := newMCPHTTPSessionStore()
 	srv := newMCPSurface(dir, json.NewEncoder(io.Discard), contextOnly, idle)
 
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return &mcpHTTPHandler{
+		srv: srv,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "/mcp" {
 			http.NotFound(w, r)
 			return
@@ -360,7 +382,8 @@ func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bo
 			w.Header().Set("Allow", "POST, DELETE")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
-	})
+		}),
+	}
 }
 
 func mcpHTTPAllowedRequestWithOpts(w http.ResponseWriter, r *http.Request, token string, unixSocket bool) bool {
