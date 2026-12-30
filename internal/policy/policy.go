@@ -315,10 +315,11 @@ func (p Policy) AllowsEgress(project string) bool {
 	return true
 }
 
-// consultedOrigin reports whether a rule key is one Origin can produce. Rules
-// are keyed by origin; a project name looks like a rule and is not one.
+// consultedOrigin reports whether a rule key is one Origin can produce, or
+// the "*" fallback. Rules are keyed by origin; a project name looks like a rule
+// and is not one.
 func consultedOrigin(origin string) bool {
-	return origin == "local" || origin == "repo" || strings.HasPrefix(origin, model.RepoOriginPrefix) || origin == "imported" || model.IsImportedProject(origin)
+	return origin == "*" || origin == "local" || origin == "repo" || strings.HasPrefix(origin, model.RepoOriginPrefix) || origin == "imported" || model.IsImportedProject(origin)
 }
 
 // Describe names the active rule set for receipts and `deja log`, so the
