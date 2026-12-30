@@ -1039,7 +1039,6 @@ func (a *relevanceAcc) candidateBounds(p int32, long bool, sumWords, nWords floa
 }
 
 func (a *relevanceAcc) candidateMessageBounds(s *sessionCredit, b *sessionBounds, meta *SessionMeta, exactSingle bool) (scLo, scHi, fLo, fHi float64) {
-	scLo, scHi = s.score, s.score
 	fLo, fHi = s.focus, s.focus
 	tailWeight := 0.25
 	if a.queryTerms >= 4 && meta.Counted > 64 {
