@@ -30,10 +30,21 @@ var recallDecisionPivotCues = []string{
 	"decision:",
 	"decided to use ",
 	"we moved to ",
+	"actually, we ",
+	"ended up using ",
+	"ended up with ",
+	"settled on ",
+	"reverted ",
+	"rolled back ",
+	"went with ",
 	"перешли на ",
 	"заменили ",
 	"вместо ",
 	"решили использовать ",
+	"в итоге ",
+	"остановились на ",
+	"откатили ",
+	"вернули ",
 }
 
 func hasRecallDecisionPivot(s string) bool {
@@ -49,81 +60,115 @@ func hasRecallDecisionPivot(s string) bool {
 	return false
 }
 
-func attachAnswerFromSession(h *search.Hit, full model.Session, queryText, matchedUser string) {
+func attachAnswerFromSession(h *search.Hit, full model.Session, queryText, anchor string) {
+	anchorIdx := -1
 	for mi, m := range full.Messages {
-		if m.Role != "user" || m.Text != matchedUser {
+		if m.Text != anchor {
 			continue
 		}
-		origAns := search.AnswerAfter(full.Messages, mi)
-		about := contentWords(queryText)
-		for w := range contentWords(matchedUser) {
-			about[w] = true
+		if m.Role == "user" {
+			anchorIdx = mi
+			break
 		}
-		for w := range contentWords(origAns) {
-			about[w] = true
+		if m.Role == "assistant" && anchorIdx < 0 {
+			anchorIdx = mi
 		}
-		pivAns := ""
-		sawLaterUser := false
-		limit := min(len(full.Messages), mi+64)
-		for mj := mi + 1; mj < limit; mj++ {
-			msg := full.Messages[mj]
-			if msg.Role == "user" {
-				sawLaterUser = true
-				continue
-			}
-			if !sawLaterUser || msg.Role != "assistant" || !hasRecallDecisionPivot(msg.Text) {
-				continue
-			}
-			if len(about) > 0 && !sharesAWord(contentWords(msg.Text), about) {
-				continue
-			}
-			if cand := search.DecisionText(msg.Text); cand != "" {
-				pivAns = cand
-			}
+	}
+	if anchorIdx < 0 {
+		return
+	}
+	anchorIsAssistant := full.Messages[anchorIdx].Role == "assistant"
+	turnStart := anchorIdx
+	if anchorIsAssistant {
+		for turnStart > 0 && full.Messages[turnStart].Role != "user" {
+			turnStart--
 		}
-		if pivAns != "" {
-			if slices.ContainsFunc(h.Snippets, func(sn string) bool { return strings.Contains(sn, pivAns) }) {
-				break
-			}
-			replaced := false
-			if origAns != "" {
-				for k, sn := range h.Snippets {
-					if strings.HasPrefix(sn, search.UserRuleLabel) {
-						continue
-					}
-					plain := strings.TrimPrefix(sn, "→ ")
-					if strings.Contains(sn, origAns) || (plain != "" && strings.Contains(origAns, plain)) {
-						h.Snippets[k] = "→ " + pivAns
-						replaced = true
-						break
-					}
+		if full.Messages[turnStart].Role != "user" {
+			turnStart = anchorIdx
+		}
+	}
+	var origAns string
+	if anchorIsAssistant {
+		origAns = search.DecisionText(full.Messages[anchorIdx].Text)
+	} else {
+		origAns = search.AnswerAfter(full.Messages, turnStart)
+	}
+	about := contentWords(queryText)
+	for w := range contentWords(full.Messages[turnStart].Text) {
+		about[w] = true
+	}
+	for w := range contentWords(anchor) {
+		about[w] = true
+	}
+	for w := range contentWords(origAns) {
+		about[w] = true
+	}
+	pivAns := ""
+	sawLaterUser := false
+	limit := min(len(full.Messages), anchorIdx+64)
+	for mj := anchorIdx + 1; mj < limit; mj++ {
+		msg := full.Messages[mj]
+		if msg.Role == "user" {
+			sawLaterUser = true
+			continue
+		}
+		if (!sawLaterUser && !anchorIsAssistant) || msg.Role != "assistant" || !hasRecallDecisionPivot(msg.Text) {
+			continue
+		}
+		if len(about) > 0 && !sharesAWord(contentWords(msg.Text), about) {
+			continue
+		}
+		if cand := search.DecisionText(msg.Text); cand != "" {
+			pivAns = cand
+		}
+	}
+	if pivAns != "" {
+		if slices.ContainsFunc(h.Snippets, func(sn string) bool { return strings.Contains(sn, pivAns) }) {
+			return
+		}
+		replaced := false
+		if origAns != "" || anchorIsAssistant {
+			for k, sn := range h.Snippets {
+				if strings.HasPrefix(sn, search.UserRuleLabel) {
+					continue
+				}
+				plain := strings.TrimPrefix(sn, "→ ")
+				if (origAns != "" && (strings.Contains(sn, origAns) || (plain != "" && strings.Contains(origAns, plain)))) ||
+					(anchorIsAssistant && strings.Contains(sn, anchor)) {
+					h.Snippets[k] = "→ " + pivAns
+					replaced = true
+					break
 				}
 			}
-			if !replaced {
-				if len(h.Snippets) < 3 {
-					h.Snippets = append(h.Snippets, "→ "+pivAns)
-				} else if last := len(h.Snippets) - 1; !strings.HasPrefix(h.Snippets[last], search.UserRuleLabel) {
-					h.Snippets[last] = "→ " + pivAns
-				}
-			}
-		} else if origAns != "" && len(h.Snippets) < 3 {
-			h.Snippets = append(h.Snippets, "→ "+origAns)
 		}
-		break
+		if !replaced {
+			if len(h.Snippets) < 3 {
+				h.Snippets = append(h.Snippets, "→ "+pivAns)
+			} else if last := len(h.Snippets) - 1; !strings.HasPrefix(h.Snippets[last], search.UserRuleLabel) {
+				h.Snippets[last] = "→ " + pivAns
+			}
+		}
+	} else if !anchorIsAssistant && origAns != "" && len(h.Snippets) < 3 {
+		h.Snippets = append(h.Snippets, "→ "+origAns)
 	}
 }
 
-func findMatchedUserMessage(h *search.Hit) string {
+func findMatchedAnchorMessage(h *search.Hit) string {
 	quoted := h.QuotedMessages()
 	if len(quoted) > 0 {
 		for _, m := range h.Session.Messages {
-			if m.Role == "user" && slices.Contains(quoted, m.Text) {
+			if m.Role == "user" && !digest.IsCompactionSummary(m.Text) && slices.Contains(quoted, m.Text) {
+				return m.Text
+			}
+		}
+		for _, m := range h.Session.Messages {
+			if m.Role == "assistant" && !digest.IsCompactionSummary(m.Text) && slices.Contains(quoted, m.Text) {
 				return m.Text
 			}
 		}
 	}
 	for _, m := range h.Session.Messages {
-		if m.Role == "user" {
+		if m.Role == "user" && !digest.IsCompactionSummary(m.Text) {
 			return m.Text
 		}
 	}
@@ -139,8 +184,8 @@ func findMatchedUserMessage(h *search.Hit) string {
 // session is read back and the reply carried along.
 func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 	type pending struct {
-		hitIdx      int
-		matchedUser string
+		hitIdx int
+		anchor string
 	}
 	roles := map[string]bool{
 		"user":               true,
@@ -158,15 +203,15 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 		if len(h.Snippets) == 0 || len(h.Snippets) > 3 {
 			continue
 		}
-		matchedUser := findMatchedUserMessage(h)
-		if matchedUser == "" {
+		anchor := findMatchedAnchorMessage(h)
+		if anchor == "" {
 			continue
 		}
 		if h.Session.Held == 0 || h.Session.Held > 256 || len(h.Session.Messages) > 256 {
-			ep, ok, err := index.FindForRecallConclusions(dir, h.Session, []string{matchedUser}, 1, false, roles)
+			ep, ok, err := index.FindForRecallEpisodeWindow(dir, h.Session, []string{anchor}, 1, 64, false, roles)
 			if err == nil && ok {
 				ep = cutSession(ep, o)
-				attachAnswerFromSession(h, ep, o.Query, matchedUser)
+				attachAnswerFromSession(h, ep, o.Query, anchor)
 				continue
 			}
 		}
@@ -175,7 +220,7 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 			seen[id.Key()] = true
 			want = append(want, id)
 		}
-		pend = append(pend, pending{hitIdx: i, matchedUser: matchedUser})
+		pend = append(pend, pending{hitIdx: i, anchor: anchor})
 	}
 	if len(want) == 0 {
 		return
@@ -195,7 +240,7 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 			continue
 		}
 		full = cutSession(full, o)
-		attachAnswerFromSession(h, full, o.Query, p.matchedUser)
+		attachAnswerFromSession(h, full, o.Query, p.anchor)
 	}
 }
 
@@ -282,7 +327,8 @@ func userTurns(s model.Session) int {
 }
 
 // episodeAround is the part of a session around the messages a hit quoted: for
-// each, the user turn it sits in, through to the next user turn. Nothing when
+// each, the user turn it sits in through to the next user turn, plus later
+// turns within 64 messages that carry a related decision pivot. Nothing when
 // none of them is in the session.
 func episodeAround(whole model.Session, quoted []string) model.Session {
 	want := make(map[string]bool, len(quoted))
@@ -305,8 +351,36 @@ func episodeAround(whole model.Session, quoted []string) model.Session {
 		for end < len(ms) && ms[end].Role != "user" {
 			end++
 		}
+		epWords := map[string]bool{}
 		for j := start; j < end; j++ {
 			keep[j] = true
+			for w := range contentWords(ms[j].Text) {
+				epWords[w] = true
+			}
+		}
+		limit := min(len(ms), end+64)
+		for tStart := end; tStart < limit; {
+			tEnd := tStart + 1
+			for tEnd < len(ms) && ms[tEnd].Role != "user" {
+				tEnd++
+			}
+			hasPivot := false
+			for j := tStart; j < tEnd; j++ {
+				msg := ms[j]
+				if msg.Role != "assistant" || !hasRecallDecisionPivot(msg.Text) {
+					continue
+				}
+				if len(epWords) == 0 || sharesAWord(contentWords(msg.Text), epWords) {
+					hasPivot = true
+					break
+				}
+			}
+			if hasPivot {
+				for j := tStart; j < tEnd; j++ {
+					keep[j] = true
+				}
+			}
+			tStart = tEnd
 		}
 	}
 	ep := whole

@@ -1982,6 +1982,8 @@ var expSyntaxStopwords = map[string]bool{
 	"details": true, "option": true, "options": true, "setting": true, "settings": true,
 	"param": true, "params": true, "default": true, "defaults": true, "total": true,
 	"count": true, "size": true, "version": true, "mode": true, "kind": true,
+	"now": true, "safety": true, "simplicity": true, "clarity": true,
+	"avoid": true, "prevent": true, "keep": true, "make": true, "testing": true,
 	"type": true, "types": true, "list": true, "lists": true,
 	"next": true, "previous": true, "other": true, "same": true, "different": true,
 	"every": true, "each": true, "either": true, "neither": true, "both": true,

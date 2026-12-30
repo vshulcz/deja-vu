@@ -88,20 +88,39 @@ const (
 )
 
 var (
-	carryCloseCmdRE  = regexp.MustCompile(`gh\s+(?:pr\s+merge|issue\s+close|pr\s+close)(?:\s|$)`)
-	carryCmdNumRE    = regexp.MustCompile(`(?:^|[\s#"'(])(\d{2,6})(?:$|[\s;"')])`)
-	carryUserNumRE   = regexp.MustCompile(`(?:^|[^\p{N}/.])#?(\d{3,6})(?:$|[^\p{N}/.%])`)
-	carryUserCloseRE = regexp.MustCompile(`(?i)` + carryLB + `(смержил\p{L}*|вмержил\p{L}*|смерджил\p{L}*|влил\p{L}*|закрыл\p{L}*|merged|closed)` + carryRB)
-	carryWaitMeRE    = regexp.MustCompile(`(?i)(мерж|мердж|merge|апрув|approv|добро|отмашк|твоего|твоё|твое|на тебя|за тобой)`)
-	carryCIWaitRE    = regexp.MustCompile(`(?i)(` + carryLB + `(ci|чек\p{L}*|зелён\p{L}*|зелен\p{L}*|сборк\p{L}*|джоб\p{L}*)` + carryRB + `|\b(checks?|build|jobs?)\b)`)
-	carryLinksRE     = regexp.MustCompile(`(?:closes|closed|fixes|fixed|resolves|resolved|закрывает|закрыл\p{L}*|чинит|починил\p{L}*|исправляет|исправил\p{L}*)\s+(?:(?:issue|ишью|задач\p{L}*)\s+)?#(\d{2,6})`)
-	carryLongWordRE  = regexp.MustCompile(`[\p{L}\p{N}_]{6,}`)
-	carrySpaces      = strings.NewReplacer(" ", " ", " ", " ")
+	carryCloseCmdRE       = regexp.MustCompile(`\bgh\s+(?:pr\s+merge|issue\s+close|pr\s+close)(?:\s|$)`)
+	carryCloseAPIMergeRE  = regexp.MustCompile(`\bgh\s+api\b.*?/pulls/(\d{1,6})/merge\b`)
+	carryForLoopRE        = regexp.MustCompile(`^\s*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;]+)`)
+	carryHashRefRE        = regexp.MustCompile(`(?:[\w.-]+/[\w.-]+)?#(\d{1,6})$`)
+	carryURLRefRE         = regexp.MustCompile(`/(?:pull|issues)/(\d{1,6})(?:$|[/\s?#;"')])`)
+	carryBareNumRE        = regexp.MustCompile(`^\d{2,6}$`)
+	carryUserNumRE        = regexp.MustCompile(`(?:^|[^\p{N}/.])#?(\d{3,6})(?:$|[^\p{N}/.%])`)
+	carryUserCloseRE      = regexp.MustCompile(`(?i)` + carryLB + `(смержил\p{L}*|вмержил\p{L}*|смерджил\p{L}*|влил\p{L}*|закрыл\p{L}*|merged|closed)` + carryRB)
+	carryWaitMeRE         = regexp.MustCompile(`(?i)(мерж|мердж|merge|апрув|approv|добро|отмашк|твоего|твоё|твое|на тебя|за тобой)`)
+	carryCIWaitRE         = regexp.MustCompile(`(?i)(` + carryLB + `(ci|чек\p{L}*|зелён\p{L}*|зелен\p{L}*|сборк\p{L}*|джоб\p{L}*)` + carryRB + `|\b(checks?|build|jobs?)\b)`)
+	carryLinksRE          = regexp.MustCompile(`(?:closes|closed|fixes|fixed|resolves|resolved|закрывает|закрыл\p{L}*|чинит|починил\p{L}*|исправляет|исправил\p{L}*)\s+(?:(?:issue|ишью|задач\p{L}*)\s+)?#(\d{2,6})`)
+	carryLongWordRE       = regexp.MustCompile(`[\p{L}\p{N}_]{6,}`)
+	carryToolOutputFailRE = regexp.MustCompile(`(?im)(?:^|\b)(?:exit(?:_code)?\s*[:=]\s*[1-9]\d*\b|graphql:\s+\S|http\s+[45]\d\d\b|pull request .* is not mergeable\b|failed to (?:merge|close|delete|run)\b)`)
+	carrySpaces           = strings.NewReplacer(" ", " ", " ", " ")
 )
 
+func isFailedCarryToolOutput(text string) bool {
+	return sources.RunOutputVerdict(text) == "failed" ||
+		extractAsyncExitVerdictFromOutput(text) == "failed" ||
+		carryToolOutputFailRE.MatchString(text)
+}
+
+var carryCloseValueFlags = map[string]bool{
+	"-b": true, "--body": true, "-F": true, "--body-file": true,
+	"-c": true, "--comment": true, "-r": true, "--reason": true,
+	"-R": true, "--repo": true, "-t": true, "--subject": true,
+	"--author-email": true, "--match-head-commit": true, "--hostname": true,
+}
+
 type carryEvent struct {
-	kind byte // 'u' user, 'a' assistant, 't' command
-	text string
+	kind   byte // 'u' user, 'a' assistant, 't' command
+	text   string
+	failed bool
 }
 
 type carryItem struct {
@@ -123,6 +142,7 @@ func ExtractCarry(messages []model.Message, prev []model.ContextCarry) []model.C
 	var ev []carryEvent
 	scanned := 0
 	turns := 0
+	nextOutFailed := false
 	for _, m := range slices.Backward(messages) {
 		scanned += len(m.Text)
 		if scanned > maxContextScanBytes || turns >= maxCarryScanTurns {
@@ -133,21 +153,162 @@ func ExtractCarry(messages []model.Message, prev []model.ContextCarry) []model.C
 		if isHostSummary(m) {
 			break
 		}
+		if m.Role == sources.RoleToolOutput {
+			if isFailedCarryToolOutput(m.Text) {
+				nextOutFailed = true
+			}
+			continue
+		}
 		var kind byte
+		failed := false
 		switch {
 		case m.Role == "assistant":
 			kind = 'a'
+			nextOutFailed = false
 		case m.Role == sources.RoleCommand:
 			kind = 't'
+			failed = commandOutcome(m.Text) == "failed" || nextOutFailed
+			nextOutFailed = false
 		case m.Role == "user" && !IsAgentArtifact(text):
 			kind = 'u'
+			nextOutFailed = false
 		default:
+			nextOutFailed = false
 			continue
 		}
-		ev = append(ev, carryEvent{kind: kind, text: carrySpaces.Replace(m.Text)})
+		ev = append(ev, carryEvent{kind: kind, text: carrySpaces.Replace(m.Text), failed: failed})
 	}
 	slices.Reverse(ev)
 	return carryBuild(ev, prev)
+}
+
+func splitCarryShellClauses(line string) []string {
+	var out []string
+	var cur strings.Builder
+	var quote byte
+	escaped := false
+	flush := func() {
+		if seg := strings.TrimSpace(cur.String()); seg != "" {
+			out = append(out, seg)
+		}
+		cur.Reset()
+	}
+	for i := 0; i < len(line); i++ {
+		ch := line[i]
+		if escaped {
+			cur.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if quote == '\'' {
+			cur.WriteByte(ch)
+			if ch == '\'' {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\\' {
+			cur.WriteByte(ch)
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			cur.WriteByte(ch)
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' || ch == '`' {
+			quote = ch
+			cur.WriteByte(ch)
+			continue
+		}
+		if (ch == '&' && i+1 < len(line) && line[i+1] == '&') || (ch == '|' && i+1 < len(line) && line[i+1] == '|') {
+			flush()
+			i++
+			continue
+		}
+		if ch == ';' || ch == '|' {
+			flush()
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+	flush()
+	return out
+}
+
+func carryClosedNumsFromCommandLine(line string) []int {
+	if commandOutcome(line) == "failed" {
+		return nil
+	}
+	var out []int
+	forVars := map[string][]int{}
+	for _, clause := range splitCarryShellClauses(line) {
+		low := strings.ToLower(strings.TrimSpace(clause))
+		if strings.HasPrefix(low, "echo ") {
+			continue
+		}
+		if fm := carryForLoopRE.FindStringSubmatch(clause); len(fm) == 3 {
+			var nums []int
+			for tok := range strings.FieldsSeq(fm[2]) {
+				clean := strings.Trim(tok, "\"'`,;)")
+				if carryBareNumRE.MatchString(clean) {
+					nums = append(nums, atoiCarry(clean))
+				}
+			}
+			if len(nums) > 0 {
+				forVars[fm[1]] = nums
+			}
+			continue
+		}
+		if apiMatches := carryCloseAPIMergeRE.FindAllStringSubmatch(clause, -1); len(apiMatches) > 0 {
+			for _, am := range apiMatches {
+				out = append(out, atoiCarry(am[1]))
+			}
+			continue
+		}
+		loc := carryCloseCmdRE.FindStringIndex(clause)
+		if loc == nil {
+			continue
+		}
+		fields := strings.Fields(clause[loc[1]:])
+		skipNext := false
+		for _, tok := range fields {
+			if skipNext {
+				skipNext = false
+				continue
+			}
+			if strings.HasPrefix(tok, "-") {
+				if !strings.Contains(tok, "=") && carryCloseValueFlags[tok] {
+					skipNext = true
+				}
+				continue
+			}
+			clean := strings.Trim(tok, "\"'`,;()[]")
+			if clean == "" {
+				continue
+			}
+			if name, ok := strings.CutPrefix(clean, "$"); ok {
+				name = strings.TrimSuffix(strings.TrimPrefix(name, "{"), "}")
+				out = append(out, forVars[name]...)
+				continue
+			}
+			if um := carryURLRefRE.FindStringSubmatch(clean); len(um) == 2 {
+				out = append(out, atoiCarry(um[1]))
+				continue
+			}
+			if hm := carryHashRefRE.FindStringSubmatch(clean); len(hm) == 2 {
+				out = append(out, atoiCarry(hm[1]))
+				continue
+			}
+			if carryBareNumRE.MatchString(clean) {
+				out = append(out, atoiCarry(clean))
+			}
+		}
+	}
+	return out
 }
 
 func carryBuild(ev []carryEvent, prev []model.ContextCarry) []model.ContextCarry {
@@ -167,11 +328,12 @@ func carryBuild(ev []carryEvent, prev []model.ContextCarry) []model.ContextCarry
 			maps.Copy(closedBy, carryIssuePRPairs(carryBNorm(e.text)))
 		}
 		if e.kind == 't' {
+			if e.failed {
+				continue
+			}
 			for line := range strings.SplitSeq(e.text, "\n") {
-				if carryCloseCmdRE.MatchString(line) { // "for n in 12 34; do gh pr merge $n" too
-					for _, m := range carryCmdNumRE.FindAllStringSubmatch(line, -1) {
-						closeAt(atoiCarry(m[1]), j)
-					}
+				for _, n := range carryClosedNumsFromCommandLine(line) {
+					closeAt(n, j)
 				}
 			}
 			continue

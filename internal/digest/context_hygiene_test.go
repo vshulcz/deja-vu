@@ -177,6 +177,104 @@ func TestDeadEndsFilterPollingAndMergeCarryForward(t *testing.T) {
 	}
 }
 
+func TestExtractCarryCommandClosuresScopedAndOutcomeAware(t *testing.T) {
+	cases := []struct {
+		name string
+		msgs []model.Message
+		prev []model.ContextCarry
+		want []string
+	}{
+		{
+			name: "failed exit code does not close",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "gh pr merge 7072 --author-email bad@example.com -> exit 1"},
+			},
+			prev: []model.ContextCarry{{Kind: "open", Key: "#7072", Text: "PR #7072 waiting for merge"}},
+			want: []string{"#7072"},
+		},
+		{
+			name: "failed tool output verdict does not close",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "gh pr merge 7072 --squash"},
+				{Role: sources.RoleToolOutput, Text: "exit_code: 1\nGraphQL: Invalid email address"},
+			},
+			prev: []model.ContextCarry{{Kind: "open", Key: "#7072", Text: "PR #7072 waiting for merge"}},
+			want: []string{"#7072"},
+		},
+		{
+			name: "unrelated chained clause number stays open",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "cd /tmp/work-7010 && gh pr merge 7072 --squash"},
+			},
+			prev: []model.ContextCarry{
+				{Kind: "open", Key: "#7010", Text: "PR #7010 waiting for author changes"},
+				{Kind: "open", Key: "#7072", Text: "PR #7072 waiting for merge"},
+			},
+			want: []string{"#7010"},
+		},
+		{
+			name: "gh api pulls merge closes exact PR",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "gh api -X PUT repos/acme/app/pulls/7073/merge"},
+			},
+			prev: []model.ContextCarry{{Kind: "open", Key: "#7073", Text: "PR #7073 waiting for merge"}},
+			want: nil,
+		},
+		{
+			name: "for loop merges both PRs",
+			msgs: []model.Message{
+				{Role: sources.RoleCommand, Text: "for n in 12 34; do gh pr merge $n --squash; done"},
+			},
+			prev: []model.ContextCarry{
+				{Kind: "open", Key: "#12", Text: "PR #12 waiting"},
+				{Kind: "open", Key: "#34", Text: "PR #34 waiting"},
+			},
+			want: nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ExtractCarry(tc.msgs, tc.prev)
+			var keys []string
+			for _, item := range got {
+				keys = append(keys, item.Key)
+			}
+			if strings.Join(keys, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("keys = %v, want %v (items=%+v)", keys, tc.want, got)
+			}
+		})
+	}
+}
+
+func TestDeadEndsActionableClausesAndMergeDeadEndsAsync(t *testing.T) {
+	got := actionableAndClauses("git checkout main && git pull --ff-only origin main && gh pr checks 42 && echo done")
+	if len(got) != 1 || got[0] != "git pull --ff-only origin main" {
+		t.Fatalf("actionableAndClauses = %q, want [git pull --ff-only origin main]", got)
+	}
+	roOnly := actionableAndClauses("gh pr checks 42")
+	if len(roOnly) != 1 || roOnly[0] != "gh pr checks 42" {
+		t.Fatalf("readonly-only actionableAndClauses = %q, want [gh pr checks 42]", roOnly)
+	}
+
+	t0 := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	prev := []model.ContextFact{
+		{Text: "Failed: cd /tmp/wt && go test -run TestFoo ./pkg/a && echo done -> exit 1"},
+		{Text: "Failed: go test ./pkg/other -> exit 1"},
+	}
+	tail := model.Session{
+		Messages: []model.Message{
+			{Role: sources.RoleCommand, Text: "python3 /tmp/agent_job.py run --cwd /tmp/wt -- go test ./pkg/a", Time: t0},
+			{Role: sources.RoleToolOutput, Text: `{"job_id":"job-0001","status":"running"}`, Time: t0.Add(time.Second)},
+			{Role: sources.RoleCommand, Text: "python3 /tmp/agent_job.py wait job-0001", Time: t0.Add(2 * time.Second)},
+			{Role: sources.RoleToolOutput, Text: `{"job_id":"job-0001","status":"exited","exit_code":0}`, Time: t0.Add(3 * time.Second)},
+		},
+	}
+	merged := MergeDeadEnds(prev, nil, tail)
+	if len(merged) != 1 || !strings.Contains(merged[0].Text, "./pkg/other") {
+		t.Fatalf("MergeDeadEnds = %+v, want only ./pkg/other after async broader pass", merged)
+	}
+}
+
 func TestExtractStandingRulesRejectsHarnessDirectives(t *testing.T) {
 	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
 	prev := []model.ContextFact{

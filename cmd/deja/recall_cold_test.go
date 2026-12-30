@@ -377,3 +377,53 @@ func TestAttachAnswersMarathonSkipsMiddleInflation(t *testing.T) {
 		}
 	}
 }
+
+func TestAttachAnswersAndEpisodeAroundSupersedesAcrossTurns(t *testing.T) {
+	if !hasRecallDecisionPivot("We ended up using pg-boss for retries.") ||
+		!hasRecallDecisionPivot("В итоге остановились на pg-boss.") {
+		t.Fatal("expected expanded EN/RU pivot cues to match")
+	}
+
+	baseTime := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	anchor := "Initial fix: retry webhook jobs with bullmq backoff."
+	full := model.Session{
+		Harness: "claude",
+		ID:      "sup-01",
+		Messages: []model.Message{
+			{Role: "user", Text: "fix webhook job retries", Time: baseTime},
+			{Role: "assistant", Text: anchor, Time: baseTime.Add(time.Minute)},
+			{Role: "user", Text: "status check", Time: baseTime.Add(2 * time.Minute)},
+			{Role: "assistant", Text: "Running tests now.", Time: baseTime.Add(3 * time.Minute)},
+			{Role: "user", Text: "any update on webhook retries", Time: baseTime.Add(4 * time.Minute)},
+			{Role: "assistant", Text: "Actually, we rolled back bullmq and ended up using pg-boss for webhook retries.", Time: baseTime.Add(5 * time.Minute)},
+			{Role: "user", Text: "unrelated ui task", Time: baseTime.Add(6 * time.Minute)},
+			{Role: "assistant", Text: "We settled on CSS grid for the sidebar layout.", Time: baseTime.Add(7 * time.Minute)},
+		},
+	}
+	hits, err := search.Run([]model.Session{full}, search.Options{Query: "bullmq backoff"})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("search.Run: len=%d err=%v", len(hits), err)
+	}
+	h := hits[0]
+	gotAnchor := findMatchedAnchorMessage(&h)
+	if gotAnchor != anchor {
+		t.Fatalf("findMatchedAnchorMessage = %q, want %q (quoted=%v)", gotAnchor, anchor, h.QuotedMessages())
+	}
+	attachAnswerFromSession(&h, full, "webhook retries", gotAnchor)
+	if !strings.Contains(strings.Join(h.Snippets, "\n"), "pg-boss") {
+		t.Fatalf("expected superseding pivot in snippets, got %v", h.Snippets)
+	}
+
+	ep := episodeAround(full, []string{anchor})
+	epTexts := make([]string, 0, len(ep.Messages))
+	for _, m := range ep.Messages {
+		epTexts = append(epTexts, m.Text)
+	}
+	joined := strings.Join(epTexts, "\n")
+	if !strings.Contains(joined, "pg-boss") {
+		t.Fatalf("episodeAround dropped superseding pivot turn: %q", joined)
+	}
+	if strings.Contains(joined, "CSS grid") {
+		t.Fatalf("episodeAround leaked unrelated pivot turn: %q", joined)
+	}
+}
