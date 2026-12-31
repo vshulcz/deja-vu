@@ -77,7 +77,16 @@ func DeepSeekRoot() string {
 // the incremental kind both use it, and it is open-ended because dsh's is: a
 // v4 log was skipped while the list here stopped at v3 (#4600).
 func deepSeekLogGeneration(p string) (int, bool) {
-	name := strings.TrimSuffix(filepath.Base(p), ".zstd")
+	name := filepath.Base(p)
+	// The log name grammar is ASCII. Fold only ASCII letters so other
+	// characters cannot turn into a recognized name.
+	name = strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, name)
+	name = strings.TrimSuffix(name, ".zstd")
 	if name == "session.jsonl" {
 		return 0, true
 	}
@@ -570,7 +579,7 @@ func readDeepSeekLog(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasSuffix(path, ".zstd") {
+	if !ingestio.HasExt(path, ".zstd") {
 		return raw, nil
 	}
 	if len(raw) == 0 {

@@ -136,7 +136,7 @@ func TestDeepSeekLogNameGrammar(t *testing.T) {
 		"session.v12.jsonl.zstd": true,
 		"session.v0.jsonl":       false,
 		"session.v04.jsonl":      false,
-		"session.V4.jsonl":       false,
+		"session.V4.jsonl":       true,
 		"session.v4.jsonl.tmp":   false,
 		"session.vx.jsonl":       false,
 	} {
