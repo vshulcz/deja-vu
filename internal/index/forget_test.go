@@ -515,6 +515,7 @@ func TestReadManifestCachedAllowlist(t *testing.T) {
 		"AnswersWhileRebuilding": true,
 		"BuiltSearchOnly":        true,
 		"DamageReason":           true,
+		"EnsureNoteNoWait":       true,
 		"EnsureUnlessBusy":       true,
 		"ExclusionsChanged":      true,
 		"FormatDirection":        true,
@@ -532,6 +533,7 @@ func TestReadManifestCachedAllowlist(t *testing.T) {
 		"Redactions":             true,
 		"TouchedAfter":           true,
 		"deadRecordsOf":          true,
+		"ensureForSearchStale":   true,
 		"ensureHeldFrom":         true,
 		"ensureLocked":           true,
 		"filterTombstonedFixes":  true,
@@ -543,6 +545,7 @@ func TestReadManifestCachedAllowlist(t *testing.T) {
 		"searchOnlyFor":          true,
 		"servable":               true,
 		"staleLockedOpts":        true,
+		"staleLockedOptsMode":    true,
 		"walkRecordsStable":      true,
 	}
 

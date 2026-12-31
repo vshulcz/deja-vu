@@ -2199,6 +2199,9 @@ func TestThrashExcludedPathsAndSingleShotDedup(t *testing.T) {
 	if !isThrashExcludedPath(ws, "/tmp/scratch_script.py") {
 		t.Error("expected external /tmp path excluded from thrash")
 	}
+	if !isThrashExcludedPath(ws, filepath.Join(os.TempDir(), "deja_external_scratch.py")) {
+		t.Error("expected external os.TempDir path excluded from thrash")
+	}
 	if isThrashExcludedPath(ws, filepath.Join(ws, "worker.go")) {
 		t.Error("expected repo file inside temp workspace not excluded from thrash")
 	}
@@ -2208,15 +2211,15 @@ func TestThrashExcludedPathsAndSingleShotDedup(t *testing.T) {
 		"Active constraints refresh (repeated edits (4x) on worker.go — re-check constraints before patching again):",
 		"- Goal: fix worker retry",
 		"- Rule: keep backoff bounded",
-		"parallel edit radar: worker.go edited by another session",
+		"git radar: .git/index.lock exists (2m old) before git status",
 	}, "\n")
 	first := filterCoordLineOnce(dir, "sid-coord", coord)
-	if !strings.Contains(first, "repeated edits (4x)") || !strings.Contains(first, "- Rule: keep backoff bounded") || !strings.Contains(first, "parallel edit radar:") {
+	if !strings.Contains(first, "repeated edits (4x)") || !strings.Contains(first, "- Rule: keep backoff bounded") || !strings.Contains(first, "git radar:") {
 		t.Fatalf("expected first coord block intact, got %q", first)
 	}
-	coord8 := strings.ReplaceAll(coord, "(4x)", "(8x)")
+	coord8 := strings.ReplaceAll(strings.ReplaceAll(coord, "(4x)", "(8x)"), "(2m old) before git status", "(5m old) before git diff")
 	if second := filterCoordLineOnce(dir, "sid-coord", coord8); second != "" {
-		t.Fatalf("expected repeated thrash/parallel coord lines suppressed, got %q", second)
+		t.Fatalf("expected repeated thrash/git radar coord lines suppressed, got %q", second)
 	}
 
 	ruleTranscript := filepath.Join(t.TempDir(), "t.jsonl")

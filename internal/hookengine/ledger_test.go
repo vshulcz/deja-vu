@@ -617,7 +617,8 @@ func TestLedgerCorruptAndMigrationErrorBranches(t *testing.T) {
 func TestForgetCheckpointPreservesNewDurableTokens(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "index.db")
 	l := NewLedger(dir)
-	durable := []string{
+	durable := make([]string, 0, 8)
+	durable = append(durable,
 		"plan:exp:aaa",
 		"plan:cmd:bbb",
 		"midrefresh:thrash:ccc",
@@ -625,7 +626,7 @@ func TestForgetCheckpointPreservesNewDurableTokens(t *testing.T) {
 		"fix:eee",
 		"prompt:rc:fff",
 		"prompt:lt:ggg",
-	}
+	)
 	tx, release, _ := l.Lock()
 	tx.RecordIDs("conv-dur", append(durable, "prompt:ephemeral:zzz")...)
 	release()

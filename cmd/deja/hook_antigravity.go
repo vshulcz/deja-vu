@@ -209,7 +209,7 @@ func appendAntigravitySuccessSteps(steps []antigravityInjectStep, failedOut, dir
 	return steps
 }
 
-func finalizeMidTurnAntigravitySteps(dir, conversationID, recovery string, steps []antigravityInjectStep) []antigravityInjectStep {
+func finalizeMidTurnAntigravitySteps(dir, conversationID, _ string, steps []antigravityInjectStep) []antigravityInjectStep {
 	return coalesceAntigravityStepsForSession(dir, conversationID, steps)
 }
 

@@ -474,13 +474,13 @@ func substringPostingsFrom(dirs []bucketDir, bare []string, dead []int64) (_ []p
 			bd := dirs[dirIdx]
 			f, oErr := openIndexBlobFile(bd.path)
 			if oErr != nil {
-				return nil, nil, false, nil // not ok: the caller reads the slow way
+				return nil, nil, false, nil //nolint:nilerr // not ok: the caller reads the slow way
 			}
 			// The same file, not one of the same size: a rebuild renames a
 			// new bucket in, and a coarse clock can give it the old time.
 			if fi, stErr := f.Stat(); stErr != nil || !sameFileVersion(fi, stats[dirIdx]) {
 				_ = f.Close()
-				return nil, nil, false, nil // not ok: the caller reads the slow way
+				return nil, nil, false, nil //nolint:nilerr // not ok: the caller reads the slow way
 			}
 			for _, m := range ms[i:j] {
 				buf := make([]byte, m.e.n)

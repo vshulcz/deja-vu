@@ -617,11 +617,7 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 	hubFileCap := projectHubFileCap(dir, cwd, skip)
 	var symIdx repoSymbolMap
 	var byRel map[string]repoFileEntry
-	type tally struct {
-		sessions int
-		weight   float64
-	}
-	counts := map[string]*tally{}
+	counts := map[string]*touchedTally{}
 	contributingSessions := 0
 	for i := 0; i < len(ranked) && contributingSessions < 12; i++ {
 		s := ranked[i]
@@ -653,31 +649,7 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 			continue
 		}
 		contributingSessions++
-		baseW := float64(mCount + 2*sCount)
-		if i < 3 {
-			baseW *= 1.25
-		}
-		for pos, rel := range touched {
-			if pos >= 6 {
-				break
-			}
-			t := counts[rel]
-			if t == nil {
-				t = &tally{}
-				counts[rel] = t
-			}
-			t.sessions++
-			w := baseW
-			if pos == 0 {
-				w *= 1.4
-			} else if pos >= 4 {
-				w *= 0.7
-			}
-			if fdf := fileSessionDF[rel]; fdf > 10 {
-				w *= 10.0 / float64(fdf)
-			}
-			t.weight += w
-		}
+		addTouchedTally(counts, touched, i, mCount, sCount, fileSessionDF)
 	}
 	type cand struct {
 		rel      string
@@ -730,9 +702,51 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 	return line, tok
 }
 
+type touchedTally struct {
+	sessions int
+	weight   float64
+}
+
+func addTouchedTally(counts map[string]*touchedTally, touched []string, rank, mCount, sCount int, fileSessionDF map[string]int) {
+	baseW := float64(mCount + 2*sCount)
+	if rank < 3 {
+		baseW *= 1.25
+	}
+	for pos, rel := range touched {
+		if pos >= 6 {
+			break
+		}
+		t := counts[rel]
+		if t == nil {
+			t = &touchedTally{}
+			counts[rel] = t
+		}
+		t.sessions++
+		w := baseW
+		if pos == 0 {
+			w *= 1.4
+		} else if pos >= 4 {
+			w *= 0.7
+		}
+		if fdf := fileSessionDF[rel]; fdf > 10 {
+			w *= 10.0 / float64(fdf)
+		}
+		t.weight += w
+	}
+}
+
 func hasAnySeen(seen map[string]bool, toks []string, prefix string) bool {
 	for _, t := range toks {
 		if strings.HasPrefix(t, prefix) && seen[t] {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNonHubTarget(touched []string, fileSessionDF map[string]int, hubFileCap int) bool {
+	for _, rel := range touched {
+		if fileSessionDF[rel] <= hubFileCap {
 			return true
 		}
 	}
@@ -804,14 +818,7 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 			}
 		}
 		if softBM25 && len(fileSessionDF) > 0 {
-			hasNonHub := false
-			for _, rel := range touched0 {
-				if fileSessionDF[rel] <= hubFileCap {
-					hasNonHub = true
-					break
-				}
-			}
-			if !hasNonHub {
+			if !hasNonHubTarget(touched0, fileSessionDF, hubFileCap) {
 				continue
 			}
 			hookEnsureRepoFileByRel(dir, cwd, qWords, &symIdx, &byRel)

@@ -377,10 +377,10 @@ func TestLoadSessionsLargeStubToolOutputAndEnsureNoteNoWait(t *testing.T) {
 		t.Fatalf("spans = %+v, want Spans=1 Files=[worker.go]", sp)
 	}
 
-	if err := Ensure(dir, "", true, nil); err != nil {
+	if err = Ensure(dir, "", true, nil); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
-	if err := sources.AppendNote("alex/app", "cap retries at three backoff_marker_99", t0.Add(5*time.Minute)); err != nil {
+	if err = sources.AppendNote("alex/app", "cap retries at three backoff_marker_99", t0.Add(5*time.Minute)); err != nil {
 		t.Fatalf("AppendNote: %v", err)
 	}
 	walksBefore := storeWalks.Load()

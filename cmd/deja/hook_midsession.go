@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -333,6 +334,15 @@ func isThrashExcludedPath(cwd, raw string) bool {
 	}
 	clean := filepath.Clean(strings.TrimSpace(raw))
 	if !filepath.IsAbs(clean) {
+		slashed := path.Clean(strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/"))
+		if slashed == "/tmp" || strings.HasPrefix(slashed, "/tmp/") || slashed == "/private/tmp" || strings.HasPrefix(slashed, "/private/tmp/") {
+			cwdTrim := strings.TrimSpace(cwd)
+			if cwdTrim == "" {
+				return true
+			}
+			cwdSlash := path.Clean(strings.ReplaceAll(cwdTrim, "\\", "/"))
+			return cwdSlash != slashed && !strings.HasPrefix(slashed, strings.TrimSuffix(cwdSlash, "/")+"/")
+		}
 		return false
 	}
 	evalExistingAncestors := func(rawPath string) string {
@@ -340,8 +350,8 @@ func isThrashExcludedPath(cwd, raw string) bool {
 		var tail []string
 		for {
 			if resolved, err := filepath.EvalSymlinks(cur); err == nil {
-				for i := len(tail) - 1; i >= 0; i-- {
-					resolved = filepath.Join(resolved, tail[i])
+				for _, seg := range slices.Backward(tail) {
+					resolved = filepath.Join(resolved, seg)
 				}
 				return resolved
 			}

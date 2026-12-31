@@ -180,13 +180,6 @@ func runHookTool(dir string, stdin io.Reader, stdout io.Writer) error {
 	return runHookToolMode(dir, stdin, stdout, hookToolClaude)
 }
 
-// dedupeFact is what makes two injections the same thing said twice.
-//
-// The line was deduped whole, and the head of a file line names the file — so a
-// decision that holds across the project came out as a new fact for every file
-// edited in a session. Read from a real store: one accepted note was attached
-// to 154 different files, which is a line on every edit saying the same thing.
-// What repeats is the decision, not the sentence built around it.
 func stripVolatileToolSuffixes(s string) string {
 	cut := -1
 	for _, marker := range []string{
@@ -208,6 +201,13 @@ func stripVolatileToolSuffixes(s string) string {
 	return s
 }
 
+// dedupeFact is what makes two injections the same thing said twice.
+//
+// The line was deduped whole, and the head of a file line names the file — so a
+// decision that holds across the project came out as a new fact for every file
+// edited in a session. Read from a real store: one accepted note was attached
+// to 154 different files, which is a line on every edit saying the same thing.
+// What repeats is the decision, not the sentence built around it.
 func dedupeFact(line string) string {
 	for _, label := range []string{standingLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel, ranLabel, failLabel, "[experience] ", "[team "} {
 		if i := strings.Index(line, label); i >= 0 {
@@ -302,6 +302,11 @@ func filterCoordLineOnce(dir, sessionID, coordLine string) string {
 			if keepRefreshBlock {
 				kept = append(kept, part)
 			}
+			continue
+		}
+		if strings.HasPrefix(p, "parallel edit radar: ") {
+			inRefreshBlock = false
+			kept = append(kept, part)
 			continue
 		}
 		inRefreshBlock = strings.HasPrefix(p, "Active constraints refresh (")

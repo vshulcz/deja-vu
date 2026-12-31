@@ -79,6 +79,31 @@ func Changes(s model.Session) []Change {
 
 const antigravityChangesMaxTailBytes = 32 << 20
 
+func decodeAntigravityChangeLine(res jsonLine) map[string]any {
+	if res.long {
+		if res.ok {
+			return res.m
+		}
+		return nil
+	}
+	if len(res.raw) == 0 {
+		return nil
+	}
+	raw := res.raw
+	hasEdit := bytes.Contains(raw, []byte(`"edit_file"`)) ||
+		bytes.Contains(raw, []byte(`"write_file"`)) ||
+		bytes.Contains(raw, []byte(`"write_to_file"`))
+	hasCwd := bytes.Contains(raw, []byte(`"Cwd"`)) || bytes.Contains(raw, []byte(`"cwd"`))
+	hasTrunc := bytes.Contains(raw, []byte(`"truncated_fields"`)) && bytes.Contains(raw, []byte(`"tool_calls"`))
+	if !hasEdit && !hasCwd && !hasTrunc {
+		return nil
+	}
+	if decoded, ok, _ := decodeJSONObjectLine(raw); ok {
+		return decoded
+	}
+	return nil
+}
+
 func antigravityChanges(file string) []Change {
 	f, err := os.Open(file)
 	if err != nil && filepath.Base(file) == "transcript.jsonl" {
@@ -134,24 +159,7 @@ func antigravityChanges(file string) []Change {
 	cwd := ""
 	for {
 		res, rerr := readJSONLine(r)
-		var m map[string]any
-		if res.long {
-			if res.ok {
-				m = res.m
-			}
-		} else if len(res.raw) > 0 {
-			raw := res.raw
-			hasEdit := bytes.Contains(raw, []byte(`"edit_file"`)) ||
-				bytes.Contains(raw, []byte(`"write_file"`)) ||
-				bytes.Contains(raw, []byte(`"write_to_file"`))
-			hasCwd := bytes.Contains(raw, []byte(`"Cwd"`)) || bytes.Contains(raw, []byte(`"cwd"`))
-			hasTrunc := bytes.Contains(raw, []byte(`"truncated_fields"`)) && bytes.Contains(raw, []byte(`"tool_calls"`))
-			if hasEdit || hasCwd || hasTrunc {
-				if decoded, ok, _ := decodeJSONObjectLine(raw); ok {
-					m = decoded
-				}
-			}
-		}
+		m := decodeAntigravityChangeLine(res)
 		if m != nil && str(m["source"]) == "MODEL" && str(m["type"]) == "PLANNER_RESPONSE" {
 			if slices.Contains(antigravityHydrateFields(m), "tool_calls") {
 				if fullLog == nil {

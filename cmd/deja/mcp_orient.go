@@ -1479,7 +1479,6 @@ func isTransientEnvFailureLine(s string) bool {
 		"failed to connect to",
 		"operation timed out",
 		"connection timed out",
-		"connection refused",
 		"connection reset by peer",
 		"network is unreachable",
 		"tls handshake timeout",
@@ -1492,6 +1491,14 @@ func isTransientEnvFailureLine(s string) bool {
 		if strings.Contains(low, pat) {
 			return true
 		}
+	}
+	if strings.Contains(low, "connection refused") &&
+		!strings.Contains(low, "127.0.0.1") &&
+		!strings.Contains(low, "localhost") &&
+		!strings.Contains(low, "[::1]") &&
+		!strings.Contains(low, "0.0.0.0") &&
+		!strings.Contains(low, ".sock") {
+		return true
 	}
 	return false
 }
