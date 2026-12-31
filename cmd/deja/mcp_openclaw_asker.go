@@ -44,6 +44,7 @@ type mcpClientSession struct {
 	cwd         string
 	authed      bool
 	teamAlert   mcpTeamAlertState
+	parent      *mcpClientSession
 
 	disclaimerDir       string
 	disclaimerShown     bool
@@ -57,29 +58,37 @@ func newMCPClientSession(connID string) *mcpClientSession {
 	return &mcpClientSession{connID: connID}
 }
 
+func (s *mcpClientSession) rootSession() *mcpClientSession {
+	for s != nil && s.parent != nil {
+		s = s.parent
+	}
+	return s
+}
+
 func (s *mcpClientSession) claimCompactDisclaimer(dir string, hasRule bool) bool {
-	if s == nil || dir == "" {
+	root := s.rootSession()
+	if root == nil || dir == "" {
 		return false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.disclaimerDir != dir {
-		s.disclaimerDir = dir
-		s.disclaimerShown = false
-		s.ruleDisclaimerShown = false
+	root.mu.Lock()
+	defer root.mu.Unlock()
+	if root.disclaimerDir != dir {
+		root.disclaimerDir = dir
+		root.disclaimerShown = false
+		root.ruleDisclaimerShown = false
 	}
 	if hasRule {
-		if s.ruleDisclaimerShown {
+		if root.ruleDisclaimerShown {
 			return true
 		}
-		s.disclaimerShown = true
-		s.ruleDisclaimerShown = true
+		root.disclaimerShown = true
+		root.ruleDisclaimerShown = true
 		return false
 	}
-	if s.disclaimerShown {
+	if root.disclaimerShown {
 		return true
 	}
-	s.disclaimerShown = true
+	root.disclaimerShown = true
 	return false
 }
 
@@ -169,6 +178,15 @@ func (s *mcpClientSession) markInitialized() bool {
 	was := s.initialized
 	s.initialized = true
 	return was
+}
+
+func (s *mcpClientSession) isInitialized() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.initialized
 }
 
 func (s *mcpClientSession) isAuthed() bool {

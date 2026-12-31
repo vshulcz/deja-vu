@@ -30,8 +30,18 @@ func mcpWorkingDir() (string, error) {
 	return os.Getwd()
 }
 
-func setMCPWorkingDir(cwd string) {
-	session := currentMCPClientSession()
+func validMCPWorkingDir(cwd string) (string, bool) {
+	if strings.TrimSpace(cwd) == "" || !filepath.IsAbs(cwd) {
+		return "", false
+	}
+	info, err := os.Stat(cwd)
+	if err != nil || !info.IsDir() {
+		return "", false
+	}
+	return filepath.Clean(cwd), true
+}
+
+func setMCPWorkingDirFor(session *mcpClientSession, cwd string) {
 	if session == nil {
 		return
 	}
@@ -41,15 +51,15 @@ func setMCPWorkingDir(cwd string) {
 		session.mu.Unlock()
 		return
 	}
-	if !filepath.IsAbs(cwd) {
+	cleaned, ok := validMCPWorkingDir(cwd)
+	if !ok {
 		return
 	}
-	info, err := os.Stat(cwd)
-	if err != nil || !info.IsDir() {
-		return
-	}
-	cleaned := filepath.Clean(cwd)
 	session.mu.Lock()
 	session.cwd = cleaned
 	session.mu.Unlock()
+}
+
+func setMCPWorkingDir(cwd string) {
+	setMCPWorkingDirFor(currentMCPClientSession(), cwd)
 }

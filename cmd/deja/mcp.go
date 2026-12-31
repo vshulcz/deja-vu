@@ -29,8 +29,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
-const mcpProtocolVersion = "2024-11-05"
-
 // rpcRequest is one JSON-RPC request as it moves from the transport into the
 // dispatch. The shape — and the validation a frame goes through before
 // anything answers it — lives in internal/mcpserver now; this alias keeps the
@@ -166,7 +164,17 @@ func serveMCPFrame(srv *mcpserver.Server, sess *mcpClientSession, authToken, tri
 		}
 		sess.setAuthed(true)
 	}
-	req.Scope = mcpSessionScope{sess: sess}
+	meta, hasMeta := parseMCPRequestMeta(req.Params)
+	reqSess := sess
+	if meta.hasProtocolVersion || (req.Method == "server/discover" && hasMeta) {
+		if sess != nil && !sess.isInitialized() && mcpWorkingDirFor(sess) == "" {
+			if cleaned, ok := validMCPWorkingDir(meta.cwd); ok {
+				setMCPWorkingDirFor(sess, cleaned)
+			}
+		}
+		reqSess = deriveRequestMCPSession(sess, meta)
+	}
+	req.Scope = mcpSessionScope{sess: reqSess}
 	switch {
 	case !mcpserver.IsNotification(req.ID) && req.Method == "":
 		srv.Refuse(req.ID, -32600, "request has no method")
@@ -174,8 +182,8 @@ func serveMCPFrame(srv *mcpserver.Server, sess *mcpClientSession, authToken, tri
 		srv.Serve(req)
 	case req.Method == "notifications/cancelled":
 		var sc mcpserver.Scope
-		if sess != nil {
-			sc = mcpSessionScope{sess: sess}
+		if reqSess != nil {
+			sc = mcpSessionScope{sess: reqSess}
 		}
 		srv.CancelFor(sc, req.Params)
 	}
@@ -260,21 +268,41 @@ func applyMCPInitializeClient(params json.RawMessage) {
 }
 
 func handleMCP(dir string, req rpcRequest) (any, int, string) {
+	meta, _ := parseMCPRequestMeta(req.Params)
+	if data, code, msg := validateMCPMetaProtocol(meta); code != 0 {
+		return data, code, msg
+	}
+	if meta.protocolVersion == mcpModernProtocolVersion && req.Method == "initialize" {
+		return nil, -32601, "method not found"
+	}
 	var res any
 	var code int
 	var msg string
 	withMCPClientSession(mcpSessionOf(req), func() {
 		res, code, msg = handleMCPSession(dir, req)
 	})
+	if code == 0 && meta.protocolVersion == mcpModernProtocolVersion {
+		res = wrapModernMCPResult(res, "deja")
+	}
 	return res, code, msg
 }
 
 func handleMCPSession(dir string, req rpcRequest) (any, int, string) {
 	switch req.Method {
+	case "server/discover":
+		return mcpDiscoverResult(
+			map[string]any{"tools": map[string]any{}, "resources": map[string]any{}, "prompts": map[string]any{}},
+			mcpInstructions(dir, mcpActiveClientName()),
+			"deja",
+		), 0, ""
 	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
 		applyMCPInitializeClient(req.Params)
 		return map[string]any{
-			"protocolVersion": mcpProtocolVersion,
+			"protocolVersion": negotiateLegacyMCPVersion(p.ProtocolVersion),
 			"capabilities":    map[string]any{"tools": map[string]any{}, "resources": map[string]any{}, "prompts": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "deja", "version": version},
 			"instructions":    mcpInstructions(dir, mcpActiveClientName()),

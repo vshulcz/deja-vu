@@ -16,7 +16,7 @@ import (
 )
 
 func activeMCPTeamAlertState() *mcpTeamAlertState {
-	if sess := currentMCPClientSession(); sess != nil {
+	if sess := currentMCPClientSession().rootSession(); sess != nil {
 		return &sess.teamAlert
 	}
 	return &mcpDefaultTeamAlert
@@ -27,7 +27,7 @@ func resetMCPTeamAlertForTest() {
 	mcpDefaultTeamAlert.dir = ""
 	mcpDefaultTeamAlert.sent = false
 	mcpDefaultTeamAlert.mu.Unlock()
-	if sess := currentMCPClientSession(); sess != nil {
+	if sess := currentMCPClientSession().rootSession(); sess != nil {
 		sess.teamAlert.mu.Lock()
 		sess.teamAlert.dir = ""
 		sess.teamAlert.sent = false

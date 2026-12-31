@@ -493,6 +493,53 @@ func TestWriteFailuresAreRecordedOnce(t *testing.T) {
 	}
 }
 
+func TestWriteErrorWithDataAndServerDiscoverInline(t *testing.T) {
+	var buf syncBuffer
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(req Request) (any, int, string) {
+			if req.Method == "server/discover" {
+				return map[string]any{"supported": []string{"2026-07-28"}}, -32022, "Unsupported protocol version"
+			}
+			return nil, -32601, "method not found"
+		},
+	})
+	if p := srv.ServeRequest(Request{ID: json.RawMessage("1"), Method: "server/discover"}, nil); p != nil {
+		t.Fatal("server/discover was not handled inline")
+	}
+	srv.RefuseWithData(json.RawMessage("2"), -32022, "Unsupported protocol version", map[string]any{"requested": "2099-01-01"})
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %d lines: %s", len(lines), buf.String())
+	}
+	var r1, r2 struct {
+		Error struct {
+			Code    int            `json:"code"`
+			Message string         `json:"message"`
+			Data    map[string]any `json:"data"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &r1); err != nil {
+		t.Fatal(err)
+	}
+	if r1.Error.Code != -32022 || r1.Error.Data == nil {
+		t.Fatalf("expected -32022 with data, got %+v", r1.Error)
+	}
+	if err := json.Unmarshal([]byte(lines[1]), &r2); err != nil {
+		t.Fatal(err)
+	}
+	if r2.Error.Code != -32022 || r2.Error.Data["requested"] != "2099-01-01" {
+		t.Fatalf("expected -32022 with requested data, got %+v", r2.Error)
+	}
+
+	var plainBuf syncBuffer
+	if err := WriteErrorWithData(json.NewEncoder(&plainBuf), 3, -32601, "method not found", nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plainBuf.String(), `"data"`) {
+		t.Fatalf("nil data should be omitted, got %s", plainBuf.String())
+	}
+}
+
 // An inline request served with a reply callback never touches the encoder,
 // and it has no pending handle to cancel.
 func TestAnInlineMethodAnswersThroughTheReplyCallback(t *testing.T) {

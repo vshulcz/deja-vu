@@ -153,7 +153,7 @@ type snapshotScope interface {
 
 // inlineDefaults are the methods answered on the read loop.
 var inlineDefaults = map[string]bool{
-	"initialize": true, "ping": true, "tools/list": true,
+	"initialize": true, "server/discover": true, "ping": true, "tools/list": true,
 	"prompts/list": true, "resources/templates/list": true,
 }
 
@@ -214,7 +214,7 @@ func (s *Server) WaitWorkers() {
 // replyLocked writes one answer. s.mu is held, so replies never interleave.
 func (s *Server) replyLocked(id any, result any, code int, msg string) {
 	if code != 0 {
-		if err := WriteError(s.enc, id, code, msg); err != nil && s.werr == nil {
+		if err := WriteErrorWithData(s.enc, id, code, msg, result); err != nil && s.werr == nil {
 			s.werr = err
 		}
 		return
@@ -466,9 +466,14 @@ func (s *Server) pruneLateLocked() {
 
 // Refuse writes an error reply from the read loop.
 func (s *Server) Refuse(id any, code int, msg string) {
+	s.RefuseWithData(id, code, msg, nil)
+}
+
+// RefuseWithData writes an error reply with optional error data from the read loop.
+func (s *Server) RefuseWithData(id any, code int, msg string, data any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := WriteError(s.enc, id, code, msg); err != nil && s.werr == nil {
+	if err := WriteErrorWithData(s.enc, id, code, msg, data); err != nil && s.werr == nil {
 		s.werr = err
 	}
 }

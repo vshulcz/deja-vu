@@ -202,3 +202,39 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 		t.Fatalf("re-initialize without dejaCwd left stale session cwd %q", got)
 	}
 }
+
+func TestMCPClientAcceptsDiscoverAndStateless2026(t *testing.T) {
+	for _, frame := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"server/discover"}`,
+	} {
+		got, err := mcpClientInitialize([]byte(frame), "/synthetic/workspace", "synthetic-tok")
+		if err != nil {
+			t.Errorf("rejected valid 2026-07-28 first frame %s: %v", frame, err)
+			continue
+		}
+		if !strings.Contains(string(got), `"/synthetic/workspace"`) || !strings.Contains(string(got), `"Bearer synthetic-tok"`) {
+			t.Errorf("frame missing injected meta: %s", got)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix socket transport")
+	}
+	hermeticEnv(t)
+	t.Setenv("DEJA_NO_AUTO_INDEX", "1")
+	dir := filepath.Join(t.TempDir(), "unused-index")
+	socket := shortUnixSockPath(t, "mcp2026.sock")
+	startTestUnixSocketServer(t, dir, socket, false)
+	meta := `{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}`
+	input := `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":` + meta + `}}` + "\n" +
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":` + meta + `}}` + "\n"
+	var out bytes.Buffer
+	if err := connectMCPUnixSocket(t.Context(), socket, strings.NewReader(input), &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"supportedVersions"`) || !strings.Contains(lines[1], `"resultType":"complete"`) {
+		t.Fatalf("unexpected unix socket 2026-07-28 response:\n%s", out.String())
+	}
+}
