@@ -120,6 +120,37 @@ func TestColdDirMTimeCacheSkipsListingAndSurvivesAppend(t *testing.T) {
 	}
 }
 
+func TestColdDirMTimeCacheFindsAppendToExistingTranscript(t *testing.T) {
+	_, root, dir := setupDirMTimeEnv(t)
+	now := time.Now().Truncate(time.Second)
+	pinWalkNow(t, now)
+	cold := now.Add(-48 * time.Hour)
+	project := filepath.Join(root, "-Users-alex-cold")
+	path := writeClaudeJSONL(t, project, "cold-1", "original turn")
+	chtimesAll(t, cold, path, project, root)
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	appendTo(t, path, claudeLine("cold-1", "2026-08-01T10:05:00Z", "resumed quartz"))
+	chtimesAll(t, cold, project, root)
+	coldDirSkips.Store(0)
+	opts := query.Options{Query: "quartz"}
+	if stale, _, _, err := walkForSearchStale(dir, opts, nil); err != nil || stale {
+		t.Fatalf("walk after append: stale=%v err=%v", stale, err)
+	}
+	if coldDirSkips.Load() == 0 {
+		t.Fatal("expected the cold directory listing to be reused")
+	}
+	got, err := Search(dir, opts)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("search for appended turn: got %d sessions, err=%v, want 1", len(got), err)
+	}
+	if got[0].ID != "cold-1" {
+		t.Fatalf("appended turn found in %q, want cold-1", got[0].ID)
+	}
+}
+
 func TestColdDirMTimeCacheInvalidatesOnGrandchildChange(t *testing.T) {
 	_, claudeRoot, idxDir := setupDirMTimeEnv(t)
 	now := time.Now().Truncate(time.Second)

@@ -612,8 +612,6 @@ func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[str
 
 	plan := buildColdDirPlan(old, oldDirs, ingestFiles, deferred, now)
 
-	var reusedMu sync.Mutex
-	reused := map[string]bool{}
 	paths := map[string]bool{}
 	func() {
 		restore := sources.SetWalkSkipDir(func(dir string, info fs.FileInfo) ([]string, bool) {
@@ -631,16 +629,8 @@ func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[str
 			for _, sub := range subs {
 				sources.NoteWalkDir(sub, oldDirs[sub])
 			}
-			cached := plan.filesUnderDir[dir]
-			if len(cached) > 0 {
-				reusedMu.Lock()
-				for _, cf := range cached {
-					reused[cf] = true
-				}
-				reusedMu.Unlock()
-			}
 			coldDirSkips.Add(1)
-			return cached, true
+			return plan.filesUnderDir[dir], true
 		})
 		defer restore()
 		for _, hr := range sources.StoresToRead() {
@@ -650,21 +640,7 @@ func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[str
 		}
 	}()
 
-	toStat := make(map[string]bool, len(paths))
-	reusedPaths := make([]string, 0)
-	for p := range paths {
-		if reused[p] {
-			if _, ok := old[p]; ok {
-				reusedPaths = append(reusedPaths, p)
-				continue
-			}
-		}
-		toStat[p] = true
-	}
-	out := statFiles(toStat, old)
-	for _, p := range reusedPaths {
-		out[p] = old[p]
-	}
+	out := statFiles(paths, old)
 	injectHermesPG(out, old)
 	noteLockedAway(h, out, old)
 	return out
