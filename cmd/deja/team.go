@@ -828,13 +828,19 @@ func runTeamSearch(dir string, args []string, stdout io.Writer) error {
 		return errors.New("team search: --json cannot be combined with --framed")
 	}
 
-	_ = index.EnsureTeamIndex(dir, false)
 	qStr := strings.TrimSpace(strings.Join(terms, " "))
 	regex := ""
 	if useRe {
+		if qStr == "" {
+			return errors.New("team search: query required")
+		}
+		if verr := validateQueryRegex(qStr); verr != nil {
+			return verr
+		}
 		regex = qStr
 		qStr = ""
 	}
+	_ = index.EnsureTeamIndex(dir, false)
 	queryLimit := limit
 	if kind != "" && queryLimit < 100 {
 		queryLimit = 100

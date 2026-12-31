@@ -383,7 +383,8 @@ func hasSyncBatches(out string) bool {
 		return false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasPrefix(e.Name(), "deja-sync-") && strings.HasSuffix(e.Name(), ".jsonl") {
+		name := strings.ToLower(e.Name())
+		if !e.IsDir() && strings.HasPrefix(name, "deja-sync-") && strings.HasSuffix(name, ".jsonl") {
 			return true
 		}
 	}

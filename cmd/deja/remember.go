@@ -241,8 +241,13 @@ func runRemember(dir string, args []string) error {
 		// Indexing the note is an index pass, which the switch leaves to
 		// `deja index` (#5385).
 		later = " — searchable after the next `deja index`"
-	} else if err := index.EnsureForSearch(dir, search.Options{All: true}, false, noteIndexNarration(dir)); err != nil {
-		return err
+	} else if busy, ensureErr := index.EnsureForSearchNoWait(dir, search.Options{All: true}, noteIndexNarration(dir)); ensureErr != nil {
+		return ensureErr
+	} else if busy {
+		// The note is already written to disk; do not block the CLI call on a
+		// concurrent rebuild holding the index lock (#1804).
+		requestWarmup(dir)
+		later = " — index busy, searchable after the next refresh"
 	}
 	// A day-note the reader forgot keeps its tombstone until unforget, so a
 	// later `remember` on the same day and project writes into a note that

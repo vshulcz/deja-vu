@@ -171,7 +171,7 @@ func kimiHasBtw(p string) bool {
 // record, tasks/<task-id>.json in an agent's directory or the session's.
 func KimiSidecarFiles() []string {
 	return walkFiles(filepath.Join(KimiRoot(), "sessions"), func(p string) bool {
-		base := filepath.Base(p)
+		base := strings.ToLower(filepath.Base(p))
 		return base == "state.json" || base == "upcoming-goals.json" ||
 			filepath.Base(filepath.Dir(p)) == "tasks" && strings.HasSuffix(base, ".json")
 	})
@@ -183,7 +183,7 @@ func KimiSidecarFiles() []string {
 // rather than unread (#4473).
 func KimiSubagentFile(p string) bool {
 	dir := filepath.Dir(p)
-	return filepath.Base(p) == "wire.jsonl" && filepath.Base(dir) != "main" &&
+	return strings.EqualFold(filepath.Base(p), "wire.jsonl") && filepath.Base(dir) != "main" &&
 		filepath.Base(filepath.Dir(dir)) == "agents"
 }
 
