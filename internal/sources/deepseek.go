@@ -242,8 +242,8 @@ func ParseDeepSeekFile(path string) ([]model.Session, error) {
 			// A subagent or subagent_fork run is its own log, beside its
 			// parent's, and the header names the parent. Read without it, the
 			// parent's recall answered with its own sub-agents.
-			if origin, _ := e["origin"].(string); origin == "subagent" {
-				s.Kind = "subagent"
+			if origin, _ := e["origin"].(string); origin == model.KindSubagent || origin == model.KindSubagentFork {
+				s.Kind = origin
 				if p, _ := e["parentSession"].(string); p != "" {
 					s.Parent = strings.TrimPrefix(p, "session-")
 				}
