@@ -102,6 +102,18 @@ func TestBuildFromSummariesParity(t *testing.T) {
 	}
 }
 
+func TestFilterSummariesImportedProject(t *testing.T) {
+	s := model.Session{Harness: "codex", Project: "imported:alpha", From: "mini"}
+	for project, want := range map[string]int{"mini:alpha": 1, "other:alpha": 0, "imported:alpha": 1} {
+		opts := search.Options{Project: project}
+		raw := Filter([]model.Session{s}, opts)
+		cached := FilterSummaries([]SessionSummary{SummarizeSession(s)}, opts)
+		if len(raw) != want || len(cached) != want {
+			t.Errorf("%q: raw=%d cached=%d, want %d", project, len(raw), len(cached), want)
+		}
+	}
+}
+
 func TestSummaryTimeFloorDivAndSinceFilter(t *testing.T) {
 	if got := utcOrZero(time.Time{}); !got.IsZero() {
 		t.Fatalf("utcOrZero(zero) = %v, want zero", got)

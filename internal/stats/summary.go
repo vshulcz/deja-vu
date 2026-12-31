@@ -29,7 +29,6 @@ type TimeBucket struct {
 // repeat counting.
 type SessionQuestion struct {
 	Stem    string
-	Text    string
 	At      int64
 	Stamped bool
 }
@@ -41,6 +40,7 @@ type SessionSummary struct {
 	ID                   string
 	Harness              string
 	Project              string
+	From                 string
 	Path                 string
 	Title                string
 	Started              time.Time
@@ -65,6 +65,7 @@ func SummarizeSession(s model.Session) SessionSummary {
 		ID:       s.ID,
 		Harness:  s.Harness,
 		Project:  s.Project,
+		From:     s.From,
 		Path:     s.Path,
 		Title:    Title(s),
 		Started:  s.Started,
@@ -106,7 +107,6 @@ func SummarizeSession(s model.Session) SessionSummary {
 					if !m.Time.IsZero() {
 						sum.Questions = append(sum.Questions, SessionQuestion{
 							Stem:    stem,
-							Text:    strings.TrimSpace(m.Text),
 							At:      m.Time.UnixNano(),
 							Stamped: true,
 						})
@@ -114,7 +114,6 @@ func SummarizeSession(s model.Session) SessionSummary {
 						seenUnstampedQuestion[stem] = true
 						sum.Questions = append(sum.Questions, SessionQuestion{
 							Stem: stem,
-							Text: strings.TrimSpace(m.Text),
 						})
 					}
 				}
@@ -180,7 +179,7 @@ func FilterSummaries(ss []SessionSummary, o search.Options) []SessionSummary {
 		if o.Harness != "" && s.Harness != o.Harness {
 			continue
 		}
-		if len(wants) > 0 && !query.ProjectAnyMatches(s.Project, "", wants) {
+		if len(wants) > 0 && !query.ProjectAnyMatches(s.Project, s.From, wants) {
 			continue
 		}
 		if !cut.IsZero() && s.Updated.Before(cut) {

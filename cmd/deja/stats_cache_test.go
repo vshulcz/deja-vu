@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -325,6 +326,54 @@ func TestStatsCacheSpanInventoryParityFilterAndAppend(t *testing.T) {
 	}
 }
 
+func TestStatsCacheAppendToExistingSession(t *testing.T) {
+	hermeticEnv(t)
+	root := t.TempDir()
+	t.Setenv("DEJA_CLAUDE_ROOT", root)
+	repo := filepath.Join(root, "-work-alpha")
+	dir := index.DefaultDir()
+	now := time.Now().UTC().Add(-time.Hour)
+	write := func(paths ...string) {
+		t.Helper()
+		writeStatsClaudeEditSession(t, repo, "edit", "/work/alpha", now, "check files", paths)
+	}
+	write("first.go")
+	writeStatsClaudeSession(t, repo, "other", "/work/alpha", now, "hello", "done", "")
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := loadStatsCached(dir); err != nil {
+		t.Fatal(err)
+	}
+	var disk statsCacheFileData
+	if err := index.ReadSidecarGob(dir, statsCacheFile, &disk); err != nil {
+		t.Fatal(err)
+	}
+	write("first.go", "second.go")
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	sm, err := index.ReadStatsManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "claude:edit"
+	if keys, ok := sm.AppendedKeys(disk.StatsLog); !ok || !slices.Equal(keys, []string{key}) {
+		t.Fatalf("append: keys=%v, ok=%v", keys, ok)
+	}
+	// Even when the metadata matches, the log tail must invalidate the spans.
+	old := disk.Entries[key]
+	old.Stamp = sm.Stamps[key]
+	disk.Entries[key] = old
+	if writeErr := index.WriteSidecarGob(dir, statsCacheFile, disk); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	_, spans, err := loadStatsCached(dir)
+	if err != nil || spans[key].Spans != 2 || len(spans[key].Files) != 2 {
+		t.Fatalf("after append: spans=%v err=%v", spans, err)
+	}
+}
+
 func TestStatsRunCacheBranchesPruningAndSyncTip(t *testing.T) {
 	hermeticEnv(t)
 	root := filepath.Join(t.TempDir(), "claude")
@@ -420,9 +469,7 @@ func TestStatsRunCacheBranchesPruningAndSyncTip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadStatsManifest: %v", err)
 	}
-	disk.Generation = sm.Generation
-	disk.RecordsSize = sm.RecordsSize
-	disk.Redacted = sm.Redacted
+	disk.StatsLog = sm.StatsLog
 	disk.Entries["claude:stale-deleted"] = statsCacheEntry{Empty: true}
 	if err := index.WriteSidecarGob(dir, statsCacheFile, disk); err != nil {
 		t.Fatalf("WriteSidecarGob: %v", err)
@@ -454,6 +501,32 @@ func TestStatsRunCacheBranchesPruningAndSyncTip(t *testing.T) {
 	if _, _, err := loadStatsCached(dir); !index.IsCorrupt(err) {
 		t.Fatalf("loadStatsCached corrupt err = %v, want IsCorrupt", err)
 	}
+}
+
+func TestStatsCacheMiddleEdit(t *testing.T) {
+	hermeticEnv(t)
+	root := t.TempDir()
+	t.Setenv("DEJA_CLAUDE_ROOT", root)
+	repo := filepath.Join(root, "-work-alpha")
+	dir := index.DefaultDir()
+	now := time.Now().UTC()
+	check := func(reply string, want int) {
+		t.Helper()
+		writeStatsClaudeSession(t, repo, "s-2", "/work/alpha", now,
+			"check the build log", reply, "echo done")
+		if err := index.Ensure(dir, "", true, nil); err != nil {
+			t.Fatal(err)
+		}
+		ss, err := loadStatsSummaries(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ss) != 1 || ss[0].UsedNotCredited != want {
+			t.Fatalf("after %q, got %+v, want %d uncredited references", reply, ss, want)
+		}
+	}
+	check("see deja:abc12345", 1)
+	check("see note:abc12345", 0)
 }
 
 func TestStatsCacheSurvivesFullRebuildSwapAndOrdShift(t *testing.T) {

@@ -186,7 +186,7 @@ func runStats(dir string, args []string) error {
 	var report stats.Report
 	var keptKeys map[string]bool
 	var keptSessions []model.Session
-	var cachedSpans map[string]statsSpanEntry
+	var cachedSpans map[string]index.SessionSpans
 	var sshTip string
 	filtered := options.Harness != "" || len(options.ProjectWants()) > 0 || options.Since > 0 || options.Role != ""
 
@@ -205,7 +205,7 @@ func runStats(dir string, args []string) error {
 				}
 			}
 			sshTip = sshSyncTipSummaries(dir, keptSummaries)
-		} else if !index.IsCorrupt(sumErr) {
+		} else if !index.IsCorrupt(sumErr) && !errors.Is(sumErr, index.ErrStatsChanged) {
 			return ensureError(dir, sumErr)
 		}
 	}

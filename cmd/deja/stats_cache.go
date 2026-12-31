@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
 	"os"
 	"slices"
@@ -11,62 +10,48 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
-	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/stats"
 )
 
 const (
 	statsCacheFile    = "stats-cache.gob"
-	statsCacheVersion = 3
+	statsCacheVersion = 4
 )
 
 type statsCacheEntry struct {
-	Stamp     index.StatsSessionStamp
-	Empty     bool
-	Summary   stats.SessionSummary
-	Spans     int
-	SpanFiles []string
-}
-
-type statsSpanEntry struct {
-	Spans int
-	Files []string
+	Stamp   index.StatsSessionStamp
+	Empty   bool
+	Summary stats.SessionSummary
+	index.SessionSpans
 }
 
 type statsCacheFileData struct {
-	Version      int
-	IndexVersion int
-	Generation   string
-	RecordsSize  int64
-	Redacted     int
-	Entries      map[string]statsCacheEntry
+	Version int
+	index.StatsLog
+	Entries map[string]statsCacheEntry
 }
 
-func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]statsSpanEntry, error) {
+func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]index.SessionSpans, error) {
 	sm, err := index.ReadStatsManifest(dir)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	entries := make(map[string]statsCacheEntry, len(sm.Sessions))
-	dirty := false
 	var disk statsCacheFileData
-	if index.ReadSidecarGob(dir, statsCacheFile, &disk) == nil &&
-		disk.Version == statsCacheVersion &&
-		(disk.IndexVersion == 0 || disk.IndexVersion == sm.IndexVersion) &&
-		disk.Entries != nil {
-		entries = disk.Entries
-		if disk.IndexVersion != sm.IndexVersion ||
-			disk.Generation != sm.Generation ||
-			disk.RecordsSize != sm.RecordsSize ||
-			disk.Redacted != sm.Redacted {
-			dirty = true
+	var entries map[string]statsCacheEntry
+	if index.ReadSidecarGob(dir, statsCacheFile, &disk) == nil && disk.Version == statsCacheVersion {
+		if changed, ok := sm.AppendedKeys(disk.StatsLog); ok {
+			entries = disk.Entries
+			for _, key := range changed {
+				delete(entries, key)
+			}
 		}
-	} else {
-		dirty = true
 	}
-
+	dirty := entries == nil || disk.StatsLog != sm.StatsLog
+	if entries == nil {
+		entries = make(map[string]statsCacheEntry, len(sm.Sessions))
+	}
 	for k := range entries {
 		if _, ok := sm.Sessions[k]; !ok {
 			delete(entries, k)
@@ -83,61 +68,34 @@ func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]statsSpanEn
 	}
 
 	if len(needKeys) > 0 {
-		loaded, loadErr := index.LoadSessionsForKeys(dir, needKeys, search.Options{All: true, StubToolOutput: true})
+		loaded, spans, loadErr := sm.LoadSessions(needKeys)
 		if loadErr != nil {
 			return nil, nil, loadErr
 		}
-		spanByKey, spanErr := index.SpanInventoryForKeys(dir, needKeys)
-		if spanErr != nil {
-			return nil, nil, spanErr
-		}
-		loadedByKey := make(map[string]model.Session, len(loaded))
 		for _, s := range loaded {
-			loadedByKey[s.Key()] = s
-		}
-		for _, k := range needKeys {
-			stamp := sm.Stamps[k]
-			sp := spanByKey[k]
-			if s, ok := loadedByKey[k]; ok && len(s.Messages) > 0 {
-				entries[k] = statsCacheEntry{
-					Stamp:     stamp,
-					Summary:   stats.SummarizeSession(s),
-					Spans:     sp.Spans,
-					SpanFiles: sp.Files,
-				}
-			} else {
-				entries[k] = statsCacheEntry{
-					Stamp:     stamp,
-					Empty:     true,
-					Spans:     sp.Spans,
-					SpanFiles: sp.Files,
-				}
+			key := s.Key()
+			entry := statsCacheEntry{Stamp: sm.Stamps[key], SessionSpans: spans[key], Empty: len(s.Messages) == 0}
+			if !entry.Empty {
+				entry.Summary = stats.SummarizeSession(s)
 			}
+			entries[key] = entry
 		}
 		dirty = true
 	}
 
 	if dirty {
 		_ = index.WriteSidecarGob(dir, statsCacheFile, statsCacheFileData{
-			Version:      statsCacheVersion,
-			IndexVersion: sm.IndexVersion,
-			Generation:   sm.Generation,
-			RecordsSize:  sm.RecordsSize,
-			Redacted:     sm.Redacted,
-			Entries:      entries,
+			Version:  statsCacheVersion,
+			StatsLog: sm.StatsLog,
+			Entries:  entries,
 		})
 	}
 
-	type visibleItem struct {
-		ord     uint32
-		key     string
-		summary stats.SessionSummary
-	}
 	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
 	ex := sources.NewExcluder()
-	items := make([]visibleItem, 0, len(sm.Sessions))
-	visibleSpans := make(map[string]statsSpanEntry)
+	keys := make([]string, 0, len(sm.Sessions))
+	visibleSpans := make(map[string]index.SessionSpans)
 	for k, meta := range sm.Sessions {
 		if sources.HarnessExcludedIn(excluded, meta.Harness) || ex.Match(meta.Project) || pol.Ignored(meta.Path, meta.Project) {
 			continue
@@ -146,35 +104,22 @@ func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]statsSpanEn
 		if !ok {
 			continue
 		}
-		if entry.Spans > 0 || len(entry.SpanFiles) > 0 {
-			visibleSpans[k] = statsSpanEntry{
-				Spans: entry.Spans,
-				Files: entry.SpanFiles,
-			}
+		if entry.Spans > 0 {
+			visibleSpans[k] = entry.SessionSpans
 		}
-		if entry.Empty {
-			continue
+		if !entry.Empty {
+			keys = append(keys, k)
 		}
-		items = append(items, visibleItem{
-			ord:     meta.Ord,
-			key:     k,
-			summary: entry.Summary,
-		})
 	}
-	slices.SortFunc(items, func(a, b visibleItem) int {
-		if c := cmp.Compare(a.ord, b.ord); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.key, b.key)
-	})
-	out := make([]stats.SessionSummary, len(items))
-	for i := range items {
-		out[i] = items[i].summary
+	slices.Sort(keys)
+	out := make([]stats.SessionSummary, len(keys))
+	for i, key := range keys {
+		out[i] = entries[key].Summary
 	}
 	return out, visibleSpans, nil
 }
 
-func aggregateCachedSpans(visible map[string]statsSpanEntry, filterKeys map[string]bool) (spans, files int) {
+func aggregateCachedSpans(visible map[string]index.SessionSpans, filterKeys map[string]bool) (spans, files int) {
 	if len(visible) == 0 {
 		return 0, 0
 	}
