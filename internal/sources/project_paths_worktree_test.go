@@ -132,7 +132,8 @@ func TestLinkedGitWorktreeResolvesToMainRepoRoot(t *testing.T) {
 	}
 
 	// 8. Linked worktree under Unicode path segments whose lowercase byte length differs (İ, K) without commondir.
-	unicodeRepo := filepath.Join(base, "work-\u0130-\u212a", "payments-api")
+	unicodeSeg := "work-\u0130-\u212a"
+	unicodeRepo := filepath.Join(base, unicodeSeg, "payments-api")
 	if err := os.MkdirAll(filepath.Join(unicodeRepo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
