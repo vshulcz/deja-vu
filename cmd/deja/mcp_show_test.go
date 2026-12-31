@@ -12,6 +12,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
@@ -86,6 +87,55 @@ func TestMCPShowPagesOneSessionByRole(t *testing.T) {
 	}
 	if es := usage.Events(dir, 1); len(es) != 1 || es[0].Kind != "show" {
 		t.Fatalf("show missing from usage log: %+v", es)
+	}
+}
+
+func TestMCPShowSkipsShortRowsWithoutEncoding(t *testing.T) {
+	s := model.Session{ID: "short", Harness: "codex", Messages: make([]model.Message, 512)}
+	for i := range s.Messages {
+		s.Messages[i] = model.Message{Role: model.RoleAssistant, Text: "plain answer", Time: time.Unix(int64(i), 0).UTC()}
+	}
+	// Scrubbing still runs for every message, even before the requested page.
+	scrub := testing.AllocsPerRun(3, func() {
+		for _, m := range s.Messages {
+			showText(s, m)
+		}
+	})
+	a := mcpShowArgs{Offset: 511}
+	allocs := testing.AllocsPerRun(3, func() {
+		body, err := a.dialogue(s, 8192, false)
+		if err != nil || !strings.Contains(body, `"index":511`) {
+			t.Fatalf("last page: %s (%v)", body, err)
+		}
+	})
+	if allocs > scrub+128 {
+		t.Fatalf("one row allocated %.0f objects beyond scrubbing", allocs-scrub)
+	}
+}
+
+func TestMCPShowOffsetCountsEscapedFragments(t *testing.T) {
+	s := model.Session{Messages: []model.Message{
+		{Role: model.RoleAssistant, Text: " "},
+		{Role: model.RoleAssistant, Text: strings.Repeat("&", 1152)},
+		{Role: model.RoleAssistant, Text: strings.Repeat("&", 1200)},
+		{Role: model.RoleAssistant, Text: "last"},
+	}}
+	limit := mcpNumber(1)
+	a := mcpShowArgs{Offset: 2, Limit: &limit}
+	body, err := a.dialogue(s, 8192, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p dialogueReply
+	if err := json.Unmarshal([]byte(body), &p); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Messages) != 1 || p.Messages[0].Index != 2 || p.Messages[0].ByteOffset == 0 || p.Next == nil || *p.Next != 3 {
+		t.Fatalf("expected the second escaped fragment: %.160s", body)
+	}
+	s.Messages[1].Time = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := a.dialogue(s, 8192, false); err == nil {
+		t.Fatal("skipped invalid timestamp")
 	}
 }
 
