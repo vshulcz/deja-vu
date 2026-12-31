@@ -229,7 +229,7 @@ func TestHowAndFixReachTheJournal(t *testing.T) {
 		day := string(rune('1' + i))
 		body := `{"type":"user","sessionId":"` + sid + `","cwd":"/app","timestamp":"2026-08-0` + day + `T09:00:00Z","message":{"role":"user","content":"deploying the zonkomatic"}}
 {"type":"user","sessionId":"` + sid + `","cwd":"/app","timestamp":"2026-08-0` + day + `T09:01:00Z","message":{"role":"user","content":[{"type":"tool_result","content":"` + errLine + `"}]}}
-{"type":"assistant","sessionId":"` + sid + `","cwd":"/app","timestamp":"2026-08-0` + day + `T09:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"helm upgrade zonkomatic --set replicas=9"}}]}}
+{"type":"assistant","sessionId":"` + sid + `","cwd":"/app","timestamp":"2026-08-0` + day + `T09:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"helm template zonkomatic --set replicas=9"}}]}}
 `
 		if err := os.WriteFile(filepath.Join(proj, sid+".jsonl"), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -269,14 +269,14 @@ func TestHowAndFixReachTheJournal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "helm upgrade") {
+	if !strings.Contains(text, "helm template") {
 		t.Fatalf("how served nothing, so there is nothing to journal:\n%s", text)
 	}
 	text, err = callMCPTool(dir, "fix", json.RawMessage(`{"error":"`+errLine+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(text, "helm upgrade") {
+	if !strings.Contains(text, "ran next:") || !strings.Contains(text, "helm template") {
 		t.Fatalf("fix served nothing, so there is nothing to journal:\n%s", text)
 	}
 

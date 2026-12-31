@@ -170,11 +170,12 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 		// Held-but-unconfirmed is not the same as never seen, and saying the
 		// second about the first tells someone who fixed this an hour ago that
 		// deja lost it (#2282).
-		if index.FixCandidateSeen(dir, text, allow) {
+		fallback := lookupFixFallback(dir, text, limit, allow)
+		if fallback.candidate {
 			fmt.Fprintln(stdout, "deja: something was run after that error before, and nothing has confirmed it worked — deja names no remedy until something does")
 			return nil
 		}
-		if index.FixWithheldAsIrreversible(dir, text, allow) {
+		if fallback.withheld {
 			fmt.Fprintln(stdout, fixWithheldLine)
 			return nil
 		}
@@ -183,17 +184,14 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 		// the machine never saw it is then a claim about the store rather than
 		// about the wording, and the store may hold exactly what was asked for
 		// (#2365).
-		if near := nearestRecordedError(dir, text, allow); near != "" {
+		if len(fallback.pairs) > 0 {
 			// The echo is read and the argument is pasted, so they are treated
 			// differently: `%q` is Go's quoting, and a shell still expands
 			// `$(…)` and backticks inside double quotes — which an error line
 			// out of a transcript can carry (#2768).
 			fmt.Fprintf(stdout, "deja: nothing recorded for that line — deja matches a whole error line, and the closest it holds is:\n  %s\ntry: %s\n",
-				search.SafeLine(near), fixHintCommand(near))
-			if nearPairs := index.FixesFor(dir, near, limit, allow); len(nearPairs) > 0 {
-				return printFixPairsFrom(dir, stdout, nearPairs)
-			}
-			return nil
+				search.SafeLine(fallback.near), fixHintCommand(fallback.near))
+			return printFixPairsFrom(dir, stdout, fallback.pairs)
 		}
 		fmt.Fprintln(stdout, "deja: no session on this machine ran a command after that error")
 		return nil
@@ -243,14 +241,30 @@ func printFixPairsFrom(dir string, stdout io.Writer, pairs []index.FixPair) erro
 	return nil
 }
 
-// nearestRecordedError names a recorded error line that contains what the
+type fixFallback struct {
+	candidate, withheld bool
+	near                string
+	pairs               []index.FixPair
+}
+
+func lookupFixFallback(dir, text string, limit int, allow func(string) bool) fixFallback {
+	if index.FixCandidateSeen(dir, text, allow) {
+		return fixFallback{candidate: true}
+	}
+	if index.FixWithheldAsIrreversible(dir, text, allow) {
+		return fixFallback{withheld: true}
+	}
+	near := nearestRecordedErrorExcluding(dir, text, allow, nil)
+	if near == "" {
+		return fixFallback{}
+	}
+	return fixFallback{near: near, pairs: index.FixesFor(dir, near, limit, allow)}
+}
+
+// nearestRecordedErrorExcluding names a recorded error line that contains what the
 // reader typed, newest first. Containment rather than similarity: the miss this
 // answers is a whole line typed short, and a reader who typed something else
 // entirely deserves the plain "nothing recorded" rather than a guess.
-func nearestRecordedError(dir, text string, allow func(string) bool) string {
-	return nearestRecordedErrorExcluding(dir, text, allow, nil)
-}
-
 func nearestRecordedErrorExcluding(dir, text string, allow func(string) bool, excludeIDs []string) string {
 	want := strings.ToLower(strings.TrimSpace(text))
 	if len(want) < 8 {
@@ -259,13 +273,13 @@ func nearestRecordedErrorExcluding(dir, text string, allow func(string) bool, ex
 	best := ""
 	var bestWhen time.Time
 	for _, p := range index.ReadFixes(dir) {
-		if p.Candidate || p.Error == "" || sessionKeyExcluded(p.Key, excludeIDs) {
+		if !strings.Contains(strings.ToLower(p.Error), want) || sessionKeyExcluded(p.Key, excludeIDs) {
 			continue
 		}
 		if allow != nil && !allow(p.Project) {
 			continue
 		}
-		if !strings.Contains(strings.ToLower(p.Error), want) {
+		if !p.CanSuggestError() {
 			continue
 		}
 		if best == "" || p.When.After(bestWhen) {
