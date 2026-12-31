@@ -65,6 +65,7 @@ func TestDescribeNamesTheRuleSet(t *testing.T) {
 		"no rules":      {Policy{}, "local+imported"},
 		"local only":    {Policy{Activations: map[string]map[string]bool{ActivationAuto: {"imported": false}}}, "local-only"},
 		"allows all":    {Policy{Activations: map[string]map[string]bool{ActivationAuto: {"*": true}}}, "local+imported"},
+		"denies all":    {Policy{Activations: map[string]map[string]bool{ActivationAuto: {"*": false}}}, "deny *"},
 		"denies a peer": {Policy{Activations: map[string]map[string]bool{ActivationAuto: {"imported:mini": false}}}, "deny imported:mini"},
 	} {
 		if got := tc.p.Describe(ActivationAuto); got != tc.want {

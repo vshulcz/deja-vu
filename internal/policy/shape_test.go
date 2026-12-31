@@ -52,7 +52,7 @@ func TestDiagnoseNamesAKeyDejaDoesNotConsult(t *testing.T) {
 
 // The keys deja does consult stay quiet.
 func TestDiagnoseIsQuietOnAFileItUnderstands(t *testing.T) {
-	policyAt(t, `{"activations":{"auto":{"local":false}},"ignore":["/tmp/scratch"]}`)
+	policyAt(t, `{"activations":{"auto":{"local":false,"*":false}},"ignore":["/tmp/scratch"]}`)
 	_, unknown, err := Diagnose()
 	if err != nil {
 		t.Fatal(err)
