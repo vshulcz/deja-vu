@@ -180,49 +180,49 @@ insert into cursorDiskKV values('bubbleId:cu-quiet:b1', json('{"type":1,"text":"
 	// 2. OpenCode v1 SQLite store
 	opencodeDB := sources.OpencodeDB()
 	ocParentDir := filepath.Join(sources.Home(), "work", "oc-parent")
-	ocOtherDir := filepath.Join(sources.Home(), "work", "oc-other")
+	ocOtherDir := filepath.Join(sources.Home(), "work", "oc-other's")
 	t0Ms := t0.UnixMilli()
 	execIndexSQLite(t, opencodeDB, fmt.Sprintf(`
 create table project(id text primary key, worktree text);
 create table session(id text primary key, project_id text, parent_id text, directory text, title text, time_created integer, time_updated integer);
 create table message(id text primary key, session_id text, time_created integer, time_updated integer, data text);
 create table part(id text primary key, message_id text, session_id text, time_created integer, time_updated integer, data text);
-insert into project values('proj-parent', %q), ('proj-other', %q);
-insert into session values('oc-parent', 'proj-parent', null, %q, 'OpenCode Parent', %d, %d);
+insert into project values('proj-parent', %s), ('proj-other', %s);
+insert into session values('oc-parent', 'proj-parent', null, %s, 'OpenCode Parent', %d, %d);
 insert into message values('m-ocp', 'oc-parent', %d, %d, '{"role":"user"}');
 insert into part values('p-ocp', 'm-ocp', 'oc-parent', %d, %d, '{"type":"text","text":"ocparentneedle question"}');
-insert into session values('oc-append', 'proj-other', null, %q, 'OpenCode Append', %d, %d);
+insert into session values('oc-append', 'proj-other', null, %s, 'OpenCode Append', %d, %d);
 insert into message values('m-oca1', 'oc-append', %d, %d, '{"role":"user"}');
 insert into part values('p-oca1', 'm-oca1', 'oc-append', %d, %d, '{"type":"text","text":"ocappendbaseneedle turn one"}');
-insert into session values('oc-rename', 'proj-other', null, %q, 'OpenCode Old Title', %d, %d);
+insert into session values('oc-rename', 'proj-other', null, %s, 'OpenCode Old Title', %d, %d);
 insert into message values('m-ocr1', 'oc-rename', %d, %d, '{"role":"user"}');
 insert into part values('p-ocr1', 'm-ocr1', 'oc-rename', %d, %d, '{"type":"text","text":"ocrenameneedle body"}');
-insert into session values('oc-stream', 'proj-other', null, %q, 'OpenCode Stream', %d, %d);
+insert into session values('oc-stream', 'proj-other', null, %s, 'OpenCode Stream', %d, %d);
 insert into message values('m-ocs1', 'oc-stream', %d, %d, '{"role":"assistant"}');
 insert into part values('p-ocs1', 'm-ocs1', 'oc-stream', %d, %d, '{"type":"text","text":"ocstreambaseneedle"}');
 `,
-		ocParentDir, ocOtherDir,
-		ocParentDir, t0Ms, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000,
-		ocOtherDir, t0Ms, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000,
-		ocOtherDir, t0Ms, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000,
-		ocOtherDir, t0Ms, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000,
+		sqliteLiteral(ocParentDir), sqliteLiteral(ocOtherDir),
+		sqliteLiteral(ocParentDir), t0Ms, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000,
+		sqliteLiteral(ocOtherDir), t0Ms, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000,
+		sqliteLiteral(ocOtherDir), t0Ms, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000,
+		sqliteLiteral(ocOtherDir), t0Ms, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000, t0Ms+5000,
 	))
 	bumpFileTime(t, opencodeDB, tick)
 
 	// 3. Goose SQLite store (including an empty session deleted before VACUUM)
 	gooseDB := sources.GooseDB()
 	t0Sec := t0.Unix()
-	t0Str := t0.Add(5 * time.Second).Format(time.RFC3339)
+	t0Str := sqliteLiteral(t0.Add(5 * time.Second).Format(time.RFC3339))
 	execIndexSQLite(t, gooseDB, fmt.Sprintf(`
 create table sessions (id text primary key, name text, description text, working_dir text, created_at text, updated_at text);
 create table messages (id integer primary key autoincrement, session_id text, role text, content_json text, created_timestamp integer);
-insert into sessions values('gs-append', 'Goose Append', '', '/work/gs', %q, %q);
+insert into sessions values('gs-append', 'Goose Append', '', '/work/gs', %s, %s);
 insert into messages(session_id, role, content_json, created_timestamp) values('gs-append', 'user', '[{"type":"text","text":"goosebaselineneedle turn one"}]', %d);
-insert into sessions values('gs-rename', 'gs-rename', 'Goose Old Title', '/work/gs', %q, %q);
+insert into sessions values('gs-rename', 'gs-rename', 'Goose Old Title', '/work/gs', %s, %s);
 insert into messages(session_id, role, content_json, created_timestamp) values('gs-rename', 'user', '[{"type":"text","text":"gooserenameneedle body"}]', %d);
-insert into sessions values('gs-quiet', 'Goose Quiet', '', '/work/gs', %q, %q);
+insert into sessions values('gs-quiet', 'Goose Quiet', '', '/work/gs', %s, %s);
 insert into messages(session_id, role, content_json, created_timestamp) values('gs-quiet', 'user', '[{"type":"text","text":"goosequietneedle body"}]', %d);
-insert into sessions values('gs-empty', 'Empty', '', '/work/gs', %q, %q);
+insert into sessions values('gs-empty', 'Empty', '', '/work/gs', %s, %s);
 `,
 		t0Str, t0Str, t0Sec,
 		t0Str, t0Str, t0Sec,
@@ -269,16 +269,16 @@ update part set data = '{"type":"text","text":"ocstreambaseneedle ocstreamedneed
 	))
 	bumpFileTime(t, opencodeDB, tick)
 
-	t1Str := t1.Format(time.RFC3339)
-	t1RenameStr := t1.Add(5 * time.Second).Format(time.RFC3339)
-	t1PostVacStr := t1.Add(10 * time.Second).Format(time.RFC3339)
+	t1Str := sqliteLiteral(t1.Format(time.RFC3339))
+	t1RenameStr := sqliteLiteral(t1.Add(5 * time.Second).Format(time.RFC3339))
+	t1PostVacStr := sqliteLiteral(t1.Add(10 * time.Second).Format(time.RFC3339))
 	execIndexSQLite(t, gooseDB, fmt.Sprintf(`
 insert into messages(session_id, role, content_json, created_timestamp) values('gs-append', 'assistant', '[{"type":"text","text":"gooseappendneedle reply"}]', %d);
-update sessions set updated_at = %q where id = 'gs-append';
-update sessions set description = 'Goose New Title', updated_at = %q where id = 'gs-rename';
+update sessions set updated_at = %s where id = 'gs-append';
+update sessions set description = 'Goose New Title', updated_at = %s where id = 'gs-rename';
 delete from sessions where id = 'gs-empty';
 vacuum;
-insert into sessions values('gs-postvac', 'Goose Post Vacuum', '', '/work/gs', %q, %q);
+insert into sessions values('gs-postvac', 'Goose Post Vacuum', '', '/work/gs', %s, %s);
 insert into messages(session_id, role, content_json, created_timestamp) values('gs-postvac', 'user', '[{"type":"text","text":"goosepostvacuumneedle prompt"}]', %d);
 `,
 		t1.Unix(), t1Str, t1RenameStr,

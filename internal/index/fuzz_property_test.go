@@ -568,16 +568,16 @@ create table part(id text primary key, message_id text, session_id text, time_cr
 					mid1 := fmt.Sprintf("m_%s_1", sid)
 					mid2 := fmt.Sprintf("m_%s_2", sid)
 					runSQLite(fmt.Sprintf(
-						`insert into session values(%q,'/work/app',%d,%d);
-insert into message values(%q,%q,%d,%d,'{"role":"user"}');
-insert into part values(%q,%q,%q,%d,%d,'{"type":"text","text":"Audit %s state machine"}');
-insert into message values(%q,%q,%d,%d,'{"role":"assistant"}');
-insert into part values(%q,%q,%q,%d,%d,'{"type":"text","text":"Decided %s invariant holds"}');`,
-						sid, ms, ms+2000,
-						mid1, sid, ms, ms,
-						"p_"+mid1, mid1, sid, ms, ms, tok,
-						mid2, sid, ms+1000, ms+2000,
-						"p_"+mid2, mid2, sid, ms+1000, ms+2000, tok,
+						`insert into session values(%s,'/work/app',%d,%d);
+insert into message values(%s,%s,%d,%d,'{"role":"user"}');
+insert into part values(%s,%s,%s,%d,%d,'{"type":"text","text":"Audit %s state machine"}');
+insert into message values(%s,%s,%d,%d,'{"role":"assistant"}');
+insert into part values(%s,%s,%s,%d,%d,'{"type":"text","text":"Decided %s invariant holds"}');`,
+						sqliteLiteral(sid), ms, ms+2000,
+						sqliteLiteral(mid1), sqliteLiteral(sid), ms, ms,
+						sqliteLiteral("p_"+mid1), sqliteLiteral(mid1), sqliteLiteral(sid), ms, ms, tok,
+						sqliteLiteral(mid2), sqliteLiteral(sid), ms+1000, ms+2000,
+						sqliteLiteral("p_"+mid2), sqliteLiteral(mid2), sqliteLiteral(sid), ms+1000, ms+2000, tok,
 					))
 				}
 
