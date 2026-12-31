@@ -16,7 +16,16 @@ import (
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
-const autopilotCursorsVer = 1
+const (
+	autopilotCursorsVer = 1
+	autopilotOpTimeout  = 5 * time.Second
+)
+
+const (
+	autopilotStatFile uint8 = iota + 1
+	autopilotStatDir
+	autopilotStatOther
+)
 
 type autopilotCursorsFile struct {
 	V       int                       `json:"v"`
@@ -44,9 +53,6 @@ func CaptureTeamAutopilot(dir string, sessions []model.Session) int {
 		return 0
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
 	var homeDirs []string
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		homeDirs = append(homeDirs, home)
@@ -54,6 +60,8 @@ func CaptureTeamAutopilot(dir string, sessions []model.Session) int {
 
 	repoCache := make(map[string]resolvedAutopilotRepo)
 	gitRootCache := make(map[string]string)
+	pathStatCache := make(map[string]uint8)
+	projectKeyCache := make(map[string]string)
 	cursorsByTeam := make(map[string]*autopilotCursorsFile)
 	dirtyTeams := make(map[string]bool)
 	seenByTeam := make(map[string]map[string]bool)
@@ -70,7 +78,7 @@ func CaptureTeamAutopilot(dir string, sessions []model.Session) int {
 		if len(s.Messages) == 0 || s.Harness == model.NotesHarness || model.IsImportedProject(s.Project) || strings.TrimSpace(s.From) != "" {
 			continue
 		}
-		resolved := resolveAutopilotSessionTarget(ctx, cfg, s, repoCache, gitRootCache)
+		resolved := resolveAutopilotSessionTarget(cfg, s, repoCache, gitRootCache, pathStatCache)
 		if resolved.entry == nil || resolved.gitRoot == "" {
 			continue
 		}
@@ -88,20 +96,26 @@ func CaptureTeamAutopilot(dir string, sessions []model.Session) int {
 		appendFailed := false
 		if len(events) > 0 {
 			seen := loadAutopilotSeenSet(entry, seenByTeam)
+			pkCacheKey := entry.ID + "\x00" + resolved.gitRoot
 			for _, ev := range events {
 				ev.TeamID = entry.ID
 				ev.Author = entry.MemberID
 				if ev.ProjectKey == "" {
-					manifest, _ := team.LoadManifest(entry.LocalDir)
-					if pk, _, err := team.ResolveProjectKey(ctx, resolved.gitRoot, manifest); err == nil {
-						ev.ProjectKey = pk
+					pk, cached := projectKeyCache[pkCacheKey]
+					if !cached {
+						manifest, _ := team.LoadManifest(entry.LocalDir)
+						if resolvedPK, _, pkErr := resolveProjectKeyTimeout(resolved.gitRoot, manifest); pkErr == nil {
+							pk = resolvedPK
+							projectKeyCache[pkCacheKey] = pk
+						}
 					}
+					ev.ProjectKey = pk
 				}
 				dedupeKey := ev.ProjectKey + "\x00" + ev.Kind + "\x00" + strings.ToLower(strings.TrimSpace(ev.Summary))
 				if seen[dedupeKey] {
 					continue
 				}
-				res, err := team.AppendEvent(ctx, entry, ev, team.WriteOptions{
+				res, err := appendAutopilotEventTimeout(entry, ev, team.WriteOptions{
 					Scrub: team.ScrubOptions{
 						RepoRoot: resolved.gitRoot,
 						HomeDirs: homeDirs,
@@ -129,6 +143,24 @@ func CaptureTeamAutopilot(dir string, sessions []model.Session) int {
 	return appendedCount
 }
 
+func resolveTeamForAutopilotTimeout(cfg team.TeamsConfig, root string) (*team.Entry, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), autopilotOpTimeout)
+	defer cancel()
+	return team.ResolveTeamForAutopilot(ctx, cfg, root)
+}
+
+func resolveProjectKeyTimeout(gitRoot string, manifest *team.Manifest) (string, string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), autopilotOpTimeout)
+	defer cancel()
+	return team.ResolveProjectKey(ctx, gitRoot, manifest)
+}
+
+func appendAutopilotEventTimeout(entry *team.Entry, ev team.Event, opts team.WriteOptions) (team.WriteResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), autopilotOpTimeout)
+	defer cancel()
+	return team.AppendEvent(ctx, entry, ev, opts)
+}
+
 func autopilotSessionUpdatedStamp(s model.Session) string {
 	if !s.Updated.IsZero() {
 		return s.Updated.UTC().Format(time.RFC3339Nano)
@@ -141,18 +173,31 @@ func autopilotSessionUpdatedStamp(s model.Session) string {
 	return ""
 }
 
-func resolveAutopilotSessionTarget(ctx context.Context, cfg team.TeamsConfig, s model.Session, repoCache map[string]resolvedAutopilotRepo, gitRootCache map[string]string) resolvedAutopilotRepo {
+func resolveAutopilotSessionTarget(cfg team.TeamsConfig, s model.Session, repoCache map[string]resolvedAutopilotRepo, gitRootCache map[string]string, pathStatCache map[string]uint8) resolvedAutopilotRepo {
 	var dirs []string
+	seenRaw := make(map[string]bool)
 	seenDir := make(map[string]bool)
 	addDirCandidate := func(raw string) {
 		p := strings.TrimSpace(raw)
-		if p == "" || !filepath.IsAbs(p) {
+		if p == "" || seenRaw[p] || !filepath.IsAbs(p) {
 			return
 		}
+		seenRaw[p] = true
 		d := filepath.Clean(p)
-		if info, err := os.Stat(d); err == nil && !info.IsDir() {
-			d = filepath.Dir(d)
-		} else if !strings.HasSuffix(p, string(filepath.Separator)) && filepath.Ext(p) != "" {
+		st, cached := pathStatCache[d]
+		if !cached {
+			if info, err := os.Stat(d); err == nil {
+				if !info.IsDir() {
+					st = autopilotStatFile
+				} else {
+					st = autopilotStatDir
+				}
+			} else {
+				st = autopilotStatOther
+			}
+			pathStatCache[d] = st
+		}
+		if st == autopilotStatFile || (st == autopilotStatOther && !strings.HasSuffix(p, string(filepath.Separator)) && filepath.Ext(p) != "") {
 			d = filepath.Dir(d)
 		}
 		if d != "" && !seenDir[d] {
@@ -195,7 +240,7 @@ func resolveAutopilotSessionTarget(ctx context.Context, cfg team.TeamsConfig, s 
 	var distinctRoots []string
 	seenRoot := make(map[string]bool)
 	for _, cand := range dirs {
-		gitRoot := lookupGitRoot(ctx, cand, cfg, gitRootCache)
+		gitRoot := lookupGitRoot(cand, cfg, gitRootCache)
 		if gitRoot == "" || seenRoot[gitRoot] {
 			continue
 		}
@@ -210,7 +255,7 @@ func resolveAutopilotSessionTarget(ctx context.Context, cfg team.TeamsConfig, s 
 		if cached, ok := repoCache[onlyRoot]; ok {
 			return cached
 		}
-		entry, ok := team.ResolveTeamForAutopilot(ctx, cfg, onlyRoot)
+		entry, ok := resolveTeamForAutopilotTimeout(cfg, onlyRoot)
 		if !ok {
 			repoCache[onlyRoot] = resolvedAutopilotRepo{}
 			return resolvedAutopilotRepo{}
@@ -237,7 +282,7 @@ func resolveAutopilotSessionTarget(ctx context.Context, cfg team.TeamsConfig, s 
 			if cached, ok := repoCache[matchedRoot]; ok {
 				return cached
 			}
-			entry, ok := team.ResolveTeamForAutopilot(ctx, cfg, matchedRoot)
+			entry, ok := resolveTeamForAutopilotTimeout(cfg, matchedRoot)
 			if !ok {
 				repoCache[matchedRoot] = resolvedAutopilotRepo{}
 				return resolvedAutopilotRepo{}
@@ -270,7 +315,7 @@ func isSameOrSubpath(path, root string) bool {
 	return false
 }
 
-func lookupGitRoot(ctx context.Context, dir string, cfg team.TeamsConfig, cache map[string]string) string {
+func lookupGitRoot(dir string, cfg team.TeamsConfig, cache map[string]string) string {
 	if root, ok := cache[dir]; ok {
 		return root
 	}
@@ -280,9 +325,13 @@ func lookupGitRoot(ctx context.Context, dir string, cfg team.TeamsConfig, cache 
 			return ""
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), autopilotOpTimeout)
+	defer cancel()
 	out, err := gitread.Command(ctx, "-C", dir, "rev-parse", "--show-toplevel").Output()
 	if err != nil {
-		cache[dir] = ""
+		if ctx.Err() == nil {
+			cache[dir] = ""
+		}
 		return ""
 	}
 	root := filepath.Clean(strings.TrimSpace(string(out)))

@@ -928,6 +928,75 @@ func TestCaptureTeamAutopilotDoesNotAdvanceCursorOnAppendFailure(t *testing.T) {
 	}
 }
 
+func TestCaptureTeamAutopilotProcessesMultipleSessionsAndAdvancesCursors(t *testing.T) {
+	idxDir, _ := setupTeamIndexEnv(t)
+	tmp := t.TempDir()
+	teamRepo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	teamGitDir := initTestRepoWithOrigin(t, "https://git.example.internal/acme/team-memory.git")
+	entry := team.Entry{
+		ID:        "acme",
+		Name:      "Acme",
+		LocalDir:  teamGitDir,
+		MemberID:  "alice-111111",
+		Mode:      team.ModeAutopilot,
+		RepoRoots: []string{teamRepo},
+	}
+	if err := team.UpsertTeamEntry(entry, true); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	workFile := filepath.Join(teamRepo, "worker.go")
+	s1 := model.Session{
+		ID:      "sess-multi-1",
+		Harness: "claude",
+		Path:    filepath.Join(tmp, "sess-multi-1.jsonl"),
+		Started: now.Add(-4 * time.Minute),
+		Updated: now.Add(-2 * time.Minute),
+		Touched: []string{workFile, workFile},
+		Messages: []model.Message{
+			{Role: model.RoleCommand, Text: "go test ./...", Time: now.Add(-3 * time.Minute)},
+			{Role: model.RoleToolOutput, Text: "Error: multi session alpha failure", Time: now.Add(-170 * time.Second)},
+			{Role: model.RoleEdit, Text: workFile, Time: now.Add(-160 * time.Second)},
+			{Role: model.RoleCommand, Text: "go test ./...", Time: now.Add(-150 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "ok all tests passed", Time: now.Add(-140 * time.Second)},
+		},
+	}
+	s2 := model.Session{
+		ID:      "sess-multi-2",
+		Harness: "codex",
+		Path:    filepath.Join(tmp, "sess-multi-2.jsonl"),
+		Started: now.Add(-2 * time.Minute),
+		Updated: now,
+		Touched: []string{workFile, filepath.Join(teamRepo, "missing.go")},
+		Messages: []model.Message{
+			{Role: model.RoleCommand, Text: "go vet ./...", Time: now.Add(-90 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "Error: multi session beta failure", Time: now.Add(-80 * time.Second)},
+			{Role: model.RoleEdit, Text: workFile, Time: now.Add(-60 * time.Second)},
+			{Role: model.RoleCommand, Text: "go vet ./...", Time: now.Add(-30 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "ok all tests passed", Time: now.Add(-10 * time.Second)},
+		},
+	}
+
+	if n := CaptureTeamAutopilot(idxDir, []model.Session{s1, s2}); n < 2 {
+		t.Fatalf("CaptureTeamAutopilot captured %d events across 2 sessions, want >= 2", n)
+	}
+	cursorPath := filepath.Join(team.StateDir(entry.ID), "autopilot_cursors.json")
+	data, err := os.ReadFile(cursorPath)
+	if err != nil {
+		t.Fatalf("read cursors: %v", err)
+	}
+	raw := string(data)
+	for _, key := range []string{s1.Key(), s2.Key()} {
+		if !strings.Contains(raw, key) {
+			t.Fatalf("cursor file missing %s: %s", key, raw)
+		}
+	}
+	if n := CaptureTeamAutopilot(idxDir, []model.Session{s1, s2}); n != 0 {
+		t.Fatalf("second CaptureTeamAutopilot pass captured %d events, want 0", n)
+	}
+}
+
 func TestTeamIndexExpiresHandoffByClockAndBypassesStaleReadOnlySidecar(t *testing.T) {
 	idxDir, teamsDir := setupTeamIndexEnv(t)
 	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
