@@ -13,8 +13,8 @@ import (
 
 const (
 	experienceSidecarFile = "experience.gob"
-	// 21 drops bare role subjects, unquoted prose replacements, invariants echo, and temp reverts.
-	experienceSidecarVersion = 21
+	// 22 drops preposition/harness stopwords, forge owners, and home account names.
+	experienceSidecarVersion = 22
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
