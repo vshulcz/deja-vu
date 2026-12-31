@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -21,9 +20,6 @@ func TestReadStatsManifestLoadSessionsAndSpans(t *testing.T) {
 
 	if _, err := ReadStatsManifest(""); err == nil {
 		t.Fatal("expected error reading unbuilt default stats manifest")
-	}
-	if _, err := LoadSessionsForKeys("", []string{"claude:missing"}, query.Options{}); err == nil {
-		t.Fatal("expected error loading keys from unbuilt default index")
 	}
 
 	dir := filepath.Join(tmp, "idx")
@@ -71,6 +67,29 @@ func TestReadStatsManifestLoadSessionsAndSpans(t *testing.T) {
 		t.Fatalf("sessions=%d stamps=%d, want 2 each", len(sm.Sessions), len(sm.Stamps))
 	}
 
+	if keys, ok := sm.AppendedKeys(sm.StatsLog); !ok || len(keys) != 0 {
+		t.Fatalf("unchanged log: keys=%v ok=%v", keys, ok)
+	}
+	prev := sm.StatsLog
+	prev.RecordsSize = 0
+	keys, ok := sm.AppendedKeys(prev)
+	slices.Sort(keys)
+	if !ok || !slices.Equal(keys, []string{"claude:st-1", "codex:st-2"}) {
+		t.Fatalf("append: keys=%v ok=%v", keys, ok)
+	}
+	for _, change := range []func(*StatsLog){
+		func(p *StatsLog) { p.Generation = "old" },
+		func(p *StatsLog) { p.DeadRecords++ },
+		func(p *StatsLog) { p.RecordsSize++ },
+		func(p *StatsLog) { p.RecordsSize-- },
+	} {
+		prev := sm.StatsLog
+		change(&prev)
+		if _, ok := sm.AppendedKeys(prev); ok {
+			t.Errorf("reused invalid prefix %+v", prev)
+		}
+	}
+
 	var key1, key2 string
 	for k, meta := range sm.Sessions {
 		switch meta.ID {
@@ -94,35 +113,39 @@ func TestReadStatsManifestLoadSessionsAndSpans(t *testing.T) {
 		t.Fatalf("effectiveRecordsSize(absent) = %d, want 0", sz)
 	}
 
-	emptySpans, err := SpanInventoryForKeys(dir, nil)
+	_, emptySpans, err := sm.LoadSessions(nil)
 	if err != nil || len(emptySpans) != 0 {
-		t.Fatalf("SpanInventoryForKeys(nil) = (%v, %v), want empty", emptySpans, err)
+		t.Fatalf("LoadSessions(nil) = (%v, %v), want empty spans", emptySpans, err)
 	}
 
-	spans, err := SpanInventoryForKeys(dir, []string{key1, "missing:key"})
+	loaded, spans, err := sm.LoadSessions([]string{key1, "missing:key"})
 	if err != nil {
-		t.Fatalf("SpanInventoryForKeys: %v", err)
+		t.Fatalf("LoadSessions: %v", err)
 	}
 	if len(spans) != 1 {
-		t.Fatalf("SpanInventoryForKeys len = %d, want 1", len(spans))
+		t.Fatalf("LoadSessions len = %d, want 1", len(spans))
 	}
 	if got := spans[key1]; got.Spans != 4 || !slices.Equal(got.Files, []string{"a.go", "b.go"}) {
 		t.Fatalf("spans[key1] = %+v, want Spans=4 Files=[a.go b.go]", got)
 	}
 
-	if got, loadErr := LoadSessionsForKeys(dir, nil, query.Options{}); loadErr != nil || len(got) != 0 {
-		t.Fatalf("LoadSessionsForKeys(nil) = (%v, %v), want nil", got, loadErr)
+	if got, _, loadErr := sm.LoadSessions(nil); loadErr != nil || len(got) != 0 {
+		t.Fatalf("LoadSessions(nil) = (%v, %v), want nil", got, loadErr)
 	}
-	if got, loadErr := LoadSessionsForKeys(dir, []string{"missing:key"}, query.Options{}); loadErr != nil || len(got) != 0 {
-		t.Fatalf("LoadSessionsForKeys(missing) = (%v, %v), want nil", got, loadErr)
+	if got, _, loadErr := sm.LoadSessions([]string{"missing:key"}); loadErr != nil || len(got) != 0 {
+		t.Fatalf("LoadSessions(missing) = (%v, %v), want nil", got, loadErr)
 	}
 
-	loaded, err := LoadSessionsForKeys(dir, []string{key1}, query.Options{})
-	if err != nil {
-		t.Fatalf("LoadSessionsForKeys(key1): %v", err)
+	if len(loaded) != 1 || loaded[0].ID != "st-1" || len(loaded[0].Messages) != 2 ||
+		loaded[0].Messages[0].Role != "user" || loaded[0].Messages[1].Role != "assistant" {
+		t.Fatalf("LoadSessions(key1) = %+v, want [st-1]", loaded)
 	}
-	if len(loaded) != 1 || loaded[0].ID != "st-1" {
-		t.Fatalf("LoadSessionsForKeys(key1) = %+v, want [st-1]", loaded)
+
+	if err := os.Truncate(filepath.Join(dir, "records.bin"), sm.RecordsSize+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sm.LoadSessions([]string{key1}); !errors.Is(err, ErrStatsChanged) {
+		t.Fatalf("uncommitted tail: got %v, want ErrStatsChanged", err)
 	}
 
 	if truncErr := os.Truncate(filepath.Join(dir, "records.bin"), 1); truncErr != nil {
@@ -131,11 +154,8 @@ func TestReadStatsManifestLoadSessionsAndSpans(t *testing.T) {
 	if _, manifestErr := ReadStatsManifest(dir); !IsCorrupt(manifestErr) {
 		t.Fatalf("ReadStatsManifest after truncate err = %v, want IsCorrupt", manifestErr)
 	}
-	if _, loadErr := LoadSessionsForKeys(dir, []string{key1}, query.Options{}); !IsCorrupt(loadErr) {
-		t.Fatalf("LoadSessionsForKeys after truncate err = %v, want IsCorrupt", loadErr)
-	}
-	if _, spanErr := SpanInventoryForKeys(dir, []string{key1}); !IsCorrupt(spanErr) {
-		t.Fatalf("SpanInventoryForKeys after truncate err = %v, want IsCorrupt", spanErr)
+	if _, _, loadErr := sm.LoadSessions([]string{key1}); !IsCorrupt(loadErr) {
+		t.Fatalf("LoadSessions after truncate err = %v, want IsCorrupt", loadErr)
 	}
 }
 
@@ -205,7 +225,7 @@ func TestSidecarGobPlainDefaultDirAndVault(t *testing.T) {
 	}
 }
 
-func TestSpanInventoryForKeysUsesAddressedOffsets(t *testing.T) {
+func TestLoadStatsSessionsUsesAddressedOffsets(t *testing.T) {
 	tmp := t.TempDir()
 	setHome(t, filepath.Join(tmp, "home"))
 	t.Setenv("USERPROFILE", os.Getenv("HOME"))
@@ -244,16 +264,20 @@ func TestSpanInventoryForKeysUsesAddressedOffsets(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	sm, err := ReadStatsManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Empty and missing-only calls must return without opening records.bin.
 	scansBefore := RecordLogScans()
-	if gotEmpty, errEmpty := SpanInventoryForKeys(dir, nil); errEmpty != nil || len(gotEmpty) != 0 {
-		t.Fatalf("SpanInventoryForKeys(nil) = (%v, %v), want empty", gotEmpty, errEmpty)
+	if _, gotEmpty, errEmpty := sm.LoadSessions(nil); errEmpty != nil || len(gotEmpty) != 0 {
+		t.Fatalf("LoadSessions(nil) = (%v, %v), want empty", gotEmpty, errEmpty)
 	}
-	if gotMissing, errMissing := SpanInventoryForKeys(dir, []string{"missing:key"}); errMissing != nil || len(gotMissing) != 0 {
-		t.Fatalf("SpanInventoryForKeys(missing) = (%v, %v), want empty", gotMissing, errMissing)
+	if _, gotMissing, errMissing := sm.LoadSessions([]string{"missing:key"}); errMissing != nil || len(gotMissing) != 0 {
+		t.Fatalf("LoadSessions(missing) = (%v, %v), want empty", gotMissing, errMissing)
 	}
 	if RecordLogScans() != scansBefore {
-		t.Fatalf("empty/missing SpanInventoryForKeys opened records.bin (scansDelta=%d)", RecordLogScans()-scansBefore)
+		t.Fatalf("empty/missing LoadSessions opened records.bin (scansDelta=%d)", RecordLogScans()-scansBefore)
 	}
 
 	// Request 3 of 10 sessions (plus a duplicate and a missing key): old
@@ -262,15 +286,15 @@ func TestSpanInventoryForKeysUsesAddressedOffsets(t *testing.T) {
 	// batched call and recordOffsetReads once when recoffsets.bin answers.
 	scansBefore = RecordLogScans()
 	offBefore := atomic.LoadInt64(&recordOffsetReads)
-	got, err := SpanInventoryForKeys(dir, []string{"claude:sess-01", "claude:sess-01", "claude:sess-03", "claude:sess-05", "missing:key"})
+	_, got, err := sm.LoadSessions([]string{"claude:sess-01", "claude:sess-01", "claude:sess-03", "claude:sess-05", "missing:key"})
 	if err != nil {
-		t.Fatalf("SpanInventoryForKeys: %v", err)
+		t.Fatalf("LoadSessions: %v", err)
 	}
 	if delta := atomic.LoadInt64(&recordOffsetReads) - offBefore; delta != 1 {
-		t.Fatalf("SpanInventoryForKeys recoffsets.bin reads = %d, want 1", delta)
+		t.Fatalf("LoadSessions recoffsets.bin reads = %d, want 1", delta)
 	}
 	if delta := RecordLogScans() - scansBefore; delta != 1 {
-		t.Fatalf("SpanInventoryForKeys keyed passes = %d, want 1", delta)
+		t.Fatalf("LoadSessions keyed passes = %d, want 1", delta)
 	}
 	if len(got) != 2 {
 		t.Fatalf("len(got) = %d, want 2: %+v", len(got), got)
@@ -280,5 +304,11 @@ func TestSpanInventoryForKeysUsesAddressedOffsets(t *testing.T) {
 	}
 	if sp := got["claude:sess-03"]; sp.Spans != 1 || !slices.Equal(sp.Files, []string{"f03.go"}) {
 		t.Fatalf("sess-03 = %+v, want Spans=1 Files=[f03.go]", sp)
+	}
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sm.LoadSessions([]string{"claude:sess-01"}); !errors.Is(err, ErrStatsChanged) {
+		t.Fatalf("load with pre-rebuild manifest: got %v, want ErrStatsChanged", err)
 	}
 }

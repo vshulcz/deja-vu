@@ -1,15 +1,11 @@
 package stats
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/vshulcz/deja-vu/internal/cjkfold"
-	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
@@ -29,7 +25,6 @@ type TimeBucket struct {
 // repeat counting.
 type SessionQuestion struct {
 	Stem    string
-	Text    string
 	At      int64
 	Stamped bool
 }
@@ -41,6 +36,7 @@ type SessionSummary struct {
 	ID                   string
 	Harness              string
 	Project              string
+	From                 string
 	Path                 string
 	Title                string
 	Started              time.Time
@@ -65,6 +61,7 @@ func SummarizeSession(s model.Session) SessionSummary {
 		ID:       s.ID,
 		Harness:  s.Harness,
 		Project:  s.Project,
+		From:     s.From,
 		Path:     s.Path,
 		Title:    Title(s),
 		Started:  s.Started,
@@ -100,24 +97,12 @@ func SummarizeSession(s model.Session) SessionSummary {
 					sum.HandoffIn = true
 				}
 			}
-			if AskedByAPerson(m.Text) {
-				stem := questionStemFor(m.Text)
-				if stem != "" && (len(strings.Fields(stem)) >= 4 || cjkfold.CountCJK(stem) >= 4) {
-					if !m.Time.IsZero() {
-						sum.Questions = append(sum.Questions, SessionQuestion{
-							Stem:    stem,
-							Text:    strings.TrimSpace(m.Text),
-							At:      m.Time.UnixNano(),
-							Stamped: true,
-						})
-					} else if !seenUnstampedQuestion[stem] {
-						seenUnstampedQuestion[stem] = true
-						sum.Questions = append(sum.Questions, SessionQuestion{
-							Stem: stem,
-							Text: strings.TrimSpace(m.Text),
-						})
-					}
+			q := sessionQuestion(m)
+			if q.Stem != "" && (q.Stamped || !seenUnstampedQuestion[q.Stem]) {
+				if !q.Stamped {
+					seenUnstampedQuestion[q.Stem] = true
 				}
+				sum.Questions = append(sum.Questions, q)
 			}
 		case "assistant":
 			if CreditedAloud(m.Text) {
@@ -167,23 +152,13 @@ func floorDiv64(a, b int64) int64 {
 
 // FilterSummaries keeps the summaries matching o's harness, project, and age filters.
 func FilterSummaries(ss []SessionSummary, o search.Options) []SessionSummary {
-	wants := o.ProjectWants()
-	if o.Harness == "" && len(wants) == 0 && o.Since <= 0 {
+	f := newSessionFilter(o)
+	if !f.active() {
 		return ss
-	}
-	cut := time.Time{}
-	if o.Since > 0 {
-		cut = time.Now().Add(-o.Since)
 	}
 	out := make([]SessionSummary, 0, len(ss))
 	for _, s := range ss {
-		if o.Harness != "" && s.Harness != o.Harness {
-			continue
-		}
-		if len(wants) > 0 && !query.ProjectAnyMatches(s.Project, "", wants) {
-			continue
-		}
-		if !cut.IsZero() && s.Updated.Before(cut) {
+		if !f.matches(s.Harness, s.Project, s.From, s.Updated) {
 			continue
 		}
 		out = append(out, s)
@@ -193,136 +168,46 @@ func FilterSummaries(ss []SessionSummary, o search.Options) []SessionSummary {
 
 // BuildFromSummaries computes the stats report for pre-summarized sessions as of now.
 func BuildFromSummaries(ss []SessionSummary, now time.Time) Report {
-	byHarness := map[string]*HarnessStats{}
-	byProject := map[string]int{}
-	byDayInt := map[int]int{}
-	loc := now.Location()
-	monthStart := firstMonth(now).AddDate(0, -11, 0)
-	months := make([]MonthStats, 12)
-	monthIndexInt := map[int]int{}
-	for i := range months {
-		m := monthStart.AddDate(0, i, 0)
-		label := m.Format("2006-01")
-		months[i] = MonthStats{Month: label}
-		monthIndexInt[m.Year()*100+int(m.Month())] = i
-	}
-
-	out := Report{SchemaVersion: jsonout.Version}
-	var minT, maxT time.Time
+	b := newReportBuilder(now)
 	weekCut := usage.WeekCut(now)
-
 	questionCounts := map[string]int{}
 	sent := map[string]map[int64]bool{}
-
 	for _, s := range ss {
-		out.TotalSessions++
-		out.TotalMessages += s.Messages
-		hs := byHarness[s.Harness]
-		if hs == nil {
-			hs = &HarnessStats{Harness: s.Harness}
-			byHarness[s.Harness] = hs
+		if b.addSession(s.ID, s.Harness, s.Project, s.Messages, s.MinTime, s.MaxTime) {
+			b.report.Longest.Title = s.Title
 		}
-		hs.Sessions++
-		hs.Messages += s.Messages
-		project := s.Project
-		if project == "" {
-			project = "-"
-		}
-		byProject[project]++
-		if s.Messages > out.Longest.Messages {
-			out.Longest = SessionStat{
-				ID:       s.ID,
-				Harness:  s.Harness,
-				Project:  project,
-				Title:    s.Title,
-				Messages: s.Messages,
-			}
-		}
-		considerTime(&minT, &maxT, s.MinTime)
-		considerTime(&minT, &maxT, s.MaxTime)
 		for _, tb := range s.TimeBuckets {
-			y, mo, d := time.Unix(tb.UnixSec, 0).In(loc).Date()
-			ym := y*100 + int(mo)
-			byDayInt[ym*100+d] += tb.Count
-			if i, ok := monthIndexInt[ym]; ok {
-				months[i].Messages += tb.Count
-			}
+			b.addActivity(time.Unix(tb.UnixSec, 0), tb.Count)
 		}
 
 		seenQ := map[string]bool{}
 		for _, q := range s.Questions {
-			copied := false
-			if q.Stamped {
-				copied = sent[q.Stem][q.At]
-				if sent[q.Stem] == nil {
-					sent[q.Stem] = map[int64]bool{}
-				}
-				sent[q.Stem][q.At] = true
+			if q.firstInSession(sent, seenQ) {
+				questionCounts[q.Stem]++
 			}
-			if copied || seenQ[q.Stem] {
-				continue
-			}
-			seenQ[q.Stem] = true
-			questionCounts[q.Stem]++
 		}
 
-		out.AgentCredits += s.Credits
+		b.report.AgentCredits += s.Credits
 		for _, at := range s.CreditNanos {
 			if time.Unix(0, at).After(weekCut) {
-				out.WeekCredits++
+				b.report.WeekCredits++
 			}
 		}
-		out.UsedNotCredited += s.UsedNotCredited
+		b.report.UsedNotCredited += s.UsedNotCredited
 		for _, at := range s.UsedNotCreditedNanos {
 			if time.Unix(0, at).After(weekCut) {
-				out.WeekUsedNotCredited++
+				b.report.WeekUsedNotCredited++
 			}
 		}
 		if s.HandoffIn {
-			out.HandoffsIn++
+			b.report.HandoffsIn++
 		}
 	}
 
-	byDay := make(map[string]int, len(byDayInt))
-	for ymd, count := range byDayInt {
-		byDay[fmt.Sprintf("%04d-%02d-%02d", ymd/10000, (ymd/100)%100, ymd%100)] = count
-	}
-	out.Harnesses = make([]HarnessStats, 0, len(byHarness))
-	for _, hs := range byHarness {
-		out.Harnesses = append(out.Harnesses, *hs)
-	}
-	sort.Slice(out.Harnesses, func(i, j int) bool { return out.Harnesses[i].Harness < out.Harnesses[j].Harness })
-
-	out.TopProjects = make([]ProjectStats, 0, len(byProject))
-	for project, count := range byProject {
-		out.TopProjects = append(out.TopProjects, ProjectStats{Project: project, Sessions: count})
-	}
-	sort.Slice(out.TopProjects, func(i, j int) bool {
-		if out.TopProjects[i].Sessions == out.TopProjects[j].Sessions {
-			return out.TopProjects[i].Project < out.TopProjects[j].Project
-		}
-		return out.TopProjects[i].Sessions > out.TopProjects[j].Sessions
-	})
-	if len(out.TopProjects) > 5 {
-		out.TopProjects = out.TopProjects[:5]
-	}
-
-	for day, count := range byDay {
-		if count > out.BusiestDay.Messages || (count == out.BusiestDay.Messages && (out.BusiestDay.Date == "" || day < out.BusiestDay.Date)) {
-			out.BusiestDay = DayStat{Date: day, Messages: count}
-		}
-	}
-	out.Monthly = months
-	out.Heatmap = buildHeatmap(byDay, now)
-	out.Sparkline = sparkline(months)
-	if !minT.IsZero() {
-		out.DateRange.Start = minT.In(loc).Format("2006-01-02")
-		out.DateRange.End = maxT.In(loc).Format("2006-01-02")
-	}
 	for _, n := range questionCounts {
 		if n > 1 {
-			out.RepeatQuestions++
+			b.report.RepeatQuestions++
 		}
 	}
-	return out
+	return b.finish()
 }

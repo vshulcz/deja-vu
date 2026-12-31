@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -169,6 +170,7 @@ func runStats(dir string, args []string) error {
 	if err := checkStatsArgs(&a); err != nil {
 		return err
 	}
+	a.options.Now = a.options.Clock()
 	if a.noIndex {
 		return runStatsNoIndex(a)
 	}
@@ -185,8 +187,7 @@ func runStats(dir string, args []string) error {
 	}
 	var report stats.Report
 	var keptKeys map[string]bool
-	var keptSessions []model.Session
-	var cachedSpans map[string]statsSpanEntry
+	var cachedSpans map[string]index.SessionSpans
 	var sshTip string
 	filtered := options.Harness != "" || len(options.ProjectWants()) > 0 || options.Since > 0 || options.Role != ""
 
@@ -196,16 +197,16 @@ func runStats(dir string, args []string) error {
 		if sumErr == nil {
 			usedCache = true
 			cachedSpans = spanMap
-			var keptSummaries []stats.SessionSummary
-			report, keptSummaries = buildStatsReportFromSummaries(summaries, a)
+			var kept, matched []stats.SessionSummary
+			report, kept, matched = buildStatsReportFromSummaries(summaries, a)
 			if filtered {
 				keptKeys = make(map[string]bool)
-				for _, s := range stats.FilterSummaries(keptSummaries, options) {
+				for _, s := range matched {
 					keptKeys[s.Key] = true
 				}
 			}
-			sshTip = sshSyncTipSummaries(dir, keptSummaries)
-		} else if !index.IsCorrupt(sumErr) {
+			sshTip = sshSyncTipSummaries(dir, kept)
+		} else if !index.IsCorrupt(sumErr) && !errors.Is(sumErr, index.ErrStatsChanged) {
 			return ensureError(dir, sumErr)
 		}
 	}
@@ -219,6 +220,7 @@ func runStats(dir string, args []string) error {
 			Role:           options.Role,
 			Harness:        options.Harness,
 			Since:          options.Since,
+			Now:            options.Now,
 			StubToolOutput: options.Role == "",
 		}, os.Stderr)
 		if searchErr != nil {
@@ -236,14 +238,15 @@ func runStats(dir string, args []string) error {
 		// *matching* sessions, and taken over the whole store `deja stats --project
 		// alpha` reported the ones hidden in beta (#2816, the class #2795 and #2814
 		// closed for how and friction).
-		report, keptSessions = buildStatsReport(ss, a, true)
+		var kept, matched []model.Session
+		report, kept, matched = buildStatsReport(ss, a, true)
 		if filtered {
 			keptKeys = make(map[string]bool)
-			for _, s := range stats.Filter(keptSessions, options) {
+			for _, s := range matched {
 				keptKeys[s.Key()] = true
 			}
 		}
-		sshTip = sshSyncTip(dir, keptSessions)
+		sshTip = sshSyncTip(dir, kept)
 	}
 	if report.TotalSessions == 0 {
 		// A filter emptied a store that has sessions in it. "run `deja index`"
@@ -261,18 +264,10 @@ func runStats(dir string, args []string) error {
 		}
 		report.HiddenBySettings = hiddenByOwnSettings()
 	}
-	// Replaced spans are kept out of ordinary retrieval, so they are not in
-	// the sessions above and take a pass of their own.
-	// Under a filter, the spans of the sessions the report kept: `--project
-	// payments` printed the machine's 29 spans beside payments' 53 sessions.
 	if usedCache {
-		if filtered {
-			report.Spans, report.SpanFiles = aggregateCachedSpans(cachedSpans, keptKeys)
-		} else {
-			report.Spans, report.SpanFiles = aggregateCachedSpans(cachedSpans, nil)
-		}
+		report.Spans, report.SpanFiles = aggregateCachedSpans(cachedSpans, keptKeys)
 	} else {
-		var keep func(index.SessionMeta) bool
+		keep := newMetaFilter(policy.Load(), policy.ActivationSearch).allow
 		if filtered {
 			keep = func(m index.SessionMeta) bool { return keptKeys[m.Key()] }
 		}
@@ -286,18 +281,29 @@ func runStats(dir string, args []string) error {
 	if fi, e := os.Stat(embed.Path(dir)); e == nil {
 		report.SidecarSize = fi.Size()
 	}
-	return writeStatsReport(dir, report, keptSessions, a, sshTip)
+	return writeStatsReport(dir, report, a, sshTip)
 }
 
-func buildStatsReport(ss []model.Session, a statsArgs, checkPreserved bool) (stats.Report, []model.Session) {
+func buildStatsReport(ss []model.Session, a statsArgs, checkPreserved bool) (stats.Report, []model.Session, []model.Session) {
 	kept, withheld := policyFilterSessionsSplit(policy.ActivationSearch, ss)
+	ex := sources.NewExcluder()
+	excluded := func(s model.Session) bool { return ex.Match(s.Project) }
+	kept = slices.DeleteFunc(kept, excluded)
+	withheld = slices.DeleteFunc(withheld, excluded)
+	// Match the cache's key order for ties and copied questions. Replacing
+	// a session moves its records to the end without changing its ordinal.
+	sort.Slice(kept, func(i, j int) bool {
+		if kept[i].Harness != kept[j].Harness {
+			return kept[i].Harness+":" < kept[j].Harness+":"
+		}
+		return kept[i].ID < kept[j].ID
+	})
 	policyHidden := len(stats.Filter(withheld, a.options))
-	ss = kept
 	if note := policyHiddenNote(policy.ActivationSearch, policyHidden); note != "" {
 		fmt.Fprintln(os.Stderr, note)
 	}
-	filteredSessions := stats.Filter(ss, a.options)
-	report := stats.Build(filteredSessions, time.Now())
+	filteredSessions := stats.Filter(kept, a.options)
+	report := stats.Build(filteredSessions, a.options.Clock())
 	if checkPreserved {
 		for _, s := range filteredSessions {
 			if !s.IsImported() && transcriptGone(s) {
@@ -310,20 +316,20 @@ func buildStatsReport(ss []model.Session, a statsArgs, checkPreserved bool) (sta
 	// the same backside `last` grew when it learned to filter (#949, #983).
 	report.PolicyWithheld = policyHidden
 	report.EmptiedByPolicy = report.TotalSessions == 0 && policyHidden > 0
-	return report, ss
+	return report, kept, filteredSessions
 }
 
 func runStatsNoIndex(a statsArgs) error {
 	options := a.options
 	ss := loadSessionsNoIndex(options.Harness)
-	report, ss := buildStatsReport(ss, a, false)
+	report, ss, _ := buildStatsReport(ss, a, false)
 	if report.TotalSessions == 0 {
 		if len(ss) > 0 {
 			report.NarrowedBy = activeFilters(options, a.sinceRaw, a.harnessRaw)
 		}
 		report.HiddenBySettings = hiddenByOwnSettings()
 	}
-	return writeStatsReport("", report, ss, a, "")
+	return writeStatsReport("", report, a, "")
 }
 
 func loadSessionsNoIndex(harness string) []model.Session {
@@ -368,7 +374,7 @@ func loadSessionsNoIndex(harness string) []model.Session {
 }
 
 // writeStatsReport prints the report in the form that was asked for.
-func writeStatsReport(dir string, report stats.Report, _ []model.Session, a statsArgs, sshTip string) error {
+func writeStatsReport(dir string, report stats.Report, a statsArgs, sshTip string) error {
 	if a.jsonOut {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")

@@ -102,6 +102,30 @@ func TestBuildFromSummariesParity(t *testing.T) {
 	}
 }
 
+func TestFilterSummariesImportedProject(t *testing.T) {
+	s := model.Session{Harness: "codex", Project: "imported:alpha", From: "mini"}
+	for project, want := range map[string]int{"mini:alpha": 1, "other:alpha": 0, "imported:alpha": 1} {
+		opts := search.Options{Project: project}
+		raw := Filter([]model.Session{s}, opts)
+		cached := FilterSummaries([]SessionSummary{SummarizeSession(s)}, opts)
+		if len(raw) != want || len(cached) != want {
+			t.Errorf("%q: raw=%d cached=%d, want %d", project, len(raw), len(cached), want)
+		}
+	}
+}
+
+func TestStatsSinceIncludesExactCutoff(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	opts := search.Options{Now: now, Since: time.Hour}
+	cut := now.Add(-opts.Since)
+	sessions := []model.Session{{ID: "before", Updated: cut.Add(-time.Nanosecond)}, {ID: "at", Updated: cut}}
+	sums := []SessionSummary{SummarizeSession(sessions[0]), SummarizeSession(sessions[1])}
+	raw, cached := Filter(sessions, opts), FilterSummaries(sums, opts)
+	if len(raw) != 1 || len(cached) != 1 || raw[0].ID != "at" || cached[0].ID != "at" {
+		t.Fatalf("cutoff %v: raw=%v cached=%v", cut, raw, cached)
+	}
+}
+
 func TestSummaryTimeFloorDivAndSinceFilter(t *testing.T) {
 	if got := utcOrZero(time.Time{}); !got.IsZero() {
 		t.Fatalf("utcOrZero(zero) = %v, want zero", got)
