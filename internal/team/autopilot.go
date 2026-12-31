@@ -104,39 +104,57 @@ func autopilotSessionTS(s model.Session) string {
 	return ""
 }
 
-func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef, errorLineFn func(string) string) (fixes []Event, unresolvedErr string, unresolvedFiles []FileRef, unresolvedCmds []string) {
-	n := len(s.Messages)
+type indexedErrLine struct {
+	idx  int
+	line string
+}
+
+func precomputeAutopilotErrorScan(msgs []model.Message, errorLineFn func(string) string) ([]string, []indexedErrLine) {
+	n := len(msgs)
 	errLines := make([]string, n)
 	for idx := range n {
-		if !isAutopilotUserRole(s.Messages[idx].Role) {
-			errLines[idx] = detectAutopilotErrorLine(s.Messages[idx].Text, errorLineFn)
+		if !isAutopilotUserRole(msgs[idx].Role) {
+			errLines[idx] = detectAutopilotErrorLine(msgs[idx].Text, errorLineFn)
 		}
 	}
 	// hasLaterPass does not depend on the error string, so it is true iff k < lastPassIdx.
-	lastPassIdx := -1
-	for m := n - 1; m >= 0; m-- {
-		if isAutopilotUserRole(s.Messages[m].Role) {
-			continue
-		}
-		if s.Messages[m].Role == model.RoleCommand && !hasNextToolErrorCached(s.Messages, errLines, m) {
-			lastPassIdx = m
-			break
-		}
-		if errLines[m] == "" && reSuccessCue.MatchString(s.Messages[m].Text) {
-			lastPassIdx = m
-			break
-		}
-	}
-	type indexedErrLine struct {
-		idx  int
-		line string
-	}
+	lastPassIdx := findLastAutopilotPass(msgs, errLines)
 	var tailErrs []indexedErrLine
 	for k := max(0, lastPassIdx); k < n; k++ {
-		if !isAutopilotUserRole(s.Messages[k].Role) && errLines[k] != "" {
+		if !isAutopilotUserRole(msgs[k].Role) && errLines[k] != "" {
 			tailErrs = append(tailErrs, indexedErrLine{idx: k, line: errLines[k]})
 		}
 	}
+	return errLines, tailErrs
+}
+
+func findLastAutopilotPass(msgs []model.Message, errLines []string) int {
+	for m := len(msgs) - 1; m >= 0; m-- {
+		if isAutopilotUserRole(msgs[m].Role) {
+			continue
+		}
+		if msgs[m].Role == model.RoleCommand && !hasNextToolErrorCached(msgs, errLines, m) {
+			return m
+		}
+		if errLines[m] == "" && reSuccessCue.MatchString(msgs[m].Text) {
+			return m
+		}
+	}
+	return -1
+}
+
+func errorRecurredInTail(errLine string, limit int, tailErrs []indexedErrLine) bool {
+	for _, te := range tailErrs {
+		if te.idx >= limit && sameErrorStem(errLine, te.line) {
+			return true
+		}
+	}
+	return false
+}
+
+func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef, errorLineFn func(string) string) (fixes []Event, unresolvedErr string, unresolvedFiles []FileRef, unresolvedCmds []string) {
+	n := len(s.Messages)
+	errLines, tailErrs := precomputeAutopilotErrorScan(s.Messages, errorLineFn)
 	var statCache map[string]bool
 	if repoRoot != "" {
 		statCache = make(map[string]bool)
@@ -226,13 +244,8 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 		}
 
 		// Confirm the same error did not come back unresolved later in the session.
-		if resolved && !recurredAfter {
-			for _, te := range tailErrs {
-				if te.idx >= limit && sameErrorStem(errLine, te.line) {
-					resolved = false
-					break
-				}
-			}
+		if resolved && !recurredAfter && errorRecurredInTail(errLine, limit, tailErrs) {
+			resolved = false
 		}
 
 		files := edited

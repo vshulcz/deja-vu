@@ -56,7 +56,7 @@ func TestQueryAndLookupTeamCardsDoNotBlockOnIndexLock(t *testing.T) {
 			done <- qErr
 			return
 		}
-		if len(res.Hits) == 0 || !strings.Contains(res.Hits[0].Card.Summary, "sentinel") {
+		if len(res.Hits) == 0 || !strings.Contains(res.Hits[0].Summary, "sentinel") {
 			done <- context.DeadlineExceeded
 			return
 		}
@@ -65,7 +65,7 @@ func TestQueryAndLookupTeamCardsDoNotBlockOnIndexLock(t *testing.T) {
 			done <- lErr
 			return
 		}
-		if card == nil || card.Card.ID != ev2.ID {
+		if card == nil || card.ID != ev2.ID {
 			done <- context.DeadlineExceeded
 			return
 		}
@@ -82,7 +82,7 @@ func TestQueryAndLookupTeamCardsDoNotBlockOnIndexLock(t *testing.T) {
 		}
 	case <-time.After(1 * time.Second):
 		unlock()
-		<-done
+		_ = <-done
 		t.Fatal("EnsureTeamIndexNoWait, QueryTeamCards, or LookupTeamCard blocked on index.db.lock for >1s")
 	}
 }
