@@ -176,7 +176,7 @@ func ReasonixSessionFiles() []string {
 				if rank == 2 {
 					v5[filepath.Base(dir)] = true
 				}
-				if m.Source != nil && strings.HasSuffix(m.Source.Path, ".jsonl") {
+				if m.Source != nil && ingestio.HasExt(m.Source.Path, ".jsonl") {
 					superseded[filepath.Clean(m.Source.Path)] = true
 				}
 				cands = append(cands, reasonixCandidate{path: p, id: filepath.Base(dir), rank: rank, root: ri})
@@ -188,7 +188,7 @@ func ReasonixSessionFiles() []string {
 			}
 		}
 		for _, p := range reasonixTranscriptsIn(root) {
-			cands = append(cands, reasonixCandidate{path: p, id: strings.TrimSuffix(filepath.Base(p), ".jsonl"), root: ri})
+			cands = append(cands, reasonixCandidate{path: p, id: ingestio.TrimExt(filepath.Base(p), ".jsonl"), root: ri})
 		}
 	}
 	sort.SliceStable(cands, func(i, j int) bool {
