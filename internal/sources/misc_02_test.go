@@ -491,6 +491,53 @@ func TestCodexSidecarsAreRootAwareAndLeaveUnknownRolloutsVisible(t *testing.T) {
 	}
 }
 
+func TestCodexSidecarsMatchExtensionsAndRootNamesCaseInsensitively(t *testing.T) {
+	home := t.TempDir()
+	cli := filepath.Join(home, "cli")
+	xcode := filepath.Join(home, "xcode")
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("DEJA_CODEX_ROOT", cli)
+	t.Setenv("DEJA_XCODE_CODEX_ROOT", xcode)
+	known := []string{
+		filepath.Join(cli, "VERSION.JSON"),
+		filepath.Join(cli, "CONFIG.JSON"),
+		filepath.Join(cli, "plugins", "STATE.JSON"),
+		filepath.Join(xcode, "MODELS_CACHE.JSON"),
+		filepath.Join(xcode, "cache", "ASSISTANT.JSON"),
+		filepath.Join(xcode, "packages", "app", "codex-package.JSON"),
+	}
+	unknown := []string{
+		filepath.Join(cli, "restored.JSON"),
+		filepath.Join(cli, "plugins", "STATE.JSONL"),
+		filepath.Join(xcode, "restored.JSON"),
+		filepath.Join(xcode, "packages", "app", "queue.JSONL"),
+	}
+	for _, path := range append(append([]string{}, known...), unknown...) {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := CodexSidecarFiles()
+	seen := make(map[string]bool, len(got))
+	for _, path := range got {
+		seen[path] = true
+	}
+	for _, path := range known {
+		if !seen[path] {
+			t.Errorf("known sidecar %q was not classified", path)
+		}
+	}
+	for _, path := range unknown {
+		if seen[path] {
+			t.Errorf("unknown file %q was classified as a sidecar", path)
+		}
+	}
+}
+
 // An older rollout carries its turns only as events, and there the payload
 // type is the only thing naming the speaker. Reading it as "user" regardless
 // is what stored the agent's answers as the person's.
