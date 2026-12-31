@@ -272,7 +272,7 @@ func applyPiHeader(s *model.Session, m map[string]any, useHeaderCwd bool) {
 	if depth, _ := m["rlmDepth"].(json.Number); depth != "" && depth != "0" {
 		if parent, _ := m["parentSession"].(string); parent != "" {
 			s.Kind = "subagent"
-			s.Parent = strings.TrimSuffix(filepath.Base(parent), ".jsonl")
+			s.Parent = ingestio.TrimExt(filepath.Base(parent), ".jsonl")
 		}
 	}
 	s.Touch(parseTimeAny(m["timestamp"]))
