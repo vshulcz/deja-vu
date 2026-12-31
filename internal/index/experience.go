@@ -13,8 +13,8 @@ import (
 
 const (
 	experienceSidecarFile = "experience.gob"
-	// 22 drops preposition/harness stopwords, forge owners, and home account names.
-	experienceSidecarVersion = 22
+	// 23 discards results mined from uncommitted appends.
+	experienceSidecarVersion = 23
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600

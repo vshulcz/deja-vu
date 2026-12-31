@@ -3,8 +3,6 @@ package index
 import (
 	"cmp"
 	"crypto/sha256"
-	"errors"
-	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,7 +13,7 @@ import (
 
 const (
 	frictionSidecarFile    = "friction.gob"
-	frictionSidecarVersion = 1
+	frictionSidecarVersion = 2
 )
 
 // FrictionSessionHit records one normalized friction signature observed in a
@@ -113,6 +111,7 @@ func frictionCacheComplete(cache frictionSidecar, m Manifest) bool {
 }
 
 func loadOrUpdateFrictionCache(dir string, m Manifest) (frictionSidecar, error) {
+	m.RecordsSize = effectiveRecordsSize(dir, m)
 	sidecarPath := filepath.Join(dir, frictionSidecarFile)
 	scExists, scSize, scMod := statSidecar(sidecarPath)
 
@@ -163,18 +162,11 @@ func loadOrUpdateFrictionCache(dir string, m Manifest) (frictionSidecar, error) 
 		return frictionSidecar{}, err
 	}
 
-	recSize, fpArr, fpErr := logFingerprint(recordsPath)
-	var fp []byte
-	if fpErr == nil {
-		fp = fpArr[:]
-	} else {
-		recSize = m.RecordsSize
-	}
 	built := frictionSidecar{
 		Version:     frictionSidecarVersion,
 		Generation:  m.Generation,
-		RecordsSize: recSize,
-		LogFP:       fp,
+		RecordsSize: m.RecordsSize,
+		LogFP:       cacheLogFingerprint(recordsPath, m.RecordsSize),
 		Sessions:    nextSessions,
 	}
 	if err := writeGobAtomic(sidecarPath, built); err != nil {
@@ -199,26 +191,9 @@ func extractDirtyFrictionSessions(dir string, m Manifest, dirty map[string]bool,
 	}
 	defer func() { _ = f.Close() }()
 
-	fi, err := f.Stat()
+	byKey, err := cacheRecordOffsets(dir, f, tbl, dirty, m.RecordsSize)
 	if err != nil {
 		return err
-	}
-
-	byKey := make(map[string][]int64, len(dirty))
-	var start int64
-	if ro, roErr := readRecordOffsetsFor(dir, f, dirty); roErr == nil {
-		if ro.byKey != nil {
-			byKey = ro.byKey
-		}
-		start = ro.covered
-	}
-	if start < fi.Size() {
-		if _, scanErr := scanRecordOffsets(f, tbl, start, fi.Size(), byKey); scanErr != nil &&
-			!errors.Is(scanErr, io.EOF) &&
-			!errors.Is(scanErr, io.ErrUnexpectedEOF) &&
-			!errors.Is(scanErr, errShortRecord) {
-			return scanErr
-		}
 	}
 
 	type span struct {

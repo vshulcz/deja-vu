@@ -297,9 +297,9 @@ func TestExperiencePivotVerbClassesAndGenericStopwords(t *testing.T) {
 	}
 }
 
-func TestExperienceSidecarV22AndTokenPlausibility(t *testing.T) {
-	if experienceSidecarVersion != 22 {
-		t.Fatalf("experienceSidecarVersion = %d, want 22", experienceSidecarVersion)
+func TestExperienceSidecarV23AndTokenPlausibility(t *testing.T) {
+	if experienceSidecarVersion != 23 {
+		t.Fatalf("experienceSidecarVersion = %d, want 23", experienceSidecarVersion)
 	}
 
 	homeBase := filepath.Base(mustUserHomeDir(t))
