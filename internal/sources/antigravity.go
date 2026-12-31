@@ -2099,6 +2099,9 @@ func antigravityProjectFromFiles(messages []model.Message) string {
 	// above it is the answer whenever it is still on disk.
 	for probe, depth := dir, len(common); depth >= 4; depth-- {
 		if fi, err := os.Stat(filepath.Join(probe, ".git")); err == nil && (fi.IsDir() || fi.Mode().IsRegular()) {
+			if fi.Mode().IsRegular() {
+				probe = resolveGitWorktreeMainRoot(probe)
+			}
 			return cwdProjectName(probe)
 		}
 		probe = path.Dir(probe)
