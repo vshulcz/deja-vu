@@ -2334,6 +2334,9 @@ func TestPoolKeepsTheBestAndSamplesTheRest(t *testing.T) {
 	cands[302].Session.Words, cands[302].Session.Held = 0, 0
 	o := Options{Query: "deploy", RecallWorn: map[string]int{"worn": 9}}
 
+	if got := PoolSize(math.MaxInt); got != math.MaxInt {
+		t.Errorf("largest window should keep all candidates, got %d", got)
+	}
 	if PoolSize(5) != poolMin || PoolSize(100) != 100*poolPerHit {
 		t.Errorf("pool for 5 hits %d, for 100 hits %d", PoolSize(5), PoolSize(100))
 	}

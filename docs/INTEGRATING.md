@@ -83,6 +83,16 @@ again. Set `DEJA_MCP_IDLE_RELEASE` to change the wait, in seconds (`45`, `2.5`)
 or as a Go duration (`10m`), or set it to `0` to disable this release and keep
 the index caches. A negative or invalid value keeps the five-minute default.
 
+### Paging recall over MCP
+
+For `mode: "recall"`, use a positive integer `limit` (default 5) and a
+nonnegative integer `offset` (default 0). Numeric strings work too. When
+the reply gives a next offset, use it with the same query and filters.
+The byte budget can end a page before it reaches the requested limit.
+An out-of-range or fractional value returns a tool result with `isError: true`.
+Correct the arguments and retry on the same connection. The `since` and
+`role` fields do not filter recall results.
+
 ### Reading a session over MCP
 
 Use `context` for a bounded digest. To read the indexed conversation in order,

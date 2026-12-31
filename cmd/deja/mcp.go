@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -511,8 +512,8 @@ func dejaTool() map[string]any {
 				"project": map[string]any{"type": "string", "description": "Project filter or remember target."},
 				"since":   map[string]any{"type": "string"},
 				"role":    map[string]any{"type": "string", "enum": []string{model.RoleUser, model.RoleAssistant}},
-				"limit":   map[string]any{"type": "number", "description": "Page size."},
-				"offset":  map[string]any{"type": "number"},
+				"limit":   map[string]any{"type": "number", "description": "Recall: int ≥1"},
+				"offset":  map[string]any{"type": "number", "minimum": 0},
 			},
 			"required": []string{"mode"},
 		},
@@ -714,6 +715,58 @@ func callMCPToolServed(dir, name string, raw json.RawMessage, served *int) (stri
 	return maybePrependMCPTeamAlert(dir, name, raw, out), nil
 }
 
+var recallDecimal = regexp.MustCompile(`^([+-]?[0-9]+)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$`)
+
+// Parse the original decimal: float64 can round a fraction to an integer
+// or move an offset to another page. Hosts also send quoted numbers.
+func recallPageInt(raw json.RawMessage, fallback, minimum int, constraint string) (int, error) {
+	s := string(raw)
+	if len(raw) != 0 && raw[0] == '"' {
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return 0, asArgError(err)
+		}
+		s = strings.TrimSpace(s)
+	}
+	if s == "" || string(raw) == "null" {
+		return fallback, nil
+	}
+	n, ok := exactRecallInt(s)
+	if ok && n >= minimum {
+		return n, nil
+	}
+	if !ok {
+		if _, err := strconv.ParseFloat(s, 64); errors.Is(err, strconv.ErrSyntax) {
+			return 0, argErrorf("%s", constraint)
+		}
+	}
+	return 0, errors.New(constraint)
+}
+
+func exactRecallInt(s string) (int, bool) {
+	if n, err := strconv.Atoi(s); err == nil {
+		return n, true
+	}
+	parts := recallDecimal.FindStringSubmatch(s)
+	if parts == nil {
+		return 0, false
+	}
+	exp, err := strconv.ParseInt(parts[3], 10, 32)
+	if err != nil && parts[3] != "" {
+		return 0, false
+	}
+	digits := parts[1] + parts[2]
+	trimmed := strings.TrimRight(digits, "0")
+	if trimmed == "" || trimmed == "+" || trimmed == "-" {
+		return 0, true
+	}
+	zeros := exp + int64(len(digits)-len(trimmed)-len(parts[2]))
+	if zeros < 0 || zeros > 18 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(trimmed + strings.Repeat("0", int(zeros)))
+	return n, err == nil
+}
+
 func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error) {
 	var a mcpRecallArgs
 	if err := decodeToolArgs("recall", raw, &a); err != nil {
@@ -722,8 +775,19 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 	if strings.TrimSpace(a.Query) == "" {
 		return "", argErrorf("query required")
 	}
-	if err := checkHarness(&a.Harness); err != nil {
-		return "", asArgError(err)
+	limit, err := recallPageInt(a.Limit, defaultRecallLimit, 1, "recall limit must be a positive integer")
+	if err != nil {
+		return "", err
+	}
+	offset, err := recallPageInt(a.Offset, 0, 0, "recall offset must be a nonnegative integer")
+	if err != nil {
+		return "", err
+	}
+	if windowErr := checkRecallWindow(limit, offset); windowErr != nil {
+		return "", windowErr
+	}
+	if harnessErr := checkHarness(&a.Harness); harnessErr != nil {
+		return "", asArgError(harnessErr)
 	}
 	if line := buildingNowForAgent(dir); line != "" {
 		return frameRecall(line), nil
@@ -737,7 +801,7 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 	if err != nil {
 		return "", err
 	}
-	text, brief, blameHead, sessions, rawBytes, ids, projects, err := recallWithHeadersScopedIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), env, dated, scope)
+	text, brief, blameHead, sessions, rawBytes, ids, projects, err := recallWithHeadersScopedIn(dir, a.Query, a.Harness, a.Project, limit, offset, env, dated, scope)
 	if err == nil {
 		text = dated + sealRecallForMCP(dir, frameRecall(app.AssembleRecallBody(text, brief, blameHead, env)))
 		deliverEnv()
