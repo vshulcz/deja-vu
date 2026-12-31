@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/evidence"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -121,13 +122,26 @@ type dialogueRow struct {
 	More       bool      `json:"more,omitempty"`
 }
 
+const maxDialogueRow = 7 << 10
+
+// A JSON escape takes at most six bytes per input byte. Reserve 256 for
+// the index, role, timestamp and field names. Fall back to fragment on
+// invalid timestamps so a skipped row still reports its marshaling error.
+func singleDialogueRow(text string, stamp time.Time) bool {
+	if text == "" || len(text) > (maxDialogueRow-256)/6 || !utf8.ValidString(text) {
+		return false
+	}
+	var buf [len(time.RFC3339Nano)]byte
+	_, err := stamp.AppendText(buf[:0])
+	return err == nil
+}
+
 // Use the same boundaries regardless of limit and space left on this page.
 // Otherwise changing the page size could skip part of a long message.
 func (r *dialogueRow) fragment(text string) (json.RawMessage, error) {
 	// Leave room for the page envelope. JSON escapes can make the encoded
 	// row much larger than its UTF-8 text.
-	const maxRow = 7 << 10
-	for n := min(len(text), maxRow); n > 0; {
+	for n := min(len(text), maxDialogueRow); n > 0; {
 		r.Text = utf8cut.Bytes(text, n)
 		if r.Text == "" {
 			// A combining sequence can exceed a whole page. In that case
@@ -142,12 +156,12 @@ func (r *dialogueRow) fragment(text string) (json.RawMessage, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(data) <= maxRow {
+		if len(data) <= maxDialogueRow {
 			return data, nil
 		}
 		// Estimate the next cut from the measured expansion, leaving room
 		// for fields that stay the same size when the text gets shorter.
-		n = len(r.Text) * (maxRow - 256) / len(data)
+		n = len(r.Text) * (maxDialogueRow - 256) / len(data)
 	}
 	return nil, errors.New("show: cannot fit a message fragment")
 }
@@ -194,8 +208,12 @@ rows:
 		if (m.Role != model.RoleUser && m.Role != model.RoleAssistant) || (a.Role != "" && m.Role != a.Role) {
 			continue
 		}
-		row := dialogueRow{Index: i, Role: m.Role, Time: m.Time}
 		text := showText(s, m)
+		if pos < int(a.Offset) && singleDialogueRow(text, m.Time) {
+			pos++
+			continue
+		}
+		row := dialogueRow{Index: i, Role: m.Role, Time: m.Time}
 		for len(text) > 0 {
 			data, partErr := row.fragment(text)
 			if partErr != nil {
