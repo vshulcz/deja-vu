@@ -371,7 +371,14 @@ func holdInstallLock(wait bool) (func(), bool, bool) {
 	if holdingInstallLock {
 		return func() {}, false, false
 	}
-	unlock, ok, busy := takeInstallLock(installLockPath(), wait)
+	path := installLockPath()
+	// The first install needs the lock before any writer creates this directory.
+	if wait {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return func() {}, false, false
+		}
+	}
+	unlock, ok, busy := takeInstallLock(path, wait)
 	if !ok {
 		return func() {}, false, busy
 	}
