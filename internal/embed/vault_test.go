@@ -40,7 +40,7 @@ func TestSidecarLiveEncryptionLockPurgesMemoAndMigrates(t *testing.T) {
 	plainCar := Sidecar{
 		Model:      "m",
 		Dim:        2,
-		Generation: "g1",
+		Generation: "CANARY_EMBED_GENERATION_8821",
 		Covered:    1,
 		Vectors: []Vector{
 			{Offset: records[0].Offset, Key: canaryKey, Values: []float32{0.5, 0.5}},
@@ -50,8 +50,8 @@ func TestSidecarLiveEncryptionLockPurgesMemoAndMigrates(t *testing.T) {
 		t.Fatalf("write plaintext sidecar: %v", err)
 	}
 	rawPlain, err := os.ReadFile(Path(dir))
-	if err != nil || !bytes.Contains(rawPlain, []byte(canaryKey)) {
-		t.Fatalf("expected plaintext canary in .vectors.bin before vault.Init (err=%v)", err)
+	if err != nil || !bytes.Contains(rawPlain, []byte(canaryKey)) || !bytes.Contains(rawPlain, []byte(plainCar.Generation)) {
+		t.Fatalf("expected both plaintext canaries in .vectors.bin before vault.Init (err=%v)", err)
 	}
 
 	// vault.Init must migrate existing .vectors.bin in place to DJV1 ciphertext.
@@ -65,17 +65,17 @@ func TestSidecarLiveEncryptionLockPurgesMemoAndMigrates(t *testing.T) {
 	if !vault.IsStreamHeader(rawEnc) {
 		t.Fatalf(".vectors.bin missing DJV1 stream header after Init")
 	}
-	if bytes.Contains(rawEnc, []byte(canaryKey)) || bytes.Contains(rawEnc, []byte("g1")) {
+	if bytes.Contains(rawEnc, []byte(canaryKey)) || bytes.Contains(rawEnc, []byte(plainCar.Generation)) {
 		t.Fatalf(".vectors.bin still contains plaintext canary after Init")
 	}
 
 	// Read while unlocked succeeds, warms readMemo, and second Read hits readMemo.
 	got, err := Read(dir)
-	if err != nil || len(got.Vectors) != 1 || got.Vectors[0].Key != canaryKey {
+	if err != nil || got.Generation != plainCar.Generation || len(got.Vectors) != 1 || got.Vectors[0].Key != canaryKey {
 		t.Fatalf("Read encrypted sidecar = (%+v, %v)", got, err)
 	}
 	gotMemo, err := Read(dir)
-	if err != nil || len(gotMemo.Vectors) != 1 || gotMemo.Vectors[0].Key != canaryKey {
+	if err != nil || gotMemo.Generation != plainCar.Generation || len(gotMemo.Vectors) != 1 || gotMemo.Vectors[0].Key != canaryKey {
 		t.Fatalf("Read encrypted sidecar memo hit = (%+v, %v)", gotMemo, err)
 	}
 
