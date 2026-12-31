@@ -27,7 +27,8 @@ type installResult struct {
 	Note string
 	// also holds the other files an -auto target changed in the same run;
 	// the printer folds them into Note, the kept-snapshot line needs the paths.
-	also []string
+	also        []string
+	partialBase bool // a later step failed after the base target wrote files
 }
 
 // touched is every file this result changed: the one it is named for and the
@@ -805,18 +806,6 @@ func installHermesAuto(exe string, uninstall bool) (installResult, error) {
 		return installResult{}, err
 	}
 	return wroteAll(mcp, plugin, provider), nil
-}
-
-func installPiAuto(exe string, uninstall bool) (installResult, error) {
-	mcp, err := installPiMCP(exe, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	ext, err := installPiExtension(exe, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	return wroteAll(mcp, ext), nil
 }
 
 // cursorAutoPreflight runs the refusals of cursor-auto's hook and status

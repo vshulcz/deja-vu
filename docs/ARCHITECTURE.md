@@ -374,6 +374,8 @@ frame. A resume or handoff picked on the screen is stored as a closure and runs 
 
 ## Session and tool hooks
 
+Pi, Senpi, Kimchi, gjc and prime-agent load `extensions/deja.ts` from their agent directories. Before writing the base configuration, each auto installer checks that it can create the extension or refresh a file with a recognized generated header. Uninstall checks the current file's header even if the wiring record lists it as created by deja. If a later step fails after writing part of the base configuration, the installer records the base target so uninstall can remove those files.
+
 `deja install --auto` wires the MCP server and adds lifecycle and tool hooks across the harnesses that support them (for example in `~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.cursor/hooks.json` and `~/.gemini/settings.json`):
 
 ```json

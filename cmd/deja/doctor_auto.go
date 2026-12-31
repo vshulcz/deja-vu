@@ -76,16 +76,16 @@ func autoWirings() []autoWiring {
 		{"antigravity", func() string {
 			return filepath.Join(antigravityConfigHome(), "plugins", "deja", "hooks.json")
 		}, "hook-antigravity", ""},
-		{"pi", func() string { return filepath.Join(sources.PiConfigDir(), "extensions", "deja.ts") }, "hook-context", ""},
+		{"pi", func() string { return piExtensionPath(sources.PiConfigDir()) }, "hook-context", ""},
 		// Senpi loads the same extension from its own agent directory —
 		// measured live: the session it starts records what `deja hook-context`
 		// returned as a `deja-recall` custom_message (#3670).
-		{"senpi", func() string { return filepath.Join(sources.SenpiConfigDir(), "extensions", "deja.ts") }, "hook-context", ""},
+		{"senpi", func() string { return piExtensionPath(sources.SenpiConfigDir()) }, "hook-context", ""},
 		// gajae-code discovers the same extension in its own agent directory —
 		// its `customize doctor` calls the file a trusted module discovered for
 		// session-start loading, and a print-mode run carried the recall block
 		// into the request (#3651).
-		{"gjc", func() string { return filepath.Join(sources.GjcConfigDir(), "extensions", "deja.ts") }, "hook-context", ""},
+		{"gjc", func() string { return piExtensionPath(sources.GjcConfigDir()) }, "hook-context", ""},
 		// Cherry Studio's Claude agents read the settings.json in the
 		// CLAUDE_CONFIG_DIR the app gives them.
 		{"cherrystudio", func() string {
@@ -97,7 +97,7 @@ func autoWirings() []autoWiring {
 		// so the digest rides the first prompt's hook.
 		{"junie", junieConfigPath, "hook-context", ""},
 		// Kimchi loads it from its harness directory without a trust prompt.
-		{"kimchi", func() string { return filepath.Join(sources.KimchiConfigDir(), "extensions", "deja.ts") }, "hook-context", ""},
+		{"kimchi", func() string { return piExtensionPath(sources.KimchiConfigDir()) }, "hook-context", ""},
 		{"hermes", func() string {
 			return filepath.Join(sources.HermesHome(), "plugins", "deja", "__init__.py")
 		}, "hook-context", ""},
@@ -109,7 +109,7 @@ func autoWirings() []autoWiring {
 			return filepath.Join(sources.OmpConfigDir(), "extensions", "deja", "index.js")
 		}, "hook-prompt", ""},
 		{"amp", ampPluginPath, "hook-context", ""},
-		{"prime", primeExtensionPath, "hook-context", ""},
+		{"prime", func() string { return piExtensionPath(sources.PrimeConfigDir()) }, "hook-context", ""},
 		{"deepseek", dshAutoPath, "hook-prompt", ""},
 		{"goose", gooseHookPath, "hook-goose", ""},
 		// PreToolUse is the only event Crush fires, so the tool hook is the
