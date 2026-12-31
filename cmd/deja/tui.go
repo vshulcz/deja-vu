@@ -307,8 +307,12 @@ func (a *tuiApp) spawn(f func()) {
 func (a *tuiApp) run() {
 	defer func() {
 		a.stop()
-		for len(a.loadQ) > 0 {
-			<-a.loadQ
+		for {
+			select {
+			case <-a.loadQ:
+			default:
+				return
+			}
 		}
 	}()
 	a.loadHome()
