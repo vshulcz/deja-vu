@@ -63,6 +63,10 @@ app's own server settings write, since the agent reads only the first of
 until you click Trust for it in Settings > MCP and restart the app; install
 says so, and `deja doctor` reads the row as `untrusted` until then.
 
+Both auto targets check the MCP edit before writing hooks. If a later
+step fails after deja changes the agent's configuration, it reports a
+partial install and records the base target for cleanup.
+
 **Last verified:** 2026-11-25
 
 ## Status line

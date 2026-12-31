@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/wiring"
 )
@@ -302,8 +303,15 @@ func mcpEntryWritable(path, blockKey string) error {
 }
 
 func installMCPJSON(path, exe string, uninstall bool) (installResult, error) {
+	return runJSONSpec(mcpJSONSpec(path, exe), uninstall)
+}
+
+func mcpJSONSpec(path, exe string) *harness.JSONMCPSpec {
 	command, args := mcpCommandArgs(exe)
-	return installMCPJSONEntry(path, map[string]any{"command": command, "args": args}, uninstall)
+	return &harness.JSONMCPSpec{
+		Path: path, BlockKey: "mcpServers", EntryKey: "deja",
+		Entry: map[string]any{"command": command, "args": args},
+	}
 }
 
 // installMCPJSONEntry is installMCPJSON for an entry that carries more than

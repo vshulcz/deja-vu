@@ -455,12 +455,11 @@ func installQwenFamilyStatusline(configDir, exe string, uninstall bool) (install
 		map[string]any{"type": "command", "command": cmd, "refreshInterval": 1}, uninstall)
 }
 
-// installCodeBuddyStatusline: CodeBuddy Code reads statusLine.command alone
+// codeBuddyStatuslineUpdate: CodeBuddy Code reads statusLine.command alone
 // and pipes Claude's payload; it re-runs on session and settings changes.
-func installCodeBuddyStatusline(exe string, uninstall bool) (installResult, error) {
-	cmd := hostStatuslineCommand(exe, uninstall)
-	return installJSONStatusline(codeBuddySettingsPath(), []string{"statusLine"},
-		map[string]any{"type": "command", "command": cmd}, uninstall)
+func codeBuddyStatuslineUpdate(cmd string, uninstall, write bool) (installResult, error) {
+	return jsonStatuslineUpdate(codeBuddySettingsPath(), []string{"statusLine"},
+		map[string]any{"type": "command", "command": cmd}, uninstall, write)
 }
 
 // installGrokStatusline: Grok Build 1.0.41 reads [ui.status_line] from the
