@@ -129,14 +129,14 @@ func precomputeAutopilotErrorScan(msgs []model.Message, errorLineFn func(string)
 }
 
 func findLastAutopilotPass(msgs []model.Message, errLines []string) int {
-	for m := len(msgs) - 1; m >= 0; m-- {
-		if isAutopilotUserRole(msgs[m].Role) {
+	for m, msg := range slices.Backward(msgs) {
+		if isAutopilotUserRole(msg.Role) {
 			continue
 		}
-		if msgs[m].Role == model.RoleCommand && !hasNextToolErrorCached(msgs, errLines, m) {
+		if msg.Role == model.RoleCommand && !hasNextToolErrorCached(msgs, errLines, m) {
 			return m
 		}
-		if errLines[m] == "" && reSuccessCue.MatchString(msgs[m].Text) {
+		if errLines[m] == "" && reSuccessCue.MatchString(msg.Text) {
 			return m
 		}
 	}

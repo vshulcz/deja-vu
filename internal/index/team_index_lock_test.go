@@ -82,7 +82,9 @@ func TestQueryAndLookupTeamCardsDoNotBlockOnIndexLock(t *testing.T) {
 		}
 	case <-time.After(1 * time.Second):
 		unlock()
-		_ = <-done
+		if drainErr := <-done; drainErr != nil {
+			t.Errorf("non-blocking team reads failed after unlock: %v", drainErr)
+		}
 		t.Fatal("EnsureTeamIndexNoWait, QueryTeamCards, or LookupTeamCard blocked on index.db.lock for >1s")
 	}
 }
