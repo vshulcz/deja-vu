@@ -114,6 +114,18 @@ func TestFilterSummariesImportedProject(t *testing.T) {
 	}
 }
 
+func TestStatsSinceIncludesExactCutoff(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	opts := search.Options{Now: now, Since: time.Hour}
+	cut := now.Add(-opts.Since)
+	sessions := []model.Session{{ID: "before", Updated: cut.Add(-time.Nanosecond)}, {ID: "at", Updated: cut}}
+	sums := []SessionSummary{SummarizeSession(sessions[0]), SummarizeSession(sessions[1])}
+	raw, cached := Filter(sessions, opts), FilterSummaries(sums, opts)
+	if len(raw) != 1 || len(cached) != 1 || raw[0].ID != "at" || cached[0].ID != "at" {
+		t.Fatalf("cutoff %v: raw=%v cached=%v", cut, raw, cached)
+	}
+}
+
 func TestSummaryTimeFloorDivAndSinceFilter(t *testing.T) {
 	if got := utcOrZero(time.Time{}); !got.IsZero() {
 		t.Fatalf("utcOrZero(zero) = %v, want zero", got)

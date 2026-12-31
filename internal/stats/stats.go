@@ -135,25 +135,39 @@ type DayStat struct {
 	Messages int    `json:"messages"`
 }
 
+type sessionFilter struct {
+	harness  string
+	projects []string
+	cut      time.Time
+}
+
+func newSessionFilter(o search.Options) sessionFilter {
+	f := sessionFilter{harness: o.Harness, projects: o.ProjectWants()}
+	if o.Since > 0 {
+		f.cut = o.Clock().Add(-o.Since)
+	}
+	return f
+}
+
+func (f sessionFilter) active() bool {
+	return f.harness != "" || len(f.projects) > 0 || !f.cut.IsZero()
+}
+
+func (f sessionFilter) matches(harness, project, from string, updated time.Time) bool {
+	return (f.harness == "" || harness == f.harness) &&
+		(f.cut.IsZero() || !updated.Before(f.cut)) &&
+		(len(f.projects) == 0 || query.ProjectAnyMatches(project, from, f.projects))
+}
+
 // Filter keeps the sessions that match the search options' harness, project, age and role.
 func Filter(ss []model.Session, o search.Options) []model.Session {
-	wants := o.ProjectWants()
-	if o.Harness == "" && len(wants) == 0 && o.Since <= 0 && o.Role == "" {
+	f := newSessionFilter(o)
+	if !f.active() && o.Role == "" {
 		return ss
-	}
-	cut := time.Time{}
-	if o.Since > 0 {
-		cut = time.Now().Add(-o.Since)
 	}
 	out := make([]model.Session, 0, len(ss))
 	for _, s := range ss {
-		if o.Harness != "" && s.Harness != o.Harness {
-			continue
-		}
-		if len(wants) > 0 && !query.ProjectAnyMatches(s.Project, s.From, wants) {
-			continue
-		}
-		if !cut.IsZero() && s.Updated.Before(cut) {
+		if !f.matches(s.Harness, s.Project, s.From, s.Updated) {
 			continue
 		}
 		if o.Role != "" {
@@ -179,70 +193,107 @@ func Filter(ss []model.Session, o search.Options) []model.Session {
 
 // Build computes the report for ss as of now.
 func Build(ss []model.Session, now time.Time) Report {
-	byHarness := map[string]*HarnessStats{}
-	byProject := map[string]int{}
-	byDayInt := map[int]int{}
-	loc := now.Location()
-	monthStart := firstMonth(now).AddDate(0, -11, 0)
-	months := make([]MonthStats, 12)
-	monthIndexInt := map[int]int{}
-	for i := range months {
-		m := monthStart.AddDate(0, i, 0)
-		label := m.Format("2006-01")
-		months[i] = MonthStats{Month: label}
-		monthIndexInt[m.Year()*100+int(m.Month())] = i
-	}
-
-	out := Report{SchemaVersion: jsonout.Version}
-	var minT, maxT time.Time
+	b := newReportBuilder(now)
 	for _, s := range ss {
-		out.TotalSessions++
-		msgCount := len(s.Messages)
-		out.TotalMessages += msgCount
-		hs := byHarness[s.Harness]
-		if hs == nil {
-			hs = &HarnessStats{Harness: s.Harness}
-			byHarness[s.Harness] = hs
+		if b.addSession(s.ID, s.Harness, s.Project, len(s.Messages), s.Started, s.Updated) {
+			b.report.Longest.Title = Title(s)
 		}
-		hs.Sessions++
-		hs.Messages += msgCount
-		project := s.Project
-		if project == "" {
-			project = "-"
-		}
-		byProject[project]++
-		if msgCount > out.Longest.Messages {
-			out.Longest = SessionStat{ID: s.ID, Harness: s.Harness, Project: project, Title: Title(s), Messages: msgCount}
-		}
-		considerTime(&minT, &maxT, s.Started)
-		considerTime(&minT, &maxT, s.Updated)
 		for _, m := range s.Messages {
 			t := m.Time
 			if t.IsZero() {
 				t = s.Updated
 			}
-			considerTime(&minT, &maxT, t)
 			if !t.IsZero() {
-				// The reader's zone, not the timestamp's: work done at 01:00
-				// local is stored as 22:00 UTC the day before, and taking the
-				// calendar date in UTC put it on the wrong day here while the
-				// brief — which renders locally since #767 — put it on the
-				// right one. Two screens of one tool disagreed by a day (#849).
-				y, mo, d := t.In(loc).Date()
-				ym := y*100 + int(mo)
-				byDayInt[ym*100+d]++
-				if i, ok := monthIndexInt[ym]; ok {
-					months[i].Messages++
-				}
+				considerTime(&b.minT, &b.maxT, t)
+				b.addActivity(t, 1)
 			}
 		}
 	}
-	byDay := make(map[string]int, len(byDayInt))
-	for ymd, count := range byDayInt {
+	b.report.RepeatQuestions = RepeatQuestions(ss)
+	b.report.AgentCredits, b.report.WeekCredits = AgentCredits(ss, now)
+	b.report.UsedNotCredited, b.report.WeekUsedNotCredited = UsedNotCredited(ss, now)
+	for _, s := range ss {
+		for _, msg := range s.Messages {
+			if msg.Role != "user" {
+				continue
+			}
+			if strings.Contains(msg.Text, "picking up work handed off from a") {
+				b.report.HandoffsIn++
+			}
+			break // only the opening user turn marks a handoff-seeded session
+		}
+	}
+	return b.finish()
+}
+
+type reportBuilder struct {
+	report          Report
+	now, minT, maxT time.Time
+	byHarness       map[string]*HarnessStats
+	byProject       map[string]int
+	byDay           map[int]int
+	monthIndex      map[int]int
+}
+
+func newReportBuilder(now time.Time) *reportBuilder {
+	b := &reportBuilder{
+		report:     Report{SchemaVersion: jsonout.Version, Monthly: make([]MonthStats, 12)},
+		now:        now,
+		byHarness:  make(map[string]*HarnessStats),
+		byProject:  make(map[string]int),
+		byDay:      make(map[int]int),
+		monthIndex: make(map[int]int),
+	}
+	start := firstMonth(now).AddDate(0, -11, 0)
+	for i := range b.report.Monthly {
+		m := start.AddDate(0, i, 0)
+		b.report.Monthly[i].Month = m.Format("2006-01")
+		b.monthIndex[m.Year()*100+int(m.Month())] = i
+	}
+	return b
+}
+
+// addSession reports whether the caller needs to supply a new longest title.
+func (b *reportBuilder) addSession(id, harness, project string, messages int, first, last time.Time) bool {
+	b.report.TotalSessions++
+	b.report.TotalMessages += messages
+	hs := b.byHarness[harness]
+	if hs == nil {
+		hs = &HarnessStats{Harness: harness}
+		b.byHarness[harness] = hs
+	}
+	hs.Sessions++
+	hs.Messages += messages
+	if project == "" {
+		project = "-"
+	}
+	b.byProject[project]++
+	considerTime(&b.minT, &b.maxT, first)
+	considerTime(&b.minT, &b.maxT, last)
+	if messages <= b.report.Longest.Messages {
+		return false
+	}
+	b.report.Longest = SessionStat{ID: id, Harness: harness, Project: project, Messages: messages}
+	return true
+}
+
+func (b *reportBuilder) addActivity(t time.Time, count int) {
+	y, mo, d := t.In(b.now.Location()).Date()
+	ym := y*100 + int(mo)
+	b.byDay[ym*100+d] += count
+	if i, ok := b.monthIndex[ym]; ok {
+		b.report.Monthly[i].Messages += count
+	}
+}
+
+func (b *reportBuilder) finish() Report {
+	out := b.report
+	byDay := make(map[string]int, len(b.byDay))
+	for ymd, count := range b.byDay {
 		byDay[fmt.Sprintf("%04d-%02d-%02d", ymd/10000, (ymd/100)%100, ymd%100)] = count
 	}
-	out.Harnesses = make([]HarnessStats, 0, len(byHarness))
-	for _, hs := range byHarness {
+	out.Harnesses = make([]HarnessStats, 0, len(b.byHarness))
+	for _, hs := range b.byHarness {
 		out.Harnesses = append(out.Harnesses, *hs)
 	}
 	sort.Slice(out.Harnesses, func(i, j int) bool { return out.Harnesses[i].Harness < out.Harnesses[j].Harness })
@@ -250,8 +301,8 @@ func Build(ss []model.Session, now time.Time) Report {
 	// fresh machine the nil marshalled as `null` while its sibling marshalled
 	// as `[]`, so a consumer iterating top_projects threw on the first run and
 	// worked ever after (#1649).
-	out.TopProjects = make([]ProjectStats, 0, len(byProject))
-	for project, count := range byProject {
+	out.TopProjects = make([]ProjectStats, 0, len(b.byProject))
+	for project, count := range b.byProject {
 		out.TopProjects = append(out.TopProjects, ProjectStats{Project: project, Sessions: count})
 	}
 	sort.Slice(out.TopProjects, func(i, j int) bool {
@@ -268,26 +319,11 @@ func Build(ss []model.Session, now time.Time) Report {
 			out.BusiestDay = DayStat{Date: day, Messages: count}
 		}
 	}
-	out.Monthly = months
-	out.Heatmap = buildHeatmap(byDay, now)
-	out.Sparkline = sparkline(months)
-	if !minT.IsZero() {
-		out.DateRange.Start = minT.In(now.Location()).Format("2006-01-02")
-		out.DateRange.End = maxT.In(now.Location()).Format("2006-01-02")
-	}
-	out.RepeatQuestions = RepeatQuestions(ss)
-	out.AgentCredits, out.WeekCredits = AgentCredits(ss, now)
-	out.UsedNotCredited, out.WeekUsedNotCredited = UsedNotCredited(ss, now)
-	for _, s := range ss {
-		for _, msg := range s.Messages {
-			if msg.Role != "user" {
-				continue
-			}
-			if strings.Contains(msg.Text, "picking up work handed off from a") {
-				out.HandoffsIn++
-			}
-			break // only the opening user turn marks a handoff-seeded session
-		}
+	out.Heatmap = buildHeatmap(byDay, b.now)
+	out.Sparkline = sparkline(out.Monthly)
+	if !b.minT.IsZero() {
+		out.DateRange.Start = b.minT.In(b.now.Location()).Format("2006-01-02")
+		out.DateRange.End = b.maxT.In(b.now.Location()).Format("2006-01-02")
 	}
 	return out
 }
@@ -547,42 +583,57 @@ func askings(ss []model.Session) (counts map[string]int, texts map[string]string
 	for _, s := range ss {
 		seen := map[string]bool{}
 		for _, m := range s.Messages {
-			if m.Role != "user" || !AskedByAPerson(m.Text) {
+			if m.Role != "user" {
 				continue
 			}
-			stem := questionStemFor(m.Text)
-			// Short acknowledgements ("ok", "continue") repeat across every
-			// session; only substantial messages count as questions. Chinese,
-			// Japanese and Korean write no separator between words, so such a
-			// question is one field however much it asks and this figure read
-			// zero for anyone working in them (#1348) — their characters are the
-			// words, as the index counts them for the same purpose.
-			if stem == "" {
-				continue
+			q := sessionQuestion(m)
+			if q.Stem != "" && q.firstInSession(sent, seen) {
+				counts[q.Stem]++
+				texts[q.Stem] = strings.TrimSpace(m.Text)
 			}
-			if len(strings.Fields(stem)) < 4 && cjkfold.CountCJK(stem) < 4 {
-				continue
-			}
-			// Every stamped asking is recorded, including a second one in the
-			// same session, so a copy of that session matches on both.
-			copied := false
-			if !m.Time.IsZero() {
-				at := m.Time.UnixNano()
-				copied = sent[stem][at]
-				if sent[stem] == nil {
-					sent[stem] = map[int64]bool{}
-				}
-				sent[stem][at] = true
-			}
-			if copied || seen[stem] {
-				continue
-			}
-			seen[stem] = true
-			counts[stem]++
-			texts[stem] = strings.TrimSpace(m.Text)
 		}
 	}
 	return counts, texts
+}
+
+func sessionQuestion(m model.Message) SessionQuestion {
+	if !AskedByAPerson(m.Text) {
+		return SessionQuestion{}
+	}
+	stem := questionStemFor(m.Text)
+	// Short acknowledgements ("ok", "continue") repeat across every
+	// session; only substantial messages count as questions. Chinese,
+	// Japanese and Korean write no separator between words, so such a
+	// question is one field however much it asks and this figure read
+	// zero for anyone working in them (#1348) — their characters are the
+	// words, as the index counts them for the same purpose.
+	if len(strings.Fields(stem)) < 4 && cjkfold.CountCJK(stem) < 4 {
+		return SessionQuestion{}
+	}
+	q := SessionQuestion{Stem: stem}
+	if !m.Time.IsZero() {
+		q.At, q.Stamped = m.Time.UnixNano(), true
+	}
+	return q
+}
+
+// Record every timestamp, even a second asking within one session, so
+// a fork carrying either message won't count as another asking.
+func (q SessionQuestion) firstInSession(sent map[string]map[int64]bool, seen map[string]bool) bool {
+	if q.Stamped {
+		if sent[q.Stem][q.At] {
+			return false
+		}
+		if sent[q.Stem] == nil {
+			sent[q.Stem] = map[int64]bool{}
+		}
+		sent[q.Stem][q.At] = true
+	}
+	if seen[q.Stem] {
+		return false
+	}
+	seen[q.Stem] = true
+	return true
 }
 
 func questionStemFor(text string) string {
