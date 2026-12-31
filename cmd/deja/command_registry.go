@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
@@ -606,12 +607,12 @@ func registryCompletionCommands() []string {
 }
 
 type mcpRecallArgs struct {
-	Query   string    `json:"query"`
-	Harness string    `json:"harness"`
-	Project string    `json:"project"`
-	Scope   string    `json:"scope"`
-	Limit   mcpNumber `json:"limit"`
-	Offset  mcpNumber `json:"offset"`
+	Query   string          `json:"query"`
+	Harness string          `json:"harness"`
+	Project string          `json:"project"`
+	Scope   string          `json:"scope"`
+	Limit   json.RawMessage `json:"limit"`
+	Offset  json.RawMessage `json:"offset"`
 }
 
 type mcpContextArgs struct {

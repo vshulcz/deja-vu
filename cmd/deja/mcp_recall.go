@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,15 @@ import (
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
+
+const defaultRecallLimit = 5
+
+func checkRecallWindow(limit, offset int) error {
+	if offset > math.MaxInt-limit {
+		return errors.New("recall: offset plus limit is too large")
+	}
+	return nil
+}
 
 var recallDecisionPivotCues = []string{
 	"switching from ",
@@ -693,7 +703,7 @@ func recallTextResultFrom(dir, q, harness string, limit, offset, budget int) (st
 // directory the server runs in comes first, unless DEJA_RECALL_GLOBAL=1.
 func recallTextResultIn(dir, q, harness, project string, limit, offset, budget int) (string, int, int64, []string, []string, error) {
 	if limit <= 0 {
-		limit = 5
+		limit = defaultRecallLimit
 	}
 	// An id resolves as an id here too. `recall` is the tool an agent reaches
 	// for first and the block it reads prints a session id beside every
@@ -727,7 +737,7 @@ func recallWithHeadersScopedIn(dir, q, harness, project string, limit, offset in
 		return "", "", "", 0, 0, nil, nil, err
 	}
 	if limit <= 0 {
-		limit = 5
+		limit = defaultRecallLimit
 	}
 	if parsedScope == query.ScopeTeam {
 		budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, "", "", env, dated)

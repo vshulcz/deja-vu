@@ -11,6 +11,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -115,7 +116,11 @@ func TestRecallOnTheCommandLinePagesWithOffset(t *testing.T) {
 	if !strings.HasPrefix(mcp, strings.TrimRight(second.String(), "\n")) {
 		t.Errorf("the command and the tool disagree at offset 1.\ncli:\n%s\nmcp:\n%s", second.String(), mcp)
 	}
-	for _, bad := range [][]string{{"--offset", "-1", "x"}, {"--offset", "two", "x"}, {"x", "--offset"}} {
+	for _, bad := range [][]string{
+		{"--offset", "-1", "x"}, {"--offset", "two", "x"}, {"x", "--offset"},
+		{"--offset", strconv.Itoa(math.MaxInt), "x"},
+		{"--offset", "1", "--limit", strconv.Itoa(math.MaxInt), "x"},
+	} {
 		if err := runRecall(dir, bad, &bytes.Buffer{}); err == nil {
 			t.Errorf("recall %q was accepted", bad)
 		}

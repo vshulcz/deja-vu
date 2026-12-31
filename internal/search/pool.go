@@ -36,7 +36,12 @@ const (
 
 // PoolSize is how many matching sessions a search whose caller reads window
 // hits ranks in full.
-func PoolSize(window int) int { return max(poolMin, poolPerHit*window) }
+func PoolSize(window int) int {
+	if window > math.MaxInt/poolPerHit {
+		return math.MaxInt // Every candidate fits, even if the product would wrap.
+	}
+	return max(poolMin, poolPerHit*window)
+}
 
 // Pool picks the n of cands worth reading: the newest under SortDate,
 // otherwise the ones with the best score the manifest and the postings alone
