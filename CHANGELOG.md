@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-31
+
+Split ingest sidecars with lazy `sessions.bin` cold reads, lower-allocation
+multi-word relevance scoring, stronger `stats` cache invalidation, linked Git
+worktree root resolution, custom Pi-family extension protection, experience
+sidecar v22 recall cleanup, and case-insensitive file discovery across 10
+contributors.
+
+### Changed
+
+- Split ingest sidecars, lazily decoded `sessions.bin` on cold reads, and removed the corpus-wide `msgAt` map during multi-word relevance scoring (from @Pratham2511, #7072, #7074).
+- Reused cold-directory listings through `statFiles` while lifting `sources.Registry()` and database path resolution out of the per-file walk so appended transcripts in unchanged directories still refresh, bumped `stats-cache.gob` to v4 with `StatsLog` and `AppendedKeys` invalidation for same-size middle edits and mid-read index changes, and unified cached and raw `stats` reports through `reportBuilder` with `From` project matching and policy span filtering (from @Kh05ifr4nD, #7099, #7100).
+
+### Fixed
+
+- Resolved linked Git worktree `.git` files via `commondir` to the main repository root while preserving linked worktrees placed under agent dot-directories and leaving submodules and bare repositories alone (from @perdakovich, #7098).
+- Unified Pi, Senpi, Kimchi, gjc, and prime-agent installers via `installPiFamilyAuto`, protected custom `deja.ts` extensions on install and uninstall, created the lock parent directory before first write, deferred `TrackCreatedFile` until publish, and recorded `partialBase` targets on partial failures (from @Kh05ifr4nD, #7102).
+- Bumped the experience sidecar to v22 and filtered stale recall active invariants (#7101), drained TUI loadQ non-blockingly on exit (#7105), tightened carry closures and decision pivot lookahead (#7095), guarded MCP handler swaps and drained HTTP workers on shutdown (#7086), and kept committed edits when a session reverts a file (from @AyushRajSinghParihar, #7078).
+- Validated `--re` patterns before index ensure and scan and switched `remember` to `EnsureForSearchNoWait` (from @perdakovich, #7096, #7097), counted `"*"` in `consultedOrigin` so `policy diagnose` stays quiet on wildcard rules (from @zaidansr, #7094), and replaced the two-byte `"g1"` marker in `TestSidecarLiveEncryptionLockPurgesMemoAndMigrates` with a 28-byte canary checked on both reads (from @Kh05ifr4nD, #7103).
+- Matched upper-case extensions and filenames case-insensitively across Kimi sidecars and subagents (from @nikhiljangid120, #7087), Amp thread JSON exports (from @nikhiljangid120, #7088), `resumeRecordedDir` for zcode and grok (from @Srfx44, #7089), `isScratch` `.log` and `.output` files (from @Shivam-Shukla0, #7090), sync exported batch files (from @Sadme69, #7092), and fresh Codex rollout names in hooks (from @drdixit, #7093).
+
 ## [0.27.0] - 2026-12-30
 
 Pi Roam and PI-Desktop harness support (57 coding agents), MCP `show` session
@@ -3172,7 +3193,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.27.1...HEAD
+[0.27.1]: https://github.com/vshulcz/deja-vu/compare/v0.27.0...v0.27.1
 [0.27.0]: https://github.com/vshulcz/deja-vu/compare/v0.26.3...v0.27.0
 [0.26.3]: https://github.com/vshulcz/deja-vu/compare/v0.26.2...v0.26.3
 [0.26.2]: https://github.com/vshulcz/deja-vu/compare/v0.26.1...v0.26.2
