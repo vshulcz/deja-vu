@@ -465,6 +465,18 @@ func TestStoreWalkDoesNotRebuildTheRegistryPerFile(t *testing.T) {
 	if perFile > 45 {
 		t.Errorf("the walk allocates %.0f times per file, want at most 45", perFile)
 	}
+	dirs := walkDirsSnapshot()
+	now := time.Now().Add(2 * coldDirMinAge)
+	coldDirSkips.Store(0)
+	perFile = testing.AllocsPerRun(3, func() {
+		currentFilesReusingDirs("", old, dirs, nil, nil, now)
+	}) / float64(len(old))
+	if coldDirSkips.Load() == 0 {
+		t.Fatal("allocation check never reused a directory listing")
+	}
+	if perFile > 60 {
+		t.Errorf("the cold walk allocates %.0f times per file, want at most 60", perFile)
+	}
 }
 
 func TestStatFilesSharedOutMatchesOneByOne(t *testing.T) {

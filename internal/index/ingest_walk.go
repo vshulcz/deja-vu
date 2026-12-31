@@ -520,6 +520,8 @@ func buildColdDirPlan(old map[string]FileState, oldDirs map[string]int64, ingest
 	cutoff := now.Add(-coldDirMinAge).UnixNano()
 	nowNano := now.UnixNano()
 	reg := sources.Registry()
+	stores := passStorePaths()
+	schemaDBs := slices.Collect(maps.Values(passSchemaDBPaths()))
 	ineligible := map[string]bool{}
 	markAncestorsIneligible := func(p string) {
 		for d := p; ; {
@@ -549,23 +551,18 @@ func buildColdDirPlan(old map[string]FileState, oldDirs map[string]int64, ingest
 	}
 	filesUnderDir := map[string][]string{}
 	for p, of := range old {
-		if p == syncImportPath || sources.IsHermesPGStore(p) || sources.OutsideStoresRead(p) {
+		if p == syncImportPath || sources.IsHermesPGStore(p) {
 			continue
 		}
 		k, ok := kindIn(reg, p)
-		harness := k.Name
-		if !ok {
-			harness = harnessForPath(p)
-		}
-		coldFile := !of.Kept &&
+		coldFile := ok && !of.Kept &&
 			ingestFiles[p].Error == "" &&
 			of.MTime > 0 && of.MTime <= cutoff && of.MTime <= nowNano &&
 			of.MetadataMTime == 0 && of.WALMTime == 0 && of.SHMMTime == 0 && of.CWDMTime == 0 &&
 			of.DBCursor == "" &&
-			!hasSQLiteExt(p) &&
-			storeHarness(p) == "" &&
-			(!ok || (!k.IsDBBacked() && k.Sidecar == nil)) &&
-			harness != "grok"
+			!hasSQLiteExt(p) && stores[p] == "" && !slices.Contains(schemaDBs, p) &&
+			!k.IsDBBacked() && k.Sidecar == nil &&
+			k.Name != "opencode-diff" && k.Name != "grok"
 		if !coldFile {
 			markAncestorsIneligible(filepath.Dir(p))
 			continue
@@ -603,6 +600,9 @@ func buildColdDirPlan(old map[string]FileState, oldDirs map[string]int64, ingest
 
 func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[string]int64, ingestFiles map[string]FileIngest, deferred map[string]FileState, now time.Time) map[string]FileState {
 	if h != "" || len(old) == 0 || len(oldDirs) == 0 {
+		return currentFilesWith(h, old)
+	}
+	if _, selected := sources.StoresSelected(); selected || len(sources.ExcludedHarnesses()) != 0 {
 		return currentFilesWith(h, old)
 	}
 	storeWalks.Add(1)
