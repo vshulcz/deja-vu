@@ -2,6 +2,7 @@ package index
 
 import (
 	"maps"
+	"path/filepath"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -19,7 +20,7 @@ import (
 // replacement. Only kinds that resume a parse qualify, since those are the
 // append-only logs; a store that rewrites itself in place is read as before.
 func touchedOnly(p string, of, f FileState) bool {
-	if of.Kept || of.Size != f.Size || !strings.HasSuffix(p, ".jsonl") {
+	if of.Kept || of.Size != f.Size || !strings.EqualFold(filepath.Ext(p), ".jsonl") {
 		return false
 	}
 	if of.SafeSize != of.Size || f.SafeSize != f.Size || of.PrefixSample == 0 || f.PrefixSample != of.PrefixSample {
