@@ -685,7 +685,7 @@ func walkRecordsForKeys(r *bufio.Reader, from int64, t *recordTables, want, role
 func readStubToolOutputRecord(f *os.File, fileSize, off int64, r *bufio.Reader, n int, buf []byte, t *recordTables) (Record, []byte, bool, error) {
 	rc, rcErr := t.cipherOrInit()
 	if rcErr != nil || rc != nil || n <= stubReadPrefix {
-		return Record{}, buf, false, nil
+		return Record{}, buf, false, nil //nolint:nilerr // fall back to the full record read
 	}
 	if cap(buf) < stubReadPrefix {
 		buf = make([]byte, stubReadPrefix)
