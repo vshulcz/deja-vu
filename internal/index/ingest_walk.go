@@ -520,6 +520,8 @@ func buildColdDirPlan(old map[string]FileState, oldDirs map[string]int64, ingest
 	cutoff := now.Add(-coldDirMinAge).UnixNano()
 	nowNano := now.UnixNano()
 	reg := sources.Registry()
+	stores := passStorePaths()
+	schemaDBs := slices.Collect(maps.Values(passSchemaDBPaths()))
 	ineligible := map[string]bool{}
 	markAncestorsIneligible := func(p string) {
 		for d := p; ; {
@@ -549,23 +551,18 @@ func buildColdDirPlan(old map[string]FileState, oldDirs map[string]int64, ingest
 	}
 	filesUnderDir := map[string][]string{}
 	for p, of := range old {
-		if p == syncImportPath || sources.IsHermesPGStore(p) || sources.OutsideStoresRead(p) {
+		if p == syncImportPath || sources.IsHermesPGStore(p) {
 			continue
 		}
 		k, ok := kindIn(reg, p)
-		harness := k.Name
-		if !ok {
-			harness = harnessForPath(p)
-		}
-		coldFile := !of.Kept &&
+		coldFile := ok && !of.Kept &&
 			ingestFiles[p].Error == "" &&
 			of.MTime > 0 && of.MTime <= cutoff && of.MTime <= nowNano &&
 			of.MetadataMTime == 0 && of.WALMTime == 0 && of.SHMMTime == 0 && of.CWDMTime == 0 &&
 			of.DBCursor == "" &&
-			!hasSQLiteExt(p) &&
-			storeHarness(p) == "" &&
-			(!ok || (!k.IsDBBacked() && k.Sidecar == nil)) &&
-			harness != "grok"
+			!hasSQLiteExt(p) && stores[p] == "" && !slices.Contains(schemaDBs, p) &&
+			!k.IsDBBacked() && k.Sidecar == nil &&
+			k.Name != "opencode-diff" && k.Name != "grok"
 		if !coldFile {
 			markAncestorsIneligible(filepath.Dir(p))
 			continue
@@ -605,6 +602,9 @@ func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[str
 	if h != "" || len(old) == 0 || len(oldDirs) == 0 {
 		return currentFilesWith(h, old)
 	}
+	if _, selected := sources.StoresSelected(); selected || len(sources.ExcludedHarnesses()) != 0 {
+		return currentFilesWith(h, old)
+	}
 	storeWalks.Add(1)
 	reportPhase("finding transcripts", 0)
 	sources.BeginWalk()
@@ -612,8 +612,6 @@ func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[str
 
 	plan := buildColdDirPlan(old, oldDirs, ingestFiles, deferred, now)
 
-	var reusedMu sync.Mutex
-	reused := map[string]bool{}
 	paths := map[string]bool{}
 	func() {
 		restore := sources.SetWalkSkipDir(func(dir string, info fs.FileInfo) ([]string, bool) {
@@ -631,16 +629,8 @@ func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[str
 			for _, sub := range subs {
 				sources.NoteWalkDir(sub, oldDirs[sub])
 			}
-			cached := plan.filesUnderDir[dir]
-			if len(cached) > 0 {
-				reusedMu.Lock()
-				for _, cf := range cached {
-					reused[cf] = true
-				}
-				reusedMu.Unlock()
-			}
 			coldDirSkips.Add(1)
-			return cached, true
+			return plan.filesUnderDir[dir], true
 		})
 		defer restore()
 		for _, hr := range sources.StoresToRead() {
@@ -650,21 +640,7 @@ func currentFilesReusingDirs(h string, old map[string]FileState, oldDirs map[str
 		}
 	}()
 
-	toStat := make(map[string]bool, len(paths))
-	reusedPaths := make([]string, 0)
-	for p := range paths {
-		if reused[p] {
-			if _, ok := old[p]; ok {
-				reusedPaths = append(reusedPaths, p)
-				continue
-			}
-		}
-		toStat[p] = true
-	}
-	out := statFiles(toStat, old)
-	for _, p := range reusedPaths {
-		out[p] = old[p]
-	}
+	out := statFiles(paths, old)
 	injectHermesPG(out, old)
 	noteLockedAway(h, out, old)
 	return out

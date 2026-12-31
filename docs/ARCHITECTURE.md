@@ -215,7 +215,10 @@ Each of those phases names itself on stderr before it starts, repeats every ten 
 
 ## Incremental algorithm
 
-`currentFiles` records path, size, and mtime for known stores.
+`currentFiles` records path, size, and mtime for known stores. A search can
+reuse the list of paths under a cold directory when its directory timestamps
+still match. It stats each path because resuming a session can grow the
+transcript without changing the parent directory's mtime.
 
 `EnsureForSearch` compares the current file set with `manifest.gob`:
 

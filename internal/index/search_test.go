@@ -5,6 +5,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
+	"github.com/vshulcz/deja-vu/internal/sources"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -464,6 +465,21 @@ func TestStoreWalkDoesNotRebuildTheRegistryPerFile(t *testing.T) {
 	// A stat and its FileState are a handful (up to ~40 on Windows); a registry is hundreds.
 	if perFile > 45 {
 		t.Errorf("the walk allocates %.0f times per file, want at most 45", perFile)
+	}
+	dirs := walkDirsSnapshot()
+	now := time.Now().Add(2 * coldDirMinAge)
+	coldDirSkips.Store(0)
+	coldPerFile := testing.AllocsPerRun(3, func() {
+		currentFilesReusingDirs("", old, dirs, nil, nil, now)
+	}) / float64(len(old))
+	if coldDirSkips.Load() == 0 {
+		t.Fatal("allocation check never reused a directory listing")
+	}
+	// Path handling varies by platform. The cold walk should be closer to
+	// the ordinary walk on these files than to rebuilding a registry per file.
+	registry := testing.AllocsPerRun(3, func() { _ = sources.Registry() })
+	if coldPerFile-perFile >= registry/2 {
+		t.Errorf("allocations per file: cold %.1f, ordinary %.1f, one registry %.0f", coldPerFile, perFile, registry)
 	}
 }
 
