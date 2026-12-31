@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
-	"github.com/vshulcz/deja-vu/internal/gitread"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/team"
 	"github.com/vshulcz/deja-vu/internal/vault"
@@ -184,26 +183,15 @@ func resolveAutopilotSessionTarget(cfg team.TeamsConfig, s model.Session, repoCa
 		}
 		seenRaw[p] = true
 		d := filepath.Clean(p)
-		st, cached := pathStatCache[d]
-		if !cached {
-			if info, err := os.Stat(d); err == nil {
-				if !info.IsDir() {
-					st = autopilotStatFile
-				} else {
-					st = autopilotStatDir
-				}
-			} else {
-				st = autopilotStatOther
-			}
-			pathStatCache[d] = st
-		}
+		st := statAutopilotPath(d, pathStatCache)
 		if st == autopilotStatFile || (st == autopilotStatOther && !strings.HasSuffix(p, string(filepath.Separator)) && filepath.Ext(p) != "") {
 			d = filepath.Dir(d)
 		}
-		if d != "" && !seenDir[d] {
-			seenDir[d] = true
-			dirs = append(dirs, d)
+		if d == "" || seenDir[d] || statAutopilotPath(d, pathStatCache) != autopilotStatDir {
+			return
 		}
+		seenDir[d] = true
+		dirs = append(dirs, d)
 	}
 
 	for _, t := range s.Touched {
@@ -240,15 +228,15 @@ func resolveAutopilotSessionTarget(cfg team.TeamsConfig, s model.Session, repoCa
 	var distinctRoots []string
 	seenRoot := make(map[string]bool)
 	for _, cand := range dirs {
-		gitRoot := lookupGitRoot(cand, cfg, gitRootCache)
+		gitRoot := lookupGitRoot(cand, cfg, gitRootCache, pathStatCache)
 		if gitRoot == "" || seenRoot[gitRoot] {
 			continue
 		}
 		seenRoot[gitRoot] = true
 		distinctRoots = append(distinctRoots, gitRoot)
-	}
-	if len(distinctRoots) > 1 {
-		return resolvedAutopilotRepo{}
+		if len(distinctRoots) > 1 {
+			return resolvedAutopilotRepo{}
+		}
 	}
 	if len(distinctRoots) == 1 {
 		onlyRoot := distinctRoots[0]
@@ -315,34 +303,96 @@ func isSameOrSubpath(path, root string) bool {
 	return false
 }
 
-func lookupGitRoot(dir string, cfg team.TeamsConfig, cache map[string]string) string {
-	if root, ok := cache[dir]; ok {
-		return root
+func statAutopilotPath(p string, cache map[string]uint8) uint8 {
+	if st, ok := cache[p]; ok {
+		return st
 	}
-	for _, t := range cfg.Teams {
-		if isSameOrSubpath(dir, t.LocalDir) {
-			cache[dir] = ""
-			return ""
+	var st uint8
+	if info, err := os.Stat(p); err == nil {
+		if info.IsDir() {
+			st = autopilotStatDir
+		} else {
+			st = autopilotStatFile
+		}
+	} else {
+		st = autopilotStatOther
+	}
+	cache[p] = st
+	return st
+}
+
+func isInsideDotGit(dir string) bool {
+	for seg := range strings.SplitSeq(filepath.ToSlash(dir), "/") {
+		if strings.EqualFold(seg, ".git") {
+			return true
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), autopilotOpTimeout)
-	defer cancel()
-	out, err := gitread.Command(ctx, "-C", dir, "rev-parse", "--show-toplevel").Output()
+	return false
+}
+
+func hasGitWorktreeMarker(dir string, statCache map[string]uint8) bool {
+	dotGit := filepath.Join(dir, ".git")
+	st := statAutopilotPath(dotGit, statCache)
+	if st == autopilotStatDir {
+		return statAutopilotPath(filepath.Join(dotGit, "HEAD"), statCache) == autopilotStatFile
+	}
+	if st != autopilotStatFile {
+		return false
+	}
+	f, err := os.Open(dotGit)
 	if err != nil {
-		if ctx.Err() == nil {
-			cache[dir] = ""
-		}
+		return false
+	}
+	var buf [256]byte
+	n, _ := f.Read(buf[:])
+	_ = f.Close()
+	return strings.HasPrefix(strings.TrimSpace(string(buf[:n])), "gitdir:")
+}
+
+func lookupGitRoot(dir string, cfg team.TeamsConfig, cache map[string]string, statCache map[string]uint8) string {
+	dir = filepath.Clean(dir)
+	if cached, ok := cache[dir]; ok {
+		return cached
+	}
+	if statAutopilotPath(dir, statCache) != autopilotStatDir || isInsideDotGit(dir) {
+		cache[dir] = ""
 		return ""
 	}
-	root := filepath.Clean(strings.TrimSpace(string(out)))
-	for _, t := range cfg.Teams {
-		if isSameOrSubpath(root, t.LocalDir) {
-			cache[dir] = ""
+	visited := make([]string, 0, 8)
+	cur := dir
+	for {
+		if cached, ok := cache[cur]; ok {
+			for _, v := range visited {
+				cache[v] = cached
+			}
+			return cached
+		}
+		visited = append(visited, cur)
+		if hasGitWorktreeMarker(cur, statCache) {
+			root := cur
+			if realRoot, err := filepath.EvalSymlinks(cur); err == nil && realRoot != "" {
+				root = filepath.Clean(realRoot)
+			}
+			for _, t := range cfg.Teams {
+				if isSameOrSubpath(cur, t.LocalDir) || isSameOrSubpath(root, t.LocalDir) {
+					root = ""
+					break
+				}
+			}
+			for _, v := range visited {
+				cache[v] = root
+			}
+			return root
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			for _, v := range visited {
+				cache[v] = ""
+			}
 			return ""
 		}
+		cur = parent
 	}
-	cache[dir] = root
-	return root
 }
 
 func loadTeamAutopilotCursors(teamID string, cache map[string]*autopilotCursorsFile) *autopilotCursorsFile {
