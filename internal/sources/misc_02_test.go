@@ -3496,25 +3496,55 @@ func TestDSHHomeReadsDSHHomeTheWayDshDoes(t *testing.T) {
 // parent the way dsh 0.1.1-rc.2 writes it, with the "session-" prefix.
 func TestDeepSeekSubagentNamesItsParent(t *testing.T) {
 	root := t.TempDir()
-	child := strings.Replace(deepSeekLog,
-		`"id":"session-eaf5c9ac-0e47-4d2f-b982-8bae306062d1","createdAt":1787320263519,"cwd":"/work/pgbouncer-lab","delegationDepth":0}`,
-		`"id":"286f51ca-3e5c-437d-8e6b-c9d5cfb5e4d3","createdAt":1787320263519,"cwd":"/work/pgbouncer-lab","parentSession":"session-c559c777-a703-4cfa-9f2e-f4b9ebf675cc","origin":"subagent","delegationDepth":1}`, 1)
-	if child == deepSeekLog {
-		t.Fatal("the fixture header moved; this test no longer writes a sub-agent")
+	const baseHeader = `"id":"session-eaf5c9ac-0e47-4d2f-b982-8bae306062d1","createdAt":1787320263519,"cwd":"/work/pgbouncer-lab","delegationDepth":0}`
+	if !strings.Contains(deepSeekLog, baseHeader) {
+		t.Fatal("the fixture header moved; this test no longer rewrites the session header")
 	}
-	for _, c := range []struct {
-		name, body, kind, parent string
+	withHeader := func(hdr string) string {
+		return strings.Replace(deepSeekLog, baseHeader, hdr, 1)
+	}
+
+	child := withHeader(`"id":"286f51ca-3e5c-437d-8e6b-c9d5cfb5e4d3","createdAt":1787320263519,"cwd":"/work/pgbouncer-lab","parentSession":"session-c559c777-a703-4cfa-9f2e-f4b9ebf675cc","origin":"subagent","delegationDepth":1}`)
+	fork := withHeader(`"id":"396f51ca-3e5c-437d-8e6b-c9d5cfb5e4d4","createdAt":1787320263519,"cwd":"/work/pgbouncer-lab","parentSession":"session-c559c777-a703-4cfa-9f2e-f4b9ebf675cc","origin":"subagent_fork","delegationDepth":1,"seedLength":4}`)
+	orphanFork := withHeader(`"id":"496f51ca-3e5c-437d-8e6b-c9d5cfb5e4d5","createdAt":1787320263519,"cwd":"/work/pgbouncer-lab","origin":"subagent_fork","delegationDepth":1,"seedLength":4}`)
+	unrelated := withHeader(`"id":"596f51ca-3e5c-437d-8e6b-c9d5cfb5e4d6","createdAt":1787320263519,"cwd":"/work/pgbouncer-lab","parentSession":"session-c559c777-a703-4cfa-9f2e-f4b9ebf675cc","origin":"web","delegationDepth":0}`)
+
+	cases := []struct {
+		name    string
+		body    string
+		kind    string
+		parent  string
+		spawned bool
 	}{
-		{"child", child, "subagent", "c559c777-a703-4cfa-9f2e-f4b9ebf675cc"},
-		{"main", deepSeekLog, "", ""},
-	} {
-		ss, err := ParseDeepSeekFile(writeDeepSeekSession(t, root, c.name, c.body, false))
-		if err != nil || len(ss) != 1 {
-			t.Fatalf("%s: %v %#v", c.name, err, ss)
-		}
-		if ss[0].Kind != c.kind || ss[0].Parent != c.parent {
-			t.Errorf("%s: kind/parent = %q/%q, want %q/%q", c.name, ss[0].Kind, ss[0].Parent, c.kind, c.parent)
-		}
+		{"child", child, model.KindSubagent, "c559c777-a703-4cfa-9f2e-f4b9ebf675cc", true},
+		{"subagent_fork", fork, model.KindSubagentFork, "c559c777-a703-4cfa-9f2e-f4b9ebf675cc", true},
+		{"orphan_subagent_fork", orphanFork, model.KindSubagentFork, "", true},
+		{"unrelated_origin", unrelated, "", "", false},
+		{"main", deepSeekLog, "", "", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ss, err := ParseDeepSeekFile(writeDeepSeekSession(t, root, tc.name, tc.body, false))
+			if err != nil || len(ss) != 1 {
+				t.Fatalf("%s: %v %#v", tc.name, err, ss)
+			}
+			if ss[0].Kind != tc.kind || ss[0].Parent != tc.parent {
+				t.Errorf("%s: kind/parent = %q/%q, want %q/%q", tc.name, ss[0].Kind, ss[0].Parent, tc.kind, tc.parent)
+			}
+			if got := ss[0].IsSpawned(); got != tc.spawned {
+				t.Errorf("%s: IsSpawned() = %v, want %v", tc.name, got, tc.spawned)
+			}
+			t.Setenv("DEJA_INCLUDE_SUBAGENTS", "0")
+			filtered := ApplySubagentSwitch(ss)
+			wantLen := 1
+			if tc.spawned {
+				wantLen = 0
+			}
+			if len(filtered) != wantLen {
+				t.Errorf("%s: ApplySubagentSwitch with DEJA_INCLUDE_SUBAGENTS=0 kept %d sessions, want %d", tc.name, len(filtered), wantLen)
+			}
+		})
 	}
 }
 
