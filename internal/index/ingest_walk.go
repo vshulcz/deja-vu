@@ -19,6 +19,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 func sameFile(a, b FileState) bool {
@@ -864,6 +865,12 @@ const (
 	statPerWorker = 256
 )
 
+// isJSONLPath matches the JSONL extension regardless of case, as the source
+// readers do when they discover and parse transcripts.
+func isJSONLPath(p string) bool {
+	return ingestio.HasExt(p, ".jsonl")
+}
+
 // walkFileState is what the walk records for a transcript file.
 func walkFileState(p string, fi os.FileInfo) FileState {
 	return walkFileStateIn(sources.Registry(), p, fi, nil)
@@ -876,7 +883,7 @@ func walkFileState(p string, fi os.FileInfo) FileState {
 func walkFileStateIn(reg []sources.Harness, p string, fi os.FileInfo, old map[string]FileState) FileState {
 	fs := FileState{Path: p, Size: fi.Size(), MTime: fi.ModTime().UnixNano()}
 	k, ok := kindIn(reg, p)
-	isJSONL := strings.HasSuffix(p, ".jsonl")
+	isJSONL := isJSONLPath(p)
 	// Regular non-DB transcripts also get a prefix sample so directory/file
 	// renames update in place, while growth resume stays limited to appendable
 	// kinds.

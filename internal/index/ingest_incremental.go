@@ -13,6 +13,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 func updateIndex(dir, harness, scope string, files map[string]FileState, force bool, progress io.Writer) error {
@@ -400,7 +401,7 @@ func listedCodeBuddyIDE4(files map[string]FileState) *codeBuddyIDE4Listed {
 // deleted together with its marker, which is how the IDE deletes a
 // conversation.
 func (l *codeBuddyIDE4Listed) conversionWentAway(p string) bool {
-	return filepath.Ext(p) == ".jsonl" && l.ids[strings.TrimSuffix(filepath.Base(p), ".jsonl")] &&
+	return isJSONLPath(p) && l.ids[ingestio.TrimExt(filepath.Base(p), ".jsonl")] &&
 		sources.CodeBuddyIDE4ConversionTranscript(p)
 }
 
@@ -729,7 +730,7 @@ func canAppendIncremental(changed map[string]FileState, old map[string]FileState
 func readTo(files map[string]FileState) func() {
 	ends := make(map[string]int64, len(files))
 	for p, f := range files {
-		if strings.HasSuffix(p, ".jsonl") {
+		if isJSONLPath(p) {
 			ends[p] = f.Size
 		}
 	}
@@ -758,7 +759,7 @@ func readAsWalked(p string, f FileState) bool {
 	if fi.Size() == f.Size && fi.ModTime().UnixNano() == f.MTime {
 		return true
 	}
-	return strings.HasSuffix(p, ".jsonl") && f.PrefixSample != 0 && fi.Size() >= f.Size && filePrefixSample(p, f.SafeSize) == f.PrefixSample
+	return isJSONLPath(p) && f.PrefixSample != 0 && fi.Size() >= f.Size && filePrefixSample(p, f.SafeSize) == f.PrefixSample
 }
 
 // readSettled runs parse for p, read at f, its walk state, and returns what
@@ -778,7 +779,7 @@ func readSettled(p string, f FileState, parse func() ([]model.Session, error)) (
 			return nil, f, false, errChangedWhileRead
 		}
 		f = walkFileStateIn(sources.Registry(), p, fi, nil)
-		if strings.HasSuffix(p, ".jsonl") {
+		if isJSONLPath(p) {
 			defer sources.LimitReads(map[string]int64{p: f.Size})() //nolint:gocritic // two at most, each held until the read returns
 		}
 	}

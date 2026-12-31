@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
-	"strings"
 	"sync"
 
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -54,7 +53,7 @@ func harnessIn(reg []sources.Harness, p string) string {
 }
 
 func appendableForRename(kind, p string) bool {
-	return appendableKind(kind) || (kind == "" && strings.HasSuffix(p, ".jsonl"))
+	return appendableKind(kind) || (kind == "" && isJSONLPath(p))
 }
 
 type renameKey struct {
