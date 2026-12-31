@@ -1156,10 +1156,25 @@ func isNumericOrVersionToken(s string) bool {
 }
 
 func isProjectSelfSubject(project, sub string) bool {
-	if project == "" || sub == "" {
+	if sub == "" {
 		return false
 	}
-	base := strings.ToLower(filepath.Base(strings.TrimRight(project, "/\\")))
+	if RecapProjectIsHome(sub) {
+		return true
+	}
+	if project == "" {
+		return false
+	}
+	norm := strings.Trim(strings.TrimSpace(filepath.ToSlash(project)), "/")
+	norm = strings.TrimPrefix(norm, model.ImportedPrefix)
+	norm = strings.TrimPrefix(norm, model.RepoOriginPrefix)
+	norm = strings.Trim(norm, "/")
+	if host, rest, ok := strings.Cut(norm, "/"); ok && isDomainHostSegment(strings.ToLower(host)) {
+		if owner, repo, ok := strings.Cut(rest, "/"); ok && repo != "" && strings.EqualFold(sub, owner) {
+			return true
+		}
+	}
+	base := strings.ToLower(filepath.Base(norm))
 	if base == "" || base == "." || base == "/" {
 		return false
 	}
@@ -1173,6 +1188,19 @@ func isProjectSelfSubject(project, sub string) bool {
 		}
 	}
 	return false
+}
+
+// IsPlausibleExperienceToken reports whether tok is a plausible durable
+// experience subject or replacement for project, excluding stopwords,
+// plumbing/role words, hyphenated prose modifiers, home directory names,
+// and the project's own name or forge owner.
+func IsPlausibleExperienceToken(project, tok string) bool {
+	clean := cleanExpToken(tok)
+	sub := normalizeExpSubject(clean)
+	if sub == "" || isBarePlumbingSubject(sub) || isProjectSelfSubject(project, sub) || isHyphenatedProseModifier(clean, false) {
+		return false
+	}
+	return isPivotCandidateToken(clean, true)
 }
 
 func isHexCommitPrefixToken(tok string) bool {
@@ -1622,7 +1650,11 @@ func collectModulePathTechTokens(rawPkg string, out map[string]bool) {
 	modPath = strings.TrimPrefix(modPath, "http://")
 	if firstSeg, rest, ok := strings.Cut(modPath, "/"); ok && isDomainHostSegment(firstSeg) {
 		out[strings.Split(modPath, "@")[0]] = true
-		for seg := range strings.SplitSeq(rest, "/") {
+		skipOwner := strings.Contains(rest, "/")
+		for idx, seg := range strings.Split(rest, "/") {
+			if skipOwner && idx == 0 {
+				continue
+			}
 			if at := strings.IndexByte(seg, '@'); at > 0 {
 				seg = seg[:at]
 			}
@@ -1952,6 +1984,9 @@ var expSyntaxStopwords = map[string]bool{
 	"our": true, "ours": true, "ourselves": true,
 	"myself": true, "mine": true, "whom": true, "whose": true,
 	"from": true, "into": true, "over": true, "under": true, "use": true, "using": true,
+	"along": true, "aside": true, "beside": true, "besides": true, "together": true, "apart": true,
+	"across": true, "around": true, "behind": true, "beyond": true, "within": true, "without": true,
+	"hook": true, "hooks": true,
 	"used": true, "instead": true, "when": true, "where": true, "what": true, "which": true,
 	"code": true, "test": true, "tests": true, "file": true, "files": true, "error": true,
 	"errors": true, "warn": true, "warning": true, "line": true, "lines": true,

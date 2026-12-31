@@ -713,6 +713,7 @@ func TestRecallCrossSessionSupersessionAndActiveInvariants(t *testing.T) {
 }
 
 func TestIsPlausibleInvariantReplacement(t *testing.T) {
+	const proj = "repo:github.com/acme/widget"
 	cases := []struct {
 		rep  string
 		want bool
@@ -725,15 +726,46 @@ func TestIsPlausibleInvariantReplacement(t *testing.T) {
 		{"something", false},
 		{"the", false},
 		{"read-only", false},
+		{"along", false},
+		{"avoid", false},
+		{"hook", false},
+		{"acme", false},
+		{"still-open", false},
 		{"PostgreSQL", true},
 		{"redis_cluster", true},
 		{"chi_router", true},
 		{"pgxpool", true},
+		{"readManifestCached", true},
 	}
 	for _, tc := range cases {
-		if got := isPlausibleInvariantReplacement(tc.rep); got != tc.want {
-			t.Errorf("isPlausibleInvariantReplacement(%q) = %v, want %v", tc.rep, got, tc.want)
+		if got := isPlausibleInvariantReplacement(proj, tc.rep); got != tc.want {
+			t.Errorf("isPlausibleInvariantReplacement(%q, %q) = %v, want %v", proj, tc.rep, got, tc.want)
 		}
+	}
+}
+
+func TestFilterActiveInvariantsBlockDropsImplausibleSidecarItems(t *testing.T) {
+	const proj = "repo:github.com/acme/widget"
+	hits := []search.Hit{
+		{Session: model.Session{Project: proj}},
+	}
+	items := []index.ExperienceItem{
+		{Kind: index.ExperienceAbandoned, Project: proj, Subject: "along", Display: "along", Replacement: "hook", Why: "stale noise"},
+		{Kind: index.ExperienceAbandoned, Project: proj, Subject: "readmanifest", Display: "readManifest", Replacement: "avoid", Why: "bad replacement"},
+		{Kind: index.ExperienceAbandoned, Project: proj, Subject: "acme", Display: "acme", Replacement: "pgxpool", Why: "forge owner subject"},
+		{Kind: index.ExperienceAbandoned, Project: proj, Subject: "still-open", Display: "still-open", Replacement: "pgxpool", Why: "modifier subject"},
+		{Kind: index.ExperienceAbandoned, Project: proj, Subject: "badger", Display: "badger", Replacement: "acme", Why: "forge owner replacement"},
+		{Kind: index.ExperienceSettled, Project: proj, Subject: "along", Display: "along", Why: "stopword settled"},
+		{Kind: index.ExperienceAbandoned, Project: proj, Subject: "readmanifest", Display: "readManifest", Replacement: "readManifestCached", Why: "cached manifest reads"},
+	}
+	got := filterActiveInvariantsBlock(proj, "readManifest along acme still-open badger", hits, items)
+	for _, banned := range []string{"along", "avoid", "hook", "acme", "still-open", "badger"} {
+		if strings.Contains(got, banned) {
+			t.Errorf("expected %q to be filtered from invariants block, got:\n%s", banned, got)
+		}
+	}
+	if !strings.Contains(got, "readManifestCached") || !strings.Contains(got, "readManifest") {
+		t.Errorf("expected valid readManifestCached replacing readManifest, got:\n%s", got)
 	}
 }
 

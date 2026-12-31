@@ -925,9 +925,9 @@ func recallFinishRankedIn(dir, q, project string, limit, offset, budget int, r r
 
 const recallInvariantsMaxBytes = 320
 
-func isPlausibleInvariantReplacement(rep string) bool {
+func isPlausibleInvariantReplacement(project, rep string) bool {
 	rep = strings.TrimSpace(rep)
-	if rep == "" {
+	if rep == "" || !index.IsPlausibleExperienceToken(project, rep) {
 		return false
 	}
 	low := strings.ToLower(rep)
@@ -980,6 +980,10 @@ func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
 	if err != nil || len(items) == 0 {
 		return ""
 	}
+	return filterActiveInvariantsBlock(topProj, q, hits, items)
+}
+
+func filterActiveInvariantsBlock(topProj, q string, hits []search.Hit, items []index.ExperienceItem) string {
 	qLow := strings.ToLower(q)
 	tokens := query.Tokens(q)
 	topHits := hits[:min(len(hits), 5)]
@@ -988,8 +992,14 @@ func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
 		if !strings.EqualFold(strings.TrimSpace(it.Project), topProj) || isUnanchoredSingleSessionAbandoned(it) {
 			continue
 		}
+		if !index.IsPlausibleExperienceToken(topProj, it.Subject) {
+			continue
+		}
+		if disp := strings.TrimSpace(it.Display); disp != "" && !index.IsPlausibleExperienceToken(topProj, disp) {
+			continue
+		}
 		rep := strings.TrimSpace(it.Replacement)
-		if it.Kind != index.ExperienceSettled && (it.Kind != index.ExperienceAbandoned || !isPlausibleInvariantReplacement(rep)) {
+		if it.Kind != index.ExperienceSettled && (it.Kind != index.ExperienceAbandoned || !isPlausibleInvariantReplacement(topProj, rep)) {
 			continue
 		}
 		relevant := experienceSubjectMatchesQuery(qLow, tokens, it.Subject) ||

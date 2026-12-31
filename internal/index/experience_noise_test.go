@@ -1,6 +1,8 @@
 package index
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -293,4 +295,93 @@ func TestExperiencePivotVerbClassesAndGenericStopwords(t *testing.T) {
 			t.Errorf("%q Replacement = %q, want %q", sub, it.Replacement, repl)
 		}
 	}
+}
+
+func TestExperienceSidecarV22AndTokenPlausibility(t *testing.T) {
+	if experienceSidecarVersion != 22 {
+		t.Fatalf("experienceSidecarVersion = %d, want 22", experienceSidecarVersion)
+	}
+
+	homeBase := filepath.Base(mustUserHomeDir(t))
+	stopwords := []string{
+		"along", "aside", "beside", "besides", "together", "apart",
+		"across", "around", "behind", "beyond", "within", "without",
+		"hook", "hooks",
+	}
+	for _, tok := range stopwords {
+		for _, quoted := range []bool{false, true} {
+			if isPivotCandidateToken(tok, quoted) {
+				t.Errorf("isPivotCandidateToken(%q, %v) = true, want false", tok, quoted)
+			}
+		}
+		if IsPlausibleExperienceToken("repo:github.com/acme/widget", tok) {
+			t.Errorf("IsPlausibleExperienceToken(%q) = true, want false", tok)
+		}
+	}
+
+	modTokens := map[string]bool{}
+	collectModulePathTechTokens("github.com/acme/widget/v2", modTokens)
+	if modTokens["acme"] {
+		t.Errorf("collectModulePathTechTokens leaked forge owner acme: %+v", modTokens)
+	}
+	if !modTokens["widget"] || !modTokens["github.com/acme/widget/v2"] {
+		t.Errorf("collectModulePathTechTokens missing widget or full module path: %+v", modTokens)
+	}
+	twoSegTokens := map[string]bool{}
+	collectModulePathTechTokens("gopkg.in/yaml.v3", twoSegTokens)
+	if !twoSegTokens["yaml.v3"] || !twoSegTokens["yaml"] {
+		t.Errorf("collectModulePathTechTokens dropped 2-segment package tokens: %+v", twoSegTokens)
+	}
+
+	selfCases := []struct {
+		project string
+		sub     string
+		want    bool
+	}{
+		{"github.com/acme/widget", "acme", true},
+		{"repo:github.com/acme/widget", "acme", true},
+		{"imported:github.com/acme/widget", "acme", true},
+		{"github.com/acme/widget", "widget", true},
+		{"github.com/acme/widget", "badger", false},
+		{"repo:github.com/acme/widget", "Users/alex", true},
+		{"repo:github.com/acme/widget", homeBase, true},
+		{"", "Users/alex", true},
+	}
+	for _, tc := range selfCases {
+		if got := isProjectSelfSubject(tc.project, tc.sub); got != tc.want {
+			t.Errorf("isProjectSelfSubject(%q, %q) = %v, want %v", tc.project, tc.sub, got, tc.want)
+		}
+	}
+
+	plausibleCases := []struct {
+		tok  string
+		want bool
+	}{
+		{"along", false},
+		{"avoid", false},
+		{"hook", false},
+		{"still-open", false},
+		{"user", false},
+		{"stash", false},
+		{"acme", false},
+		{homeBase, false},
+		{"readManifestCached", true},
+		{"sqlite", true},
+		{"tree-shaking", true},
+		{"git commit --amend", true},
+	}
+	for _, tc := range plausibleCases {
+		if got := IsPlausibleExperienceToken("repo:github.com/acme/widget", tc.tok); got != tc.want {
+			t.Errorf("IsPlausibleExperienceToken(%q) = %v, want %v", tc.tok, got, tc.want)
+		}
+	}
+}
+
+func mustUserHomeDir(t *testing.T) string {
+	t.Helper()
+	h, err := os.UserHomeDir()
+	if err != nil || h == "" {
+		t.Skip("os.UserHomeDir unavailable")
+	}
+	return h
 }
