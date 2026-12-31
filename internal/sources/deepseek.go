@@ -77,13 +77,18 @@ func DeepSeekRoot() string {
 // the incremental kind both use it, and it is open-ended because dsh's is: a
 // v4 log was skipped while the list here stopped at v3 (#4600).
 func deepSeekLogGeneration(p string) (int, bool) {
-	name := strings.TrimSuffix(filepath.Base(p), ".zstd")
-	if name == "session.jsonl" {
+	// The extension is the part another tool may have rewritten; the name is
+	// dsh's own spelling, and session.vN stays lower case (#7115).
+	name := ingestio.TrimExt(filepath.Base(p), ".zstd")
+	if !ingestio.HasExt(name, ".jsonl") {
+		return 0, false
+	}
+	name = ingestio.TrimExt(name, ".jsonl")
+	if name == "session" {
 		return 0, true
 	}
-	rest, ok := strings.CutPrefix(name, "session.v")
-	digits, ok2 := strings.CutSuffix(rest, ".jsonl")
-	if !ok || !ok2 || digits == "" || digits[0] == '0' || len(digits) > 9 {
+	digits, ok := strings.CutPrefix(name, "session.v")
+	if !ok || digits == "" || digits[0] == '0' || len(digits) > 9 {
 		return 0, false
 	}
 	n := 0
@@ -570,7 +575,7 @@ func readDeepSeekLog(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasSuffix(path, ".zstd") {
+	if !ingestio.HasExt(path, ".zstd") {
 		return raw, nil
 	}
 	if len(raw) == 0 {
