@@ -71,15 +71,7 @@ func installSenpi(exe string, uninstall bool) (installResult, error) {
 // installSenpiAuto adds the extension, which is both the injection point and
 // the command.
 func installSenpiAuto(exe string, uninstall bool) (installResult, error) {
-	mcp, err := installSenpi(exe, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	ext, err := installPiShapedExtension(sources.SenpiConfigDir(), exe, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	return wroteAll(mcp, ext), nil
+	return installPiFamilyAuto(sources.SenpiConfigDir(), installSenpi, piExtensionTS, exe, uninstall)
 }
 
 func kimchiMCPPath() string {
@@ -100,7 +92,7 @@ func installKimchi(exe string, uninstall bool) (installResult, error) {
 	}
 	skill, err := installSkillFile(kimchiSkillPath(), uninstall)
 	if err != nil {
-		return installResult{}, err
+		return installResult{partialBase: wiringChanged(res)}, err
 	}
 	return wroteAll(res, skill), nil
 }
@@ -111,15 +103,7 @@ func installKimchi(exe string, uninstall bool) (installResult, error) {
 // model; session_before_compact, session_compact and session_shutdown fired.
 // The extension also registers /deja.
 func installKimchiAuto(exe string, uninstall bool) (installResult, error) {
-	base, err := installKimchi(exe, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	ext, err := installPiShapedExtension(sources.KimchiConfigDir(), exe, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	return wroteAll(base, ext), nil
+	return installPiFamilyAuto(sources.KimchiConfigDir(), installKimchi, piExtensionTS, exe, uninstall)
 }
 
 func gjcMCPPath() string {
@@ -140,11 +124,11 @@ func installGjc(exe string, uninstall bool) (installResult, error) {
 	}
 	skill, skillErr := installSkillFile(gjcSkillPath(), uninstall)
 	if skillErr != nil {
-		return installResult{}, skillErr
+		return installResult{partialBase: wiringChanged(res)}, skillErr
 	}
 	command, cmdErr := installCommandFile("gjc", exe, uninstall)
 	if cmdErr != nil {
-		return installResult{}, cmdErr
+		return installResult{partialBase: wiringChanged(res) || wiringChanged(skill)}, cmdErr
 	}
 	return wroteAll(res, skill, command), nil
 }
@@ -155,13 +139,5 @@ func installGjc(exe string, uninstall bool) (installResult, error) {
 // extension with no tool behind it leaves the model unable to follow up on
 // what it was just told.
 func installGjcAuto(exe string, uninstall bool) (installResult, error) {
-	base, err := installGjc(exe, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	ext, err := installPiShapedExtension(sources.GjcConfigDir(), exe, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	return wroteAll(base, ext), nil
+	return installPiFamilyAuto(sources.GjcConfigDir(), installGjc, piExtensionTS, exe, uninstall)
 }

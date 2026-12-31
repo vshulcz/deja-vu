@@ -600,11 +600,8 @@ func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error
 			return action, err
 		}
 	}
-	if _, err := os.Stat(path); os.IsNotExist(err) && !removing {
-		if io != nil && io.TrackCreatedFile != nil {
-			io.TrackCreatedFile(path)
-		}
-	}
+	_, statErr := os.Stat(path)
+	creating := os.IsNotExist(statErr) && !removing
 	dir := filepath.Dir(path)
 	io.NoteCreatedDirs(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -663,6 +660,9 @@ func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error
 		return "", err
 	}
 	if io != nil {
+		if creating && io.TrackCreatedFile != nil {
+			io.TrackCreatedFile(given)
+		}
 		if io.ForgetRead != nil {
 			io.ForgetRead(given)
 		}

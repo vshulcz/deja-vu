@@ -3550,7 +3550,7 @@ func TestInstallPiExtensionWritesDiscoverableFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	if _, err := installPiExtension("/bin/deja", false); err != nil {
+	if _, err := installPiAuto("/bin/deja", false); err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	// pi auto-discovers ~/.pi/agent/extensions/*.ts; anywhere else is inert.
@@ -3580,17 +3580,17 @@ func TestInstallPiExtensionRemovesOnUninstall(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	path := filepath.Join(home, ".pi", "agent", "extensions", "deja.ts")
-	if _, err := installPiExtension("/bin/deja", false); err != nil {
+	if _, err := installPiAuto("/bin/deja", false); err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	if _, err := installPiExtension("/bin/deja", true); err != nil {
+	if _, err := installPiAuto("/bin/deja", true); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("extension survived uninstall: %v", err)
 	}
 	// Uninstalling twice is not an error.
-	if r, err := installPiExtension("/bin/deja", true); err != nil || r.Action != "unchanged" {
+	if r, err := installPiAuto("/bin/deja", true); err != nil || r.Action != "unchanged" {
 		t.Fatalf("second uninstall = %+v, %v", r, err)
 	}
 }
@@ -4155,7 +4155,7 @@ func TestUninstallPrimeAutoRemovesTheExtension(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("extension survived uninstall: %v", err)
 	}
-	if r, err := installPrimeExtension("/usr/local/bin/deja", true); err != nil || r.Action != "unchanged" {
+	if r, err := installPrimeAuto("/usr/local/bin/deja", true); err != nil || r.Action != "unchanged" {
 		t.Fatalf("second uninstall = %+v, %v", r, err)
 	}
 }

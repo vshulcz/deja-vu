@@ -52,6 +52,29 @@ func TestConfigIOIdempotencyCRLFAndBOM(t *testing.T) {
 	}
 }
 
+func TestConfigIOTracksOnlyPublishedFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mcp.json")
+	var created []string
+	stale := errors.New("stale")
+	io := &wiring.ConfigIO{
+		TrackCreatedFile: func(p string) { created = append(created, p) },
+		ChangedSinceRead: func(string, []byte) error { return stale },
+	}
+	if _, err := io.WriteIfChanged(path, nil, []byte("{}")); !errors.Is(err, stale) {
+		t.Fatalf("first write: got %v, want stale", err)
+	}
+	if len(created) != 0 {
+		t.Fatalf("failed write claimed %v", created)
+	}
+	io.ChangedSinceRead = nil
+	if _, err := io.WriteIfChanged(path, nil, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(created, []string{path}) {
+		t.Fatalf("created = %v, want only %q", created, path)
+	}
+}
+
 func TestConfigIOWriteBackupAndPrune(t *testing.T) {
 	dir := t.TempDir()
 	createdDirs := []string{}

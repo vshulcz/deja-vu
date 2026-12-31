@@ -268,12 +268,19 @@ func (ir *installRun) target(t string) {
 	uninstall, banner := ir.uninstall, ir.banner
 	guidanceMoved := false
 	r, err := installTarget(t, ir.exe, uninstall)
+	partialBase := r.partialBase
 	// A client saved a config under the edit: edited again from its
 	// version rather than renamed over it (#4561).
 	for i := 0; i < configRaceRetries && errors.Is(err, errConfigChanged); i++ {
 		r, err = installTarget(t, ir.exe, uninstall)
+		partialBase = partialBase || r.partialBase
 	}
 	if err != nil {
+		if !uninstall && partialBase {
+			base := guidanceHarness(t)
+			ir.succeeded = append(ir.succeeded, base)
+			err = fmt.Errorf("partially installed %s: %w", base, err)
+		}
 		ir.note(t, err)
 		return
 	}

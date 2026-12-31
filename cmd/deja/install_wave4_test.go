@@ -121,7 +121,7 @@ func TestPiAndHermesUninstallPreserveHandAuthoredPlugins(t *testing.T) {
 	if err := os.WriteFile(piExt, []byte(handPi), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := installPiShapedExtension(agentDir, "/bin/deja", true)
+	res, err := installPiAuto("/bin/deja", true)
 	if err != nil {
 		t.Fatalf("pi uninstall hand-authored: %v", err)
 	}
