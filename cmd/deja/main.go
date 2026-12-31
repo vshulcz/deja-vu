@@ -195,10 +195,7 @@ var commands = map[string]command{
 	"unlock":     cmdUnlock,
 	"index":      cmdIndex,
 	"embed":      runEmbed,
-	"statusline": func(dir string, rest []string) error {
-		if len(rest) > 0 {
-			return fmt.Errorf("statusline takes no arguments — got %q", rest[0])
-		}
+	"statusline": func(dir string, _ []string) error {
 		return endLineOnTerminal(os.Stdout, func(w io.Writer) error { return runStatusline(dir, os.Stdin, w) })
 	},
 	"stats":    runStats,
@@ -469,7 +466,8 @@ func run(args []string) error {
 	if len(args) > 0 {
 		name = args[0]
 	}
-	if name == "statusline" && len(args) > 1 {
+	// Reject stray arguments before a disabled hook can silently return.
+	if name == "statusline" && len(args) > 1 && !wantsHelp(args[1:]) {
 		return fmt.Errorf("statusline takes no arguments — got %q", args[1])
 	}
 	if stop, err := homelessRefusal(name); stop {

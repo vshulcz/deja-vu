@@ -130,15 +130,16 @@ func isTargetLine(line string) bool {
 // `deja statusline --help` printed a statusline and `deja mcp --help` started
 // the server, which hangs the terminal (#1111).
 func TestEveryCommandAnswersItsOwnHelp(t *testing.T) {
+	hermeticEnv(t)
 	for _, name := range []string{
 		"doctor", "stats", "last", "handoff", "orient", "review",
 		"forget", "sync", "ctx", "context", "recall", "install", "uninstall", "mcp",
 		"update", "remember", "how", "fix", "blame", "log", "index", "search",
 		"statusline",
 	} {
-		h := helpForCommand(name)
-		if h == "" {
-			t.Errorf("%s has no help of its own", name)
+		h, err := captureRun(t, name, "--help")
+		if err != nil {
+			t.Errorf("%s --help: %v", name, err)
 			continue
 		}
 		if !strings.Contains(h, "deja "+name) {
