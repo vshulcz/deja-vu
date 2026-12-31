@@ -92,6 +92,9 @@
 <p><code>.mcp.json</code> and <code>mcp.json</code>. WorkBuddy AI keeps a server from that file off</p>
 <p>until you click Trust for it in Settings &gt; MCP and restart the app; install</p>
 <p>says so, and <code>deja doctor</code> reads the row as <code>untrusted</code> until then.</p>
+<p>Both auto targets check the MCP edit before writing hooks. If a later</p>
+<p>step fails after deja changes the agent&#39;s configuration, it reports a</p>
+<p>partial install and records the base target for cleanup.</p>
 <p><strong>Last verified:</strong> 2026-11-25</p>
 <h2 id="status-line">Status line</h2>
 <p><code>deja install codebuddy-auto</code> sets <code>statusLine.command</code> in</p>
