@@ -136,6 +136,51 @@ func TestDeleteBatchForgetsAlreadyErasedOnMidBatchError(t *testing.T) {
 	}
 }
 
+func TestDeleteRetriesAfterCompanionFailure(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("uses POSIX directory permissions")
+	}
+	hermeticEnv(t)
+	const id = "retry1234"
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj-retry")
+	transcript := writeDeletableClaudeSession(t, proj, id, "retry deletion", "2026-07-01T10:00:00Z")
+	side := filepath.Join(proj, id)
+	writeFile(t, filepath.Join(side, "artifact"), "tool result")
+	aged(t, side)
+	dir := indexDirForTest()
+	indexed(t, dir)
+
+	if err := os.Chmod(side, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{id, "--yes"}
+	var buf bytes.Buffer
+	err := runDeleteIn(dir, args, nil, &buf)
+	if restoreErr := os.Chmod(side, 0o755); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if err == nil || !strings.Contains(err.Error(), side) {
+		t.Fatalf("expected an error removing %s, got %v", side, err)
+	}
+	if _, err := os.Stat(transcript); err != nil {
+		t.Fatalf("need the transcript to retry: %v", err)
+	}
+	if _, ok, err := index.FindByPrefix(dir, id); err != nil || !ok {
+		t.Fatalf("session missing after failed delete: %v", err)
+	}
+	if err := runDeleteIn(dir, args, nil, &buf); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	for _, p := range []string{transcript, side} {
+		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("expected %s to be gone, got %v", p, err)
+		}
+	}
+	if _, ok, err := index.FindByPrefix(dir, id); err != nil || ok {
+		t.Fatalf("session lookup after retry: found=%t, err=%v", ok, err)
+	}
+}
+
 func TestCLIStoreRunTimesOut(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX sh")

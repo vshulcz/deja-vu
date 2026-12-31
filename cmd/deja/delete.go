@@ -341,8 +341,13 @@ func eraseSession(dir string, s model.Session, others []model.Session) ([]string
 	if err := refuseFresh(s, files); err != nil {
 		return nil, err
 	}
-	for _, f := range files {
+	// The first path is the transcript or its session directory. Remove it
+	// last so a failed companion removal leaves the transcript for a retry.
+	for i, f := range slices.Concat(files[1:], files[:1]) {
 		if err := os.RemoveAll(f); err != nil {
+			if i > 0 {
+				err = fmt.Errorf("%w (some files may already be gone)", err)
+			}
 			return nil, fmt.Errorf("could not remove %s: %w", f, err)
 		}
 	}
