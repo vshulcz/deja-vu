@@ -44,7 +44,7 @@ func TestRememberCLIDoesNotBlockWhenIndexIsLocked(t *testing.T) {
 		case <-time.After(30 * time.Second):
 			timedOut = true
 			release()
-			<-done
+			resErr = <-done
 		}
 	})
 	if timedOut {
