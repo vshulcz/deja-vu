@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // OpenClaw runs a sub-agent (sessions_spawn) in a session of its own and
@@ -40,8 +41,8 @@ func openclawParentSession(v string) string {
 	if m := openclawSQLiteMarkerRE.FindStringSubmatch(v); m != nil {
 		return m[2]
 	}
-	if strings.ContainsAny(v, `/\`) || strings.Contains(v, ".jsonl") {
-		return strings.TrimSuffix(filepath.Base(openclawArchiveLive(filepath.FromSlash(v))), ".jsonl")
+	if strings.ContainsAny(v, `/\`) || strings.Contains(strings.ToLower(v), ".jsonl") {
+		return ingestio.TrimExt(filepath.Base(openclawArchiveLive(filepath.FromSlash(v))), ".jsonl")
 	}
 	return v
 }
@@ -338,8 +339,8 @@ func openclawScanDir(dir string) (out []openclawSpawnScan, changed bool) {
 	out = make([]openclawSpawnScan, 0, len(entries))
 	for _, e := range entries {
 		name := e.Name()
-		if e.IsDir() || openclawCheckpointRE.MatchString(name) || strings.Contains(name, ".trajectory.") ||
-			!strings.HasSuffix(name, ".jsonl") && !openclawArchiveRE.MatchString(name) {
+		if e.IsDir() || openclawCheckpointRE.MatchString(name) || strings.Contains(strings.ToLower(name), ".trajectory.") ||
+			!ingestio.HasExt(name, ".jsonl") && !openclawArchiveRE.MatchString(name) {
 			continue
 		}
 		fi, err := e.Info()
@@ -375,7 +376,7 @@ var openclawChildKeyRE = regexp.MustCompile(`childSessionKey(?:\\*")?\s*:\s*\\*"
 // one. Only lines holding that word are matched. A .zst archive is decoded
 // first; read is false when zstd is missing, so the answer is not kept.
 func openclawScanFile(p string) (f openclawSpawnScan, read bool) {
-	if strings.HasSuffix(p, ".zst") {
+	if ingestio.HasExt(p, ".zst") {
 		if !ZstdAvailable() {
 			return f, false
 		}

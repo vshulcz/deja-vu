@@ -588,8 +588,11 @@ func TestOpenClawParentSessionForms(t *testing.T) {
 		"sqlite:main:q-parent2:/home/u/.openclaw/agents/main/agent/openclaw-agent.sqlite": "q-parent2",
 		"/home/u/.openclaw/agents/main/sessions/abc.jsonl":                                "abc",
 		"/home/u/.openclaw/agents/main/sessions/abc.jsonl.reset.2026-07-20T09-00-00.000Z": "abc",
-		"prev-id": "prev-id",
-		"  ":      "",
+		"/home/u/.openclaw/agents/main/sessions/abc.JSONL":                                "abc",
+		"/home/u/.openclaw/agents/main/sessions/abc.JSONL.reset.2026-07-20T09-00-00.000Z": "abc",
+		"abc.JSONL": "abc",
+		"prev-id":   "prev-id",
+		"  ":        "",
 	} {
 		if got := openclawParentSession(in); got != want {
 			t.Errorf("openclawParentSession(%q) = %q, want %q", in, got, want)
@@ -779,6 +782,42 @@ func TestOpenClawSpawnWindowReadsEachTranscriptOnce(t *testing.T) {
 	got, err := ParseOpenClawFile(filepath.Join(dir, "kid2.jsonl"))
 	if err != nil || len(got) != 1 || got[0].Parent != "mid" {
 		t.Errorf("kid2 after a later spawn result: %+v %v, want parent mid", got, err)
+	}
+}
+
+// Upper-case names are scanned for spawns like the lower-case ones: a
+// transcript and its compressed archive are read, a trajectory is not (#7114).
+func TestOpenClawScanDirIgnoresCase(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, id string) string {
+		p := filepath.Join(dir, name)
+		body := `{"type":"session","version":3,"id":"` + id + `","timestamp":"2026-07-20T08:00:00Z"}` + "\n"
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	write("live.JSONL", "live")
+	write("run.TRAJECTORY.jsonl", "run")
+	want := []string{"live"}
+	if _, err := exec.LookPath("zstd"); err == nil {
+		plain := write("old.JSONL.deleted.1788000002", "old")
+		if out, err := exec.CommandContext(t.Context(), "zstd", "-q", "--rm", plain, "-o", plain+".ZST").CombinedOutput(); err != nil {
+			t.Fatalf("zstd: %v: %s", err, out)
+		}
+		want = append(want, "old")
+	}
+
+	openclawSpawnCache.Lock()
+	scan, _ := openclawScanDir(dir)
+	openclawSpawnCache.Unlock()
+	got := make([]string, 0, len(scan))
+	for _, f := range scan {
+		got = append(got, f.id)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("scanned sessions = %q, want %q", got, want)
 	}
 }
 
