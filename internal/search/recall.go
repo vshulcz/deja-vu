@@ -146,6 +146,13 @@ func AutoRecallDigestShowing(ss []model.Session, budget int, terms []string, ask
 		if rem <= 0 {
 			break
 		}
+		needsNL := b.Len() > 0 && !strings.HasSuffix(b.String(), "\n")
+		if needsNL {
+			rem--
+			if rem <= 0 {
+				break
+			}
+		}
 		text := texts[i]
 		if len(shown) > 0 && shareBudget {
 			if firstNL := strings.IndexByte(text, '\n'); firstNL >= 0 && firstNL+1 < len(text) && rem < len(text) && rem < firstNL+24 {
@@ -174,6 +181,9 @@ func AutoRecallDigestShowing(ss []model.Session, budget int, terms []string, ask
 			break
 		}
 		shown = append(shown, sec.s)
+		if needsNL {
+			b.WriteByte('\n')
+		}
 		b.WriteString(cutText)
 	}
 	if len(shown) == 1 && shareBudget && b.Len() < len(texts[0]) && b.Len() < budget {

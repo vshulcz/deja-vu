@@ -469,6 +469,14 @@ func TestExternalMCPAndProjectPathAndToolInputCWD(t *testing.T) {
 	if !IsExternalMCPReadTool("mcp_fs_open") || !IsExternalMCPReadTool("mcp_fs_cat") {
 		t.Fatalf("IsExternalMCPReadTool missed _open/_cat suffixes")
 	}
+	for _, tool := range []string{
+		"mcp_code_locate", "mcp_code_search", "mcp_code_grep", "mcp_code_find",
+		"mcp_code_inspect", "mcp_code_list", "mcp_code_query", "mcp_code_analyze",
+	} {
+		if !IsExternalMCPReadTool(tool) {
+			t.Fatalf("IsExternalMCPReadTool(%q) = false, want true", tool)
+		}
+	}
 
 	tmp := t.TempDir()
 	home := filepath.Join(tmp, "home")

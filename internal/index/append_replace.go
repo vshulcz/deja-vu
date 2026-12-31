@@ -42,6 +42,11 @@ const appendPendingFile = "append.pending"
 // replacing pass writes the log again.
 const deadShareCompact = 4
 
+// Absolute dead-data caps prevent multi-gigabyte logs from retaining hundreds
+// of megabytes of tombstoned records before deadShareCompact trips.
+const maxInPlaceDeadBytes int64 = 64 << 20
+const maxInPlaceDeadRecords = 32768
+
 // appendReplacing turns the append off, for a test's control.
 var appendReplacing = true
 
@@ -56,7 +61,10 @@ var truncateRecordsFile = os.Truncate
 // appendsInPlace stages tmp from dir's files and reports whether the pass may
 // append to the log. False leaves tmp empty, and the pass writes the log anew.
 func appendsInPlace(dir, tmp string, old Manifest) bool {
-	if !appendReplacing || old.RecordsSize <= 0 || old.DeadBytes*deadShareCompact > old.RecordsSize {
+	if !appendReplacing || old.RecordsSize <= 0 ||
+		old.DeadBytes > maxInPlaceDeadBytes ||
+		len(old.DeadRecords) > maxInPlaceDeadRecords ||
+		old.DeadBytes*deadShareCompact > old.RecordsSize {
 		return false
 	}
 	if _, pErr := os.Stat(filepath.Join(dir, appendPendingFile)); pErr == nil || !os.IsNotExist(pErr) {

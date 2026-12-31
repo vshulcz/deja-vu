@@ -12,6 +12,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func extractTargetQueryWords(cwd, asked string) map[string]bool {
@@ -598,7 +599,7 @@ func rankedTouchedConsensusLine(dir, cwd string, ranked []model.Session, matched
 }
 
 func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.Session, matched, strong []int, seen, skip map[string]bool) (string, string) {
-	if dir == "" || cwd == "" || len(ranked) == 0 {
+	if dir == "" || cwd == "" || len(ranked) == 0 || safeScanRoot(cwd) == "" || sources.RepoRoot(cwd) == "" {
 		return "", ""
 	}
 	fi, err := os.Stat(cwd)
@@ -630,7 +631,7 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 		if s.Kind == "cron" || !pol.Allows(policy.ActivationAuto, s.Project) {
 			continue
 		}
-		if len(projNames) > 0 && s.Project != "" && !slices.Contains(projNames, s.Project) {
+		if len(projNames) > 0 && !slices.Contains(projNames, s.Project) {
 			continue
 		}
 		mCount, sCount := 0, 0
@@ -718,15 +719,24 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 	if len(cands) > 2 && cands[2].weight >= cands[0].weight*0.68 {
 		targets = append(targets, cands[2].rel)
 	}
-	line := formatLocalizedTargetsLine(dir, cwd, "files edited in related sessions: ", targets, skip)
+	line, extraToks := formatLocalizedTargetsLineForSeen(dir, cwd, "files edited in related sessions: ", targets, seen, skip)
 	if line == "" {
 		return "", ""
 	}
 	tok := "prompt:rc:" + shortHash(line)
-	if seen != nil && seen[tok] {
+	if seen != nil && (seen[tok] || hasAnySeen(seen, extraToks, "prompt:lt:")) {
 		return "", ""
 	}
 	return line, tok
+}
+
+func hasAnySeen(seen map[string]bool, toks []string, prefix string) bool {
+	for _, t := range toks {
+		if strings.HasPrefix(t, prefix) && seen[t] {
+			return true
+		}
+	}
+	return false
 }
 
 func allowTwoTermLeafMatch(qWords map[string]bool, touched []string, fileSessionDF map[string]int, byRel map[string]repoFileEntry, hubFileCap int) bool {
@@ -741,6 +751,9 @@ func allowTwoTermLeafMatch(qWords map[string]bool, touched []string, fileSession
 }
 
 func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model.Session, matched, strong []int, seen, skip map[string]bool, pol policy.Policy, fileSessionDF map[string]int, hubFileCap int) (string, string) {
+	if safeScanRoot(cwd) == "" || sources.RepoRoot(cwd) == "" {
+		return "", ""
+	}
 	projNames := hookProjectCandidates(dir, cwd)
 	qWords := extractTargetQueryWords(cwd, asked)
 	if asked != "" && len(qWords) == 0 && !hasNonASCIIHistoricalTerms(cwd, asked) {
@@ -808,12 +821,12 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 		}
 		checkedTouched++
 		touched0 = preferNonHubTargets(touched0, byRel, qWords, fileSessionDF, hubFileCap)
-		line := formatLocalizedTargetsLine(dir, cwd, "files edited in related session: ", touched0[:min(3, len(touched0))], skip)
+		line, extraToks := formatLocalizedTargetsLineForSeen(dir, cwd, "files edited in related session: ", touched0[:min(3, len(touched0))], seen, skip)
 		if line == "" {
 			continue
 		}
 		tok := "prompt:rc:" + shortHash(line)
-		if seen == nil || !seen[tok] {
+		if seen == nil || (!seen[tok] && !hasAnySeen(seen, extraToks, "prompt:lt:")) {
 			return line, tok
 		}
 	}
@@ -821,6 +834,11 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 }
 
 func resolveRepoTouchedTargetsMemo(cwd string, touched []string, memo *touchedPathMemo) []string {
+	cwdRepo := sources.RepoRoot(cwd)
+	if safeScanRoot(cwd) == "" || cwdRepo == "" {
+		return nil
+	}
+	cleanCWDRepo := filepath.Clean(cwdRepo)
 	var primary, tests []string
 	seen := map[string]bool{}
 	for _, raw := range touched {
@@ -854,6 +872,9 @@ func resolveRepoTouchedTargetsMemo(cwd string, touched []string, memo *touchedPa
 			continue
 		}
 		abs := filepath.Join(cwd, filepath.FromSlash(rel))
+		if fileRepo := sources.RepoRoot(filepath.Dir(abs)); fileRepo != "" && filepath.Clean(fileRepo) != cleanCWDRepo {
+			continue
+		}
 		var exists bool
 		if memo != nil {
 			if cached, ok := memo.exists[abs]; ok {
@@ -884,18 +905,60 @@ func resolveRepoTouchedTargetsMemo(cwd string, touched []string, memo *touchedPa
 	return tests
 }
 
+func localizedLineTokens(cwd, line string) []string {
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return nil
+	}
+	var toks []string
+	head := line
+	if i := strings.Index(line, " — "); i >= 0 {
+		head = line[:i]
+	}
+	toks = append(toks, "prompt:lt:"+shortHash(head))
+	if fact := dedupeFact(line); fact != line {
+		toks = append(toks, "tool:"+shortHash(fact))
+		if toolHasSubstantiveLabel(line) {
+			if _, targets, ok := strings.Cut(head, ": "); ok {
+				first := strings.TrimSpace(strings.Split(targets, ",")[0])
+				if first != "" {
+					toks = append(toks, fileDecisionSeenToken(normalizeFileGateKey(cwd, first), line))
+				}
+			}
+		}
+	}
+	return toks
+}
+
 func formatLocalizedTargetsLine(dir, cwd, prefix string, targets []string, skip map[string]bool) string {
+	line, _ := formatLocalizedTargetsLineForSeen(dir, cwd, prefix, targets, nil, skip)
+	return line
+}
+
+func formatLocalizedTargetsLineForSeen(dir, cwd, prefix string, targets []string, seen, skip map[string]bool) (string, []string) {
 	if len(targets) == 0 {
-		return ""
+		return "", nil
 	}
 	safePaths := make([]string, 0, len(targets))
 	for _, rel := range targets {
 		safePaths = append(safePaths, search.SafePath(rel))
 	}
 	head := prefix + strings.Join(safePaths, ", ")
+	ltTok := "prompt:lt:" + shortHash(head)
 	primary := targets[0]
 	inScope := scopedFileSessionsForPrompt(dir, cwd, primary, skip)
 	dec := turn0FileGuardrail(dir, cwd, primary, inScope, skip)
+	var toks []string
+	toks = append(toks, ltTok)
+	if dec != "" {
+		fileDecTok := fileDecisionSeenToken(normalizeFileGateKey(cwd, primary), dec)
+		toolTok := "tool:" + shortHash(dedupeFact(dec))
+		if seen != nil && (seen[fileDecTok] || seen[toolTok]) {
+			dec = ""
+		} else {
+			toks = append(toks, fileDecTok, toolTok)
+		}
+	}
 	var co string
 	if len(targets) == 1 {
 		co = fileHookCoChangeLineIn(cwd, primary, inScope)
@@ -906,12 +969,12 @@ func formatLocalizedTargetsLine(dir, cwd, prefix string, targets []string, skip 
 		ran = siblingTestLineFor(cwd, primary, fileSyms)
 	}
 	if dec == "" && co == "" && ran == "" {
-		return head
+		return head, toks
 	}
 	if assembled := assembleFileHookLine(head, dec, co, ran); assembled != "" {
-		return assembled
+		return assembled, toks
 	}
-	return head
+	return head, toks
 }
 
 func scopedFileSessionsForPrompt(dir, cwd, rel string, skip map[string]bool) []index.SessionMeta {

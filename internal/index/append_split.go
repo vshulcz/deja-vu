@@ -67,13 +67,13 @@ func dropTouched(changed, files, old map[string]FileState) map[string]bool {
 // to rest; prepareSplit checks every rest file against the append half before
 // either half writes (#6077).
 func splitAppendable(changed, old map[string]FileState, sessions map[string]SessionMeta) (appendable, rest map[string]FileState) {
-	// A shared store read in the same pass as the files beside it is how one
-	// session moves between them: a ZCode snapshot restored into the CLI
-	// database is read from the database alone only when both are read
-	// together (#4448). Such a batch stays whole.
+	// Keep files from a harness whose store DB is in the same batch together so
+	// sessions moving between a DB and its snapshot are read once (#4448), while
+	// unrelated appendable JSONL logs still take the incremental append path.
+	storeHarnesses := map[string]bool{}
 	for p := range changed {
-		if storeHarness(p) != "" {
-			return nil, changed
+		if h := storeHarness(p); h != "" {
+			storeHarnesses[h] = true
 		}
 	}
 	// A changed file that owns a row covering more than one transcript keeps
@@ -86,6 +86,10 @@ func splitAppendable(changed, old map[string]FileState, sessions map[string]Sess
 	}
 	appendable, rest = map[string]FileState{}, map[string]FileState{}
 	for p, f := range changed {
+		if storeHarness(p) != "" || storeHarnesses[harnessForPath(p)] {
+			rest[p] = f
+			continue
+		}
 		if _, known := old[p]; known && canAppendIncremental(map[string]FileState{p: f}, old) {
 			appendable[p] = f
 		} else {

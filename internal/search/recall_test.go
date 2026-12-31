@@ -1004,3 +1004,57 @@ func TestPickSnippetsAndScanMessagesPreferAssistantDecisionPivot(t *testing.T) {
 		t.Fatalf("expected edit/tool-output turns to have pivot=false, got %+v", got)
 	}
 }
+
+func TestAutoRecallDigestShowingSeparatesTruncatedSectionsWithNewline(t *testing.T) {
+	now := time.Now().UTC()
+	ss := []model.Session{
+		{
+			ID:      "trunc-1",
+			Project: "app-one",
+			Updated: now.Add(-2 * time.Hour),
+			Messages: []model.Message{
+				{Role: "user", Text: "check retry worker backoff config", Time: now.Add(-2 * time.Hour)},
+				{Role: "assistant", Text: "Retry worker backoff config " + strings.Repeat("detail ", 120), Time: now.Add(-time.Hour)},
+			},
+		},
+		{
+			ID:      "trunc-2",
+			Project: "app-two",
+			Updated: now.Add(-30 * time.Minute),
+			Messages: []model.Message{
+				{Role: "user", Text: "check retry worker backoff config", Time: now.Add(-30 * time.Minute)},
+				{Role: "assistant", Text: "Retry worker backoff config verified on standby.", Time: now.Add(-20 * time.Minute)},
+			},
+		},
+	}
+	got, shown := AutoRecallDigestShowing(ss, 750, []string{"retry", "worker", "backoff", "config"}, "retry worker backoff config")
+	if len(shown) != 2 {
+		t.Fatalf("expected 2 sessions shown, got %d:\n%s", len(shown), got)
+	}
+	if !strings.Contains(got, "\n- **app-two**") {
+		t.Fatalf("expected second section on its own line, got:\n%s", got)
+	}
+}
+
+func TestDensestLineSkipsQuotesDejaLines(t *testing.T) {
+	text := strings.Join([]string{
+		"recall radar: retry worker backoff config",
+		"Switched retry worker backoff config to exponential jitter.",
+		"Active constraints refresh: retry worker backoff config",
+		"Kept cap at 30s.",
+	}, "\n")
+	got, hits := densestLine(text, []string{"retry", "worker", "backoff", "config"})
+	if hits == 0 {
+		t.Fatal("expected non-zero hits from real engineering line")
+	}
+	if strings.Contains(got, "recall radar:") || strings.Contains(got, "Active constraints refresh") {
+		t.Fatalf("densestLine leaked quoted deja line: %q", got)
+	}
+	if !strings.Contains(got, "exponential jitter") || !strings.Contains(got, "Kept cap at 30s.") {
+		t.Fatalf("densestLine dropped real line/continuation: %q", got)
+	}
+	onlyEcho := "likely target: worker.go\nstanding decision in this project: retry worker backoff"
+	if gotEcho, echoHits := densestLine(onlyEcho, []string{"retry", "worker", "backoff"}); gotEcho != "" || echoHits != 0 {
+		t.Fatalf("expected empty result for echo-only text, got %q (%d)", gotEcho, echoHits)
+	}
+}

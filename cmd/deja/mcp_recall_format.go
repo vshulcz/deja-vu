@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -535,6 +536,11 @@ func quoteLoosenedQuery(q, tier string) string {
 	return q
 }
 
+const (
+	maxRelevanceVariantsPerKey = 8
+	maxRelevanceMatchTerms     = 64
+)
+
 // relevanceMatchTermsFor expands raw query terms with quote loosening, stem and
 // compound parts, matched query variants, and directory tokens for snippet weighting.
 func relevanceMatchTermsFor(q string, res index.SearchResult) []string {
@@ -547,11 +553,28 @@ func relevanceMatchTermsFor(q string, res index.SearchResult) []string {
 			out = append(out, t)
 		}
 	}
-	for _, vs := range res.Variants {
-		for _, v := range vs {
-			if v != "" && !seen[v] {
-				seen[v] = true
-				out = append(out, v)
+	if len(res.Variants) > 0 && len(out) < maxRelevanceMatchTerms {
+		for _, k := range slices.Sorted(maps.Keys(res.Variants)) {
+			vs := slices.Clone(res.Variants[k])
+			slices.SortFunc(vs, func(a, b string) int {
+				if len(a) != len(b) {
+					return len(a) - len(b)
+				}
+				return strings.Compare(a, b)
+			})
+			added := 0
+			for _, v := range vs {
+				if added >= maxRelevanceVariantsPerKey || len(out) >= maxRelevanceMatchTerms {
+					break
+				}
+				if v != "" && !seen[v] {
+					seen[v] = true
+					out = append(out, v)
+					added++
+				}
+			}
+			if len(out) >= maxRelevanceMatchTerms {
+				break
 			}
 		}
 	}

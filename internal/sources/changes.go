@@ -1,9 +1,14 @@
 package sources
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -72,65 +77,166 @@ func Changes(s model.Session) []Change {
 	return genericChanges(s)
 }
 
+const antigravityChangesMaxTailBytes = 32 << 20
+
 func antigravityChanges(file string) []Change {
-	var out []Change
-	seen := map[Change]bool{}
-	cwd := ""
-	_ = scanJSONLBytes(file, 0, func(line []byte) {
-		hasEdit := bytes.Contains(line, []byte(`"edit_file"`)) ||
-			bytes.Contains(line, []byte(`"write_file"`)) ||
-			bytes.Contains(line, []byte(`"write_to_file"`))
-		hasCwd := cwd == "" && (bytes.Contains(line, []byte(`"Cwd"`)) || bytes.Contains(line, []byte(`"cwd"`)))
-		if !hasEdit && !hasCwd {
-			return
+	f, err := os.Open(file)
+	if err != nil && filepath.Base(file) == "transcript.jsonl" {
+		full := filepath.Join(filepath.Dir(file), "transcript_full.jsonl")
+		if f2, err2 := os.Open(full); err2 == nil {
+			f = f2
+			file = full
+			err = nil
 		}
-		var v struct {
-			Source    string `json:"source"`
-			Type      string `json:"type"`
-			ToolCalls []any  `json:"tool_calls"`
-		}
-		if json.Unmarshal(line, &v) != nil || v.Source != "MODEL" || v.Type != "PLANNER_RESPONSE" {
-			return
-		}
-		for _, raw := range v.ToolCalls {
-			call, _ := raw.(map[string]any)
-			args, _ := call["args"].(map[string]any)
-			if cwd == "" {
-				if c := firstNonEmpty(antigravityArg(args, "Cwd"), antigravityArg(args, "cwd")); c != "" {
-					cwd = c
-				}
-			}
-			p := antigravityArgPath(firstNonEmpty(antigravityArg(args, "TargetFile"), antigravityArg(args, "Path")))
-			if p == "" || strings.ContainsAny(p, "\n\r") {
-				continue
-			}
-			var ch Change
-			switch str(call["name"]) {
-			case "edit_file":
-				ch = Change{Path: p, Old: antigravityArg(args, "Target"), New: antigravityArg(args, "Replacement")}
-			case "write_file":
-				ch = Change{Path: p, New: antigravityArg(args, "Content"), Created: true}
-			case "write_to_file":
-				ch = Change{Path: p, New: antigravityArg(args, "CodeContent"), Created: true}
-			default:
-				continue
-			}
-			if !seen[ch] {
-				seen[ch] = true
-				out = append(out, ch)
-			}
-		}
-	})
-	if len(out) == 0 {
+	}
+	if err != nil {
 		return nil
 	}
-	if cwd == "" {
-		cwd = commonDir(out)
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() {
+		return nil
 	}
-	for i := range out {
-		out[i].Path = relTo(cwd, out[i].Path)
+	trimmedTail := false
+	if fi.Size() > antigravityChangesMaxTailBytes {
+		if _, serr := f.Seek(fi.Size()-antigravityChangesMaxTailBytes, io.SeekStart); serr != nil {
+			return nil
+		}
+		trimmedTail = true
 	}
-	return out
+	r := jsonlReader()
+	r.Reset(f)
+	defer func() {
+		r.Reset(nil)
+		jsonlReaders.Put(r)
+	}()
+	if trimmedTail {
+		for {
+			_, serr := r.ReadSlice('\n')
+			if !errors.Is(serr, bufio.ErrBufferFull) {
+				if serr != nil {
+					return nil
+				}
+				break
+			}
+		}
+	}
+	var fullLog *antigravityFullLog
+	defer func() {
+		fullLog.Close()
+	}()
+	type editWithCwd struct {
+		ch  Change
+		cwd string
+	}
+	var entries []editWithCwd
+	var cwds []string
+	cwd := ""
+	for {
+		res, rerr := readJSONLine(r)
+		var m map[string]any
+		if res.long {
+			if res.ok {
+				m = res.m
+			}
+		} else if len(res.raw) > 0 {
+			raw := res.raw
+			hasEdit := bytes.Contains(raw, []byte(`"edit_file"`)) ||
+				bytes.Contains(raw, []byte(`"write_file"`)) ||
+				bytes.Contains(raw, []byte(`"write_to_file"`))
+			hasCwd := bytes.Contains(raw, []byte(`"Cwd"`)) || bytes.Contains(raw, []byte(`"cwd"`))
+			hasTrunc := bytes.Contains(raw, []byte(`"truncated_fields"`)) && bytes.Contains(raw, []byte(`"tool_calls"`))
+			if hasEdit || hasCwd || hasTrunc {
+				if decoded, ok, _ := decodeJSONObjectLine(raw); ok {
+					m = decoded
+				}
+			}
+		}
+		if m != nil && str(m["source"]) == "MODEL" && str(m["type"]) == "PLANNER_RESPONSE" {
+			if slices.Contains(antigravityHydrateFields(m), "tool_calls") {
+				if fullLog == nil {
+					fullLog = newAntigravityFullLog(file)
+				}
+				fullLog.hydrate(m)
+			}
+			toolCalls, _ := m["tool_calls"].([]any)
+			for _, raw := range toolCalls {
+				call, _ := raw.(map[string]any)
+				args, _ := call["args"].(map[string]any)
+				if c := firstNonEmpty(antigravityArg(args, "Cwd"), antigravityArg(args, "cwd")); c != "" {
+					cwd = c
+					if !slices.Contains(cwds, c) {
+						cwds = append(cwds, c)
+					}
+				}
+				if args["ArtifactMetadata"] != nil {
+					continue
+				}
+				p := antigravityArgPath(firstNonEmpty(antigravityArg(args, "TargetFile"), antigravityArg(args, "Path")))
+				if p == "" || strings.ContainsAny(p, "\n\r") {
+					continue
+				}
+				var ch Change
+				switch str(call["name"]) {
+				case "edit_file":
+					ch = Change{Path: p, Old: antigravityArg(args, "Target"), New: antigravityArg(args, "Replacement")}
+				case "write_file":
+					ch = Change{Path: p, New: antigravityArg(args, "Content"), Created: true}
+				case "write_to_file":
+					ch = Change{Path: p, New: antigravityArg(args, "CodeContent"), Created: true}
+				default:
+					continue
+				}
+				entries = append(entries, editWithCwd{ch: ch, cwd: cwd})
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	bestRel := func(preferred, p string) string {
+		if preferred != "" {
+			if r := relTo(preferred, p); r != p && !absPath(r) && r != ".." && !strings.HasPrefix(r, "../") {
+				return r
+			}
+		}
+		bestRoot := ""
+		bestOut := p
+		for _, c := range cwds {
+			r := relTo(c, p)
+			if r == p || absPath(r) || r == ".." || strings.HasPrefix(r, "../") {
+				continue
+			}
+			if len(c) > len(bestRoot) {
+				bestRoot = c
+				bestOut = r
+			}
+		}
+		return bestOut
+	}
+	rawChanges := make([]Change, len(entries))
+	for i, e := range entries {
+		rawChanges[i] = e.ch
+	}
+	fallbackCwd := commonDir(rawChanges)
+	out := make([]Change, 0, len(entries))
+	seen := map[Change]bool{}
+	for _, e := range entries {
+		ch := e.ch
+		rel := bestRel(e.cwd, ch.Path)
+		if rel == ch.Path && fallbackCwd != "" {
+			rel = relTo(fallbackCwd, ch.Path)
+		}
+		ch.Path = rel
+		if !seen[ch] {
+			seen[ch] = true
+			out = append(out, ch)
+		}
+	}
+	return finalizeSessionPaths(out)
 }
 
 type claudeMsgPart struct {

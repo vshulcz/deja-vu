@@ -353,10 +353,23 @@ func tryLockDirFor(dir string, patience time.Duration) (func(), bool, error) {
 	}
 }
 
+func (k *freshKeeper) kickCheck() {
+	select {
+	case k.kick <- struct{}{}:
+	default:
+	}
+}
+
 // servable reads the manifest of an index that can answer as it is.
 func servable(dir string) (Manifest, bool) {
 	m, err := readManifestCached(dir)
-	return m, err == nil && m.Scope == "" && recordsIntact(dir, m) && !mustRebuildBeforeAnswering(m, version)
+	if err != nil || m.Scope != "" || mustRebuildBeforeAnswering(m, version) {
+		return m, false
+	}
+	if recordsIntact(dir, m) {
+		return m, true
+	}
+	return m, RebuildInProgress(dir) && recordsReadable(dir, m)
 }
 
 // keptFresh returns the keeper for dir, or nil when queries on it must walk.

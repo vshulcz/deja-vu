@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -14,8 +15,10 @@ import (
 )
 
 const (
-	statsCacheFile    = "stats-cache.gob"
-	statsCacheVersion = 4
+	statsCacheFile       = "stats-cache.gob"
+	statsCacheVersion    = 4
+	statsCacheLoadBatch  = 512
+	statsCacheMaxRetries = 3
 )
 
 type statsCacheEntry struct {
@@ -58,28 +61,62 @@ func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]index.Sessi
 		}
 	}
 
-	var needKeys []string
-	for k, stamp := range sm.Stamps {
-		entry, ok := entries[k]
-		if !ok || entry.Stamp != stamp {
-			needKeys = append(needKeys, k)
-		}
-	}
-
-	if len(needKeys) > 0 {
-		loaded, spans, loadErr := sm.LoadSessions(needKeys)
-		if loadErr != nil {
-			return nil, nil, loadErr
-		}
-		for _, s := range loaded {
-			key := s.Key()
-			entry := statsCacheEntry{Stamp: sm.Stamps[key], SessionSpans: spans[key], Empty: len(s.Messages) == 0}
-			if !entry.Empty {
-				entry.Summary = stats.SummarizeSession(s)
+	baseLog := sm.StatsLog
+	for attempt := 0; ; attempt++ {
+		var needKeys []string
+		for k, stamp := range sm.Stamps {
+			entry, ok := entries[k]
+			if !ok || entry.Stamp != stamp {
+				needKeys = append(needKeys, k)
 			}
-			entries[key] = entry
 		}
-		dirty = true
+		if len(needKeys) == 0 {
+			break
+		}
+		slices.Sort(needKeys)
+		changed := false
+		for i := 0; i < len(needKeys); i += statsCacheLoadBatch {
+			batch := needKeys[i:min(i+statsCacheLoadBatch, len(needKeys))]
+			loaded, spans, loadErr := sm.LoadSessions(batch)
+			if loadErr != nil {
+				if errors.Is(loadErr, index.ErrStatsChanged) && attempt < statsCacheMaxRetries {
+					nextSM, smErr := index.ReadStatsManifest(dir)
+					if smErr != nil {
+						return nil, nil, smErr
+					}
+					if appKeys, ok := nextSM.AppendedKeys(baseLog); ok {
+						for _, key := range appKeys {
+							delete(entries, key)
+						}
+					} else {
+						entries = make(map[string]statsCacheEntry, len(nextSM.Sessions))
+					}
+					for k := range entries {
+						if _, ok := nextSM.Sessions[k]; !ok {
+							delete(entries, k)
+						}
+					}
+					sm = nextSM
+					baseLog = sm.StatsLog
+					dirty = true
+					changed = true
+					break
+				}
+				return nil, nil, loadErr
+			}
+			for _, s := range loaded {
+				key := s.Key()
+				entry := statsCacheEntry{Stamp: sm.Stamps[key], SessionSpans: spans[key], Empty: len(s.Messages) == 0}
+				if !entry.Empty {
+					entry.Summary = stats.SummarizeSession(s)
+				}
+				entries[key] = entry
+			}
+			dirty = true
+		}
+		if !changed {
+			break
+		}
 	}
 
 	if dirty {

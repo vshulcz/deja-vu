@@ -741,7 +741,7 @@ func IsExternalMCPSearchReplaceTool(name string) bool {
 
 // IsExternalMCPReadTool reports whether name is a non-deja MCP file-read tool.
 func IsExternalMCPReadTool(name string) bool {
-	return IsExternalMCPToolWithSuffix(name, "_read", "_read_file", "_view_file", "_open", "_open_file", "_cat", "_get_file")
+	return IsExternalMCPToolWithSuffix(name, "_read", "_read_file", "_view_file", "_open", "_open_file", "_cat", "_get_file", "_locate", "_search", "_grep", "_find", "_inspect", "_list", "_query", "_analyze")
 }
 
 // IsCommandTool reports whether name invokes a shell or command runner tool.

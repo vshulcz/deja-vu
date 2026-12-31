@@ -301,18 +301,25 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 	if len(matchedFiles) > 3 {
 		matchedFiles = matchedFiles[:3]
 	}
-	line := formatLocalizedTargetsLine(dir, cwd, "likely target: ", matchedFiles, skip)
+	line, extraToks := formatLocalizedTargetsLineForSeen(dir, cwd, "likely target: ", matchedFiles, seen, skip)
 	if line == "" {
 		return "", nil
 	}
 	pTok := "prompt:loc:" + shortHash(line)
 	toks := []string{pTok}
+	var ltTok string
+	for _, et := range extraToks {
+		toks = append(toks, et)
+		if strings.HasPrefix(et, "prompt:lt:") {
+			ltTok = et
+		}
+	}
 	var tTok string
 	if fact := dedupeFact(line); fact != line {
 		tTok = "tool:" + shortHash(fact)
 		toks = append(toks, tTok)
 	}
-	if seen != nil && (seen[pTok] || (tTok != "" && seen[tTok])) {
+	if seen != nil && (seen[pTok] || (tTok != "" && seen[tTok]) || (ltTok != "" && seen[ltTok])) {
 		return "", nil
 	}
 	return line, toks

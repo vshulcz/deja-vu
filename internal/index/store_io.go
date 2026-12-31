@@ -663,8 +663,16 @@ func eachRecordForKeysInRolesWindowedHeadTail(path string, t *recordTables, want
 	if ok, err := eachRecordForKeysByOffsetsHeadTail(f, filepath.Dir(path), t, want, roles, matchedByKey, head, tail, fn); ok || err != nil {
 		return err
 	}
-	return walkRecordsForKeys(bufio.NewReaderSize(f, 1024*1024), 0, t, want, roles, fn)
+	var fileSize int64
+	if fi, stErr := f.Stat(); stErr == nil {
+		fileSize = fi.Size()
+	}
+	return walkOffsetRecordsForKeysFile(f, fileSize, bufio.NewReaderSize(f, 1024*1024), 0, t, want, roles, func(_ int64, rec Record) {
+		fn(rec)
+	})
 }
+
+const stubReadPrefix = 512
 
 // walkRecordsForKeys is the walk eachRecordForKeysInRoles does without a
 // table, from wherever r stands, which is offset from, to the end of the log.
@@ -675,6 +683,10 @@ func walkRecordsForKeys(r *bufio.Reader, from int64, t *recordTables, want, role
 }
 
 func walkOffsetRecordsForKeys(r *bufio.Reader, from int64, t *recordTables, want, roles map[string]bool, fn func(int64, Record)) error {
+	return walkOffsetRecordsForKeysFile(nil, 0, r, from, t, want, roles, fn)
+}
+
+func walkOffsetRecordsForKeysFile(f *os.File, fileSize int64, r *bufio.Reader, from int64, t *recordTables, want, roles map[string]bool, fn func(int64, Record)) error {
 	var hdr [4]byte
 	var buf []byte
 	dead := t.deadFrom(from)
@@ -737,6 +749,57 @@ func walkOffsetRecordsForKeys(r *bufio.Reader, from int64, t *recordTables, want
 				fn(at, Record{Key: t.lookup(kid), Role: stubRole})
 			}
 			continue
+		}
+		if stubTool && (recRole == roleToolOutput || recRole == "tool") {
+			if rc, rcErr := t.cipherOrInit(); rcErr == nil && rc == nil && int(n) > stubReadPrefix {
+				if cap(buf) < stubReadPrefix {
+					buf = make([]byte, stubReadPrefix)
+				}
+				headBuf := buf[:stubReadPrefix]
+				if _, err := io.ReadFull(r, headBuf); err != nil {
+					if err == io.EOF || err == io.ErrUnexpectedEOF {
+						return nil
+					}
+					return err
+				}
+				rec, derr := decodeRecordStubRole(headBuf, t)
+				if derr == nil {
+					rem := int64(n) - stubReadPrefix
+					if f != nil && fileSize > 0 && off <= fileSize && rem > int64(r.Buffered()) {
+						if _, serr := f.Seek(off, io.SeekStart); serr == nil {
+							r.Reset(f)
+							fn(at, rec)
+							continue
+						}
+					}
+					if _, serr := r.Discard(int(rem)); serr != nil {
+						if serr == io.EOF || errors.Is(serr, io.ErrUnexpectedEOF) {
+							return nil
+						}
+						return serr
+					}
+					fn(at, rec)
+					continue
+				}
+				if cap(buf) < int(n) {
+					grown := make([]byte, n)
+					copy(grown, headBuf)
+					buf = grown
+				}
+				b := buf[:n]
+				if _, err := io.ReadFull(r, b[stubReadPrefix:]); err != nil {
+					if err == io.EOF || err == io.ErrUnexpectedEOF {
+						return nil
+					}
+					return err
+				}
+				rec, derr = decodeRecordStubRole(b, t)
+				if derr != nil {
+					return fmt.Errorf("%w: %w", errCorruptIndex, derr)
+				}
+				fn(at, rec)
+				continue
+			}
 		}
 		if cap(buf) < int(n) {
 			buf = make([]byte, n)

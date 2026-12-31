@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -49,6 +50,7 @@ type mcpClientSession struct {
 	disclaimerDir       string
 	disclaimerShown     bool
 	ruleDisclaimerShown bool
+	invariantsSeen      map[string]bool
 }
 
 func newMCPClientSession(connID string) *mcpClientSession {
@@ -76,6 +78,7 @@ func (s *mcpClientSession) claimCompactDisclaimer(dir string, hasRule bool) bool
 		root.disclaimerDir = dir
 		root.disclaimerShown = false
 		root.ruleDisclaimerShown = false
+		root.invariantsSeen = nil
 	}
 	if hasRule {
 		if root.ruleDisclaimerShown {
@@ -90,6 +93,30 @@ func (s *mcpClientSession) claimCompactDisclaimer(dir string, hasRule bool) bool
 	}
 	root.disclaimerShown = true
 	return false
+}
+
+func (s *mcpClientSession) claimInvariantsBlock(dir, block string) bool {
+	root := s.rootSession()
+	if root == nil || dir == "" || block == "" {
+		return true
+	}
+	key := hookengine.ShortHash(block)
+	root.mu.Lock()
+	defer root.mu.Unlock()
+	if root.disclaimerDir != dir {
+		root.disclaimerDir = dir
+		root.disclaimerShown = false
+		root.ruleDisclaimerShown = false
+		root.invariantsSeen = nil
+	}
+	if root.invariantsSeen == nil {
+		root.invariantsSeen = make(map[string]bool)
+	}
+	if root.invariantsSeen[key] {
+		return false
+	}
+	root.invariantsSeen[key] = true
+	return true
 }
 
 func (s *mcpClientSession) connIDValue() string {

@@ -607,7 +607,9 @@ func eachRecordForKeysByOffsetsHeadTail(f *os.File, dir string, t *recordTables,
 	if _, err := f.Seek(ro.covered, io.SeekStart); err != nil {
 		return true, err
 	}
-	return true, walkRecordsForKeys(bufio.NewReaderSize(f, 256*1024), ro.covered, t, want, roles, fn)
+	return true, walkOffsetRecordsForKeysFile(f, ro.logSize, bufio.NewReaderSize(f, 256*1024), ro.covered, t, want, roles, func(_ int64, rec Record) {
+		fn(rec)
+	})
 }
 
 func windowedKeyOffsets(all, matched []int64) []int64 {

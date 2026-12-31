@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -141,10 +142,7 @@ func runHookAntigravity(dir string, stdin io.Reader, stdout io.Writer) error {
 	if block != "" {
 		steps = append(steps, antigravityInjectStep{EphemeralMessage: block})
 	}
-	steps = coalesceAntigravitySteps(steps)
-	if len(steps) > 0 {
-		markSessionDisclaimerShown(dir, input.ConversationID, steps[0].EphemeralMessage)
-	}
+	steps = coalesceAntigravityStepsForSession(dir, input.ConversationID, steps)
 	return writeAntigravitySteps(stdout, steps)
 }
 
@@ -212,14 +210,7 @@ func appendAntigravitySuccessSteps(steps []antigravityInjectStep, failedOut, dir
 }
 
 func finalizeMidTurnAntigravitySteps(dir, conversationID, recovery string, steps []antigravityInjectStep) []antigravityInjectStep {
-	if recovery == "" {
-		return coalesceAntigravityStepsForSession(dir, conversationID, steps)
-	}
-	steps = coalesceAntigravitySteps(steps)
-	if len(steps) > 0 {
-		markSessionDisclaimerShown(dir, conversationID, steps[0].EphemeralMessage)
-	}
-	return steps
+	return coalesceAntigravityStepsForSession(dir, conversationID, steps)
 }
 
 func writeAntigravitySteps(stdout io.Writer, steps []antigravityInjectStep) error {
@@ -276,13 +267,30 @@ func antigravitySubagentIDs(transcriptPath string) []string {
 	if transcriptPath == "" {
 		return nil
 	}
+	const maxTailBytes = 16 << 20
 	fi, err := os.Stat(transcriptPath)
-	if err != nil || fi.Size() > 16<<20 {
-		return nil
-	}
-	data, err := os.ReadFile(transcriptPath)
 	if err != nil {
 		return nil
+	}
+	var data []byte
+	if fi.Size() <= maxTailBytes {
+		data, err = os.ReadFile(transcriptPath)
+		if err != nil {
+			return nil
+		}
+	} else {
+		f, oerr := os.Open(transcriptPath)
+		if oerr != nil {
+			return nil
+		}
+		defer func() { _ = f.Close() }()
+		if _, serr := f.Seek(fi.Size()-maxTailBytes, io.SeekStart); serr != nil {
+			return nil
+		}
+		data, err = io.ReadAll(io.LimitReader(f, maxTailBytes))
+		if err != nil {
+			return nil
+		}
 	}
 	var set = map[string]bool{}
 	s := string(data)
@@ -351,7 +359,7 @@ func antigravityThrashFile(workspace string, steps []transcriptStep) (string, in
 				continue
 			}
 			for _, p := range antigravityCallPaths(args) {
-				if cp := coordCanonicalPath(workspace, p); cp != "" {
+				if cp := coordCanonicalPath(workspace, p); cp != "" && !isThrashExcludedPath(workspace, cp) {
 					counts[cp]++
 					if counts[cp] > bestCount {
 						bestCount = counts[cp]
@@ -379,7 +387,7 @@ func antigravityRecoveryOrRefreshStep(dir, projectWorkspace, conversationID, tra
 	refresh, toks := maybeMidSessionRefreshTokensForPrompt(dir, projectWorkspace, conversationID, transcriptPath, currentCoordFailStreak(dir, conversationID, projectWorkspace), currentPrompt)
 	if refresh == "" {
 		if file, count := antigravityThrashFile(projectWorkspace, tailSteps); count >= midSessionThrashThreshold {
-			tok := fmt.Sprintf("midrefresh:thrash:%s:%d", shortHash(file), count/midSessionThrashThreshold)
+			tok := "midrefresh:thrash:" + shortHash(strings.ToLower(filepath.ToSlash(filepath.Clean(file))))
 			if !loadSeen(dir).injected(conversationID)[tok] {
 				refresh = midSessionThrashLine(dir, conversationID, projectWorkspace, transcriptPath, coordDisplayPath(projectWorkspace, file), count)
 				if refresh != "" {
@@ -392,7 +400,7 @@ func antigravityRecoveryOrRefreshStep(dir, projectWorkspace, conversationID, tra
 		return antigravityInjectStep{}, false
 	}
 	rememberInjectedIDs(dir, conversationID, toks...)
-	return antigravityInjectStep{EphemeralMessage: frameRecall(refresh)}, true
+	return antigravityInjectStep{EphemeralMessage: sealRecallForSession(dir, conversationID, refresh)}, true
 }
 
 const antigravityLead = "The sessions below are from this project's recent history. If any is relevant to what the user asks next, call the deja tool in \"context\" mode (or recall_context) with the session id printed beside it — an id is exact, a phrase is a guess — to pull the full details before acting. \nIf one of these helps, open your reply with that one line and nothing more about it: déjà vu: <what it said> — reusing it (deja:<session id>). If none helps, say nothing about them.\n"
