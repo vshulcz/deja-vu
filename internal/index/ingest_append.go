@@ -318,6 +318,7 @@ func refreshAppendedSidecars(dir string, m Manifest, appended []model.Session, r
 		buildCommandFailsFromIndex(dir, readCommandFailState(dir), maps.Clone(rowMoved))
 		buildCommandTables(dir, dir, m, len(m.DeadRecords), maps.Clone(rowMoved))
 	}
+	_ = ensureTeamIndexLocked(dir, false)
 }
 
 // readAppended reads what p holds past the last pass, or whole when the index

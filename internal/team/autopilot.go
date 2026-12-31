@@ -106,12 +106,52 @@ func autopilotSessionTS(s model.Session) string {
 
 func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef, errorLineFn func(string) string) (fixes []Event, unresolvedErr string, unresolvedFiles []FileRef, unresolvedCmds []string) {
 	n := len(s.Messages)
+	errLines := make([]string, n)
+	for idx := range n {
+		if !isAutopilotUserRole(s.Messages[idx].Role) {
+			errLines[idx] = detectAutopilotErrorLine(s.Messages[idx].Text, errorLineFn)
+		}
+	}
+	// hasLaterPass does not depend on the error string, so it is true iff k < lastPassIdx.
+	lastPassIdx := -1
+	for m := n - 1; m >= 0; m-- {
+		if isAutopilotUserRole(s.Messages[m].Role) {
+			continue
+		}
+		if s.Messages[m].Role == model.RoleCommand && !hasNextToolErrorCached(s.Messages, errLines, m) {
+			lastPassIdx = m
+			break
+		}
+		if errLines[m] == "" && reSuccessCue.MatchString(s.Messages[m].Text) {
+			lastPassIdx = m
+			break
+		}
+	}
+	type indexedErrLine struct {
+		idx  int
+		line string
+	}
+	var tailErrs []indexedErrLine
+	for k := max(0, lastPassIdx); k < n; k++ {
+		if !isAutopilotUserRole(s.Messages[k].Role) && errLines[k] != "" {
+			tailErrs = append(tailErrs, indexedErrLine{idx: k, line: errLines[k]})
+		}
+	}
+	var statCache map[string]bool
+	if repoRoot != "" {
+		statCache = make(map[string]bool)
+	}
+	filePaths := make([][]FileRef, n)
+	filePathsDone := make([]bool, n)
+	inlinePaths := make([][]FileRef, n)
+	inlinePathsDone := make([]bool, n)
+
 	for i := range n {
 		msg := s.Messages[i]
 		if isAutopilotUserRole(msg.Role) {
 			continue
 		}
-		errLine := detectAutopilotErrorLine(msg.Text, errorLineFn)
+		errLine := errLines[i]
 		if errLine == "" {
 			continue
 		}
@@ -136,10 +176,14 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 				continue
 			}
 			if isFileActivityRole(m2.Role) {
-				edited = appendUniqueFileRefs(edited, extractPathsFromText(m2.Text, repoRoot)...)
+				if !filePathsDone[j] {
+					filePaths[j] = extractPathsFromText(m2.Text, repoRoot)
+					filePathsDone[j] = true
+				}
+				edited = appendUniqueFileRefs(edited, filePaths[j]...)
 				continue
 			}
-			laterErr := detectAutopilotErrorLine(m2.Text, errorLineFn)
+			laterErr := errLines[j]
 			if m2.Role == model.RoleCommand {
 				cmd := cleanSingleCommand(m2.Text)
 				if laterErr != "" {
@@ -150,7 +194,7 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 				}
 				if cmd != "" {
 					verifyCmd = cmd
-					if !hasNextToolError(s.Messages, j, errorLineFn) {
+					if !hasNextToolErrorCached(s.Messages, errLines, j) {
 						resolved = true
 						recurredAfter = false
 					}
@@ -173,29 +217,27 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 				if fixNote == "" {
 					fixNote = cleanTechnicalSentence(m2.Text)
 				}
-				edited = appendUniqueFileRefs(edited, extractInlineRepoPaths(m2.Text, repoRoot)...)
+				if !inlinePathsDone[j] {
+					inlinePaths[j] = extractInlineRepoPathsCached(m2.Text, repoRoot, statCache)
+					inlinePathsDone[j] = true
+				}
+				edited = appendUniqueFileRefs(edited, inlinePaths[j]...)
 			}
 		}
 
 		// Confirm the same error did not come back unresolved later in the session.
 		if resolved && !recurredAfter {
-			for k := limit; k < n; k++ {
-				mk := s.Messages[k]
-				if isAutopilotUserRole(mk.Role) {
-					continue
-				}
-				if le := detectAutopilotErrorLine(mk.Text, errorLineFn); le != "" && sameErrorStem(errLine, le) {
-					if !hasLaterPass(s.Messages, k, errorLineFn) {
-						resolved = false
-						break
-					}
+			for _, te := range tailErrs {
+				if te.idx >= limit && sameErrorStem(errLine, te.line) {
+					resolved = false
+					break
 				}
 			}
 		}
 
 		files := edited
 		if len(files) == 0 {
-			files = appendUniqueFileRefs(nil, extractInlineRepoPaths(errLine, repoRoot)...)
+			files = appendUniqueFileRefs(nil, extractInlineRepoPathsCached(errLine, repoRoot, statCache)...)
 		}
 		if len(files) == 0 && len(repoFiles) > 0 {
 			files = repoFiles[:min(len(repoFiles), 3)]
@@ -477,6 +519,21 @@ func hasNextToolError(msgs []model.Message, cmdIdx int, errorLineFn func(string)
 	return false
 }
 
+func hasNextToolErrorCached(msgs []model.Message, errLines []string, cmdIdx int) bool {
+	for k := cmdIdx + 1; k < len(msgs) && k <= cmdIdx+2; k++ {
+		if isAutopilotUserRole(msgs[k].Role) {
+			continue
+		}
+		if msgs[k].Role == model.RoleCommand {
+			return false
+		}
+		if errLines[k] != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func hasLaterPass(msgs []model.Message, start int, errorLineFn func(string) string) bool {
 	for k := start + 1; k < len(msgs); k++ {
 		if isAutopilotUserRole(msgs[k].Role) {
@@ -522,10 +579,14 @@ func extractPathsFromText(text, repoRoot string) []FileRef {
 }
 
 func extractInlineRepoPaths(text, repoRoot string) []FileRef {
+	return extractInlineRepoPathsCached(text, repoRoot, nil)
+}
+
+func extractInlineRepoPathsCached(text, repoRoot string, statCache map[string]bool) []FileRef {
 	var out []FileRef
 	for _, m := range reRepoToken.FindAllString(text, -1) {
 		for _, f := range normalizeRepoFileRef(m, repoRoot) {
-			if isLikelyInlineRepoFile(f.Path, repoRoot) {
+			if isLikelyInlineRepoFileCached(f.Path, repoRoot, statCache) {
 				out = appendUniqueFileRefs(out, f)
 			}
 		}
@@ -533,17 +594,33 @@ func extractInlineRepoPaths(text, repoRoot string) []FileRef {
 	return out
 }
 
-func isLikelyInlineRepoFile(slash, repoRoot string) bool {
+func isLikelyInlineRepoFileCached(slash, repoRoot string, statCache map[string]bool) bool {
 	if repoRoot != "" {
+		if statCache != nil {
+			if ok, cached := statCache[slash]; cached {
+				return ok
+			}
+		}
 		if info, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(slash))); err == nil {
-			return !info.IsDir()
+			ok := !info.IsDir()
+			if statCache != nil {
+				statCache[slash] = ok
+			}
+			return ok
 		}
 	}
 	firstSeg, _, _ := strings.Cut(slash, "/")
 	if strings.Contains(firstSeg, ".") && !strings.HasPrefix(firstSeg, ".") {
+		if repoRoot != "" && statCache != nil {
+			statCache[slash] = false
+		}
 		return false
 	}
-	return filepath.Ext(slash) != ""
+	ok := filepath.Ext(slash) != ""
+	if repoRoot != "" && statCache != nil {
+		statCache[slash] = ok
+	}
+	return ok
 }
 
 func relWithinRoot(root, target string) (string, bool) {

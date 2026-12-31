@@ -226,7 +226,7 @@ func rememberTeamCard(dir, cwd, text, projectOverride, kindRaw, topicRaw, bodyRa
 		_ = team.BindRepoToTeam(ctx, entry.ID, actualGitRoot)
 	}
 	if !res.Queued {
-		if err := index.EnsureTeamIndex(dir, true); err != nil {
+		if err := index.EnsureTeamIndexNoWait(dir, true); err != nil {
 			return team.WriteResult{}, nil, err
 		}
 	}
