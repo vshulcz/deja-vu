@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -104,7 +103,7 @@ func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]index.Sessi
 		if !ok {
 			continue
 		}
-		if entry.Spans > 0 {
+		if entry.Spans > 0 && policyAllowsProject(pol, policy.ActivationSearch, meta.Project) {
 			visibleSpans[k] = entry.SessionSpans
 		}
 		if !entry.Empty {
@@ -136,7 +135,7 @@ func aggregateCachedSpans(visible map[string]index.SessionSpans, filterKeys map[
 	return spans, len(seen)
 }
 
-func buildStatsReportFromSummaries(ss []stats.SessionSummary, a statsArgs) (stats.Report, []stats.SessionSummary) {
+func buildStatsReportFromSummaries(ss []stats.SessionSummary, a statsArgs) (stats.Report, []stats.SessionSummary, []stats.SessionSummary) {
 	pol := policy.Load()
 	kept := make([]stats.SessionSummary, 0, len(ss))
 	var withheld []stats.SessionSummary
@@ -152,7 +151,7 @@ func buildStatsReportFromSummaries(ss []stats.SessionSummary, a statsArgs) (stat
 		fmt.Fprintln(os.Stderr, note)
 	}
 	filtered := stats.FilterSummaries(kept, a.options)
-	report := stats.BuildFromSummaries(filtered, time.Now())
+	report := stats.BuildFromSummaries(filtered, a.options.Clock())
 	for _, s := range filtered {
 		if !model.IsImportedProject(s.Project) && transcriptGone(model.Session{
 			ID:      s.ID,
@@ -164,7 +163,7 @@ func buildStatsReportFromSummaries(ss []stats.SessionSummary, a statsArgs) (stat
 	}
 	report.PolicyWithheld = policyHidden
 	report.EmptiedByPolicy = report.TotalSessions == 0 && policyHidden > 0
-	return report, kept
+	return report, kept, filtered
 }
 
 func sshSyncTipSummaries(dir string, ss []stats.SessionSummary) string {

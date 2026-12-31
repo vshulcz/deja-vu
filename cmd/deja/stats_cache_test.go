@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -86,7 +87,7 @@ func TestStatsCacheParityPolicyAndAppend(t *testing.T) {
 		t.Fatalf("oracle SearchWithRecovery: %v", err)
 	}
 	argsAll := statsArgs{}
-	oracleReport, oracleKept := buildStatsReport(oracleSessions, argsAll, true)
+	oracleReport, oracleKept, _ := buildStatsReport(oracleSessions, argsAll, true)
 
 	coldSummaries, err := loadStatsSummaries(dir)
 	if err != nil {
@@ -97,7 +98,7 @@ func TestStatsCacheParityPolicyAndAppend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stats-cache.gob missing after cold load: %v", err)
 	}
-	coldReport, coldKept := buildStatsReportFromSummaries(coldSummaries, argsAll)
+	coldReport, coldKept, _ := buildStatsReportFromSummaries(coldSummaries, argsAll)
 	if !reflect.DeepEqual(oracleReport, coldReport) {
 		t.Fatalf("cold cached report != oracle:\noracle=%+v\ncached=%+v", oracleReport, coldReport)
 	}
@@ -128,8 +129,8 @@ func TestStatsCacheParityPolicyAndAppend(t *testing.T) {
 
 	// Filtered parity (--project repo-a).
 	argsProj := statsArgs{options: search.Options{Project: "repo-a"}}
-	oracleProj, _ := buildStatsReport(oracleSessions, argsProj, true)
-	cachedProj, _ := buildStatsReportFromSummaries(warmSummaries, argsProj)
+	oracleProj, _, _ := buildStatsReport(oracleSessions, argsProj, true)
+	cachedProj, _, _ := buildStatsReportFromSummaries(warmSummaries, argsProj)
 	if !reflect.DeepEqual(oracleProj, cachedProj) {
 		t.Fatalf("filtered report mismatch:\noracle=%+v\ncached=%+v", oracleProj, cachedProj)
 	}
@@ -154,7 +155,7 @@ func TestStatsCacheParityPolicyAndAppend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadStatsSummaries with policy deny: %v", err)
 	}
-	deniedReport, _ := buildStatsReportFromSummaries(deniedSummaries, argsAll)
+	deniedReport, _, _ := buildStatsReportFromSummaries(deniedSummaries, argsAll)
 	if !deniedReport.EmptiedByPolicy || deniedReport.PolicyWithheld != 3 || deniedReport.TotalSessions != 0 {
 		t.Fatalf("denied report mismatch: %+v", deniedReport)
 	}
@@ -175,12 +176,12 @@ func TestStatsCacheParityPolicyAndAppend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("oracle after append: %v", err)
 	}
-	afterOracle, _ := buildStatsReport(afterAppendOracleSessions, argsAll, true)
+	afterOracle, _, _ := buildStatsReport(afterAppendOracleSessions, argsAll, true)
 	afterSummaries, err := loadStatsSummaries(dir)
 	if err != nil {
 		t.Fatalf("loadStatsSummaries after append: %v", err)
 	}
-	afterCached, _ := buildStatsReportFromSummaries(afterSummaries, argsAll)
+	afterCached, _, _ := buildStatsReportFromSummaries(afterSummaries, argsAll)
 	if afterCached.TotalSessions != 4 || !reflect.DeepEqual(afterOracle, afterCached) {
 		t.Fatalf("after append mismatch:\noracle=%+v\ncached=%+v", afterOracle, afterCached)
 	}
@@ -269,9 +270,9 @@ func TestStatsCacheSpanInventoryParityFilterAndAppend(t *testing.T) {
 
 	// 3. Filtered parity (--project repo-a).
 	argsProj := statsArgs{options: search.Options{Project: "repo-a"}}
-	_, keptSummaries := buildStatsReportFromSummaries(summariesWarm, argsProj)
+	_, _, matched := buildStatsReportFromSummaries(summariesWarm, argsProj)
 	keptKeys := map[string]bool{}
-	for _, s := range stats.FilterSummaries(keptSummaries, argsProj.options) {
+	for _, s := range matched {
 		keptKeys[s.Key] = true
 	}
 	oracleProjSpans, oracleProjFiles, err := index.SpanInventoryWhere(dir, func(m index.SessionMeta) bool { return keptKeys[m.Key()] })
@@ -500,6 +501,67 @@ func TestStatsRunCacheBranchesPruningAndSyncTip(t *testing.T) {
 	}
 	if _, _, err := loadStatsCached(dir); !index.IsCorrupt(err) {
 		t.Fatalf("loadStatsCached corrupt err = %v, want IsCorrupt", err)
+	}
+}
+
+func TestStatsCacheAndRawSelection(t *testing.T) {
+	hermeticEnv(t)
+	root := t.TempDir()
+	t.Setenv("DEJA_CLAUDE_ROOT", root)
+	dir := index.DefaultDir()
+	now := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	t.Setenv("DEJA_NOW", now.Format(time.RFC3339))
+	for _, project := range []string{"alpha", "beta"} {
+		writeStatsClaudeEditSession(t, filepath.Join(root, "-work-"+project), project,
+			"/work/"+project, now, "check the "+project+" change", []string{project + ".go"})
+	}
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	read := func(args ...string) stats.Report {
+		t.Helper()
+		out, err := captureStatsCall(t, dir, append(args, "--json")...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report stats.Report
+		if err := json.Unmarshal([]byte(out), &report); err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	if got := read(); got.TotalSessions != 2 || got.Spans != 2 || got.Longest.ID != "alpha" {
+		t.Fatalf("warmup: sessions=%d spans=%d longest=%q", got.TotalSessions, got.Spans, got.Longest.ID)
+	}
+	ss, err := index.SearchWithRecovery(dir, search.Options{All: true}, io.Discard)
+	if err != nil || len(ss) != 2 {
+		t.Fatalf("sessions=%d err=%v", len(ss), err)
+	}
+	if ss[0].ID == "alpha" {
+		ss[0], ss[1] = ss[1], ss[0]
+	}
+	if got, _, _ := buildStatsReport(ss, statsArgs{}, true); got.Longest.ID != "alpha" {
+		t.Fatalf("reversed record order: longest=%q", got.Longest.ID)
+	}
+
+	t.Setenv("DEJA_EXCLUDE_PROJECTS", "work/beta")
+	for _, args := range [][]string{nil, {"--role", "user"}, {"--no-index"}} {
+		got := read(args...)
+		if len(got.Monthly) != 12 || got.Monthly[11].Month != "2026-09" {
+			t.Errorf("%v: monthly counts used a different clock: %v", args, got.Monthly)
+		}
+		if got.TotalSessions != 1 || got.Longest.ID != "alpha" || (got.Spans != 1 && !slices.Contains(args, "--no-index")) {
+			t.Errorf("%v: sessions=%d longest=%q spans=%d", args, got.TotalSessions, got.Longest.ID, got.Spans)
+		}
+	}
+
+	policyFile := filepath.Join(t.TempDir(), "policy.json")
+	if writeErr := os.WriteFile(policyFile, []byte(`{"activations":{"search":{"*":false}}}`), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	t.Setenv("DEJA_POLICY_FILE", policyFile)
+	if got := read(); got.PolicyWithheld != 1 || got.TotalSessions != 0 || got.Spans != 0 || got.SpanFiles != 0 {
+		t.Errorf("withheld=%d sessions=%d spans=%d files=%d", got.PolicyWithheld, got.TotalSessions, got.Spans, got.SpanFiles)
 	}
 }
 
