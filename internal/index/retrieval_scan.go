@@ -130,19 +130,7 @@ func scanRecordsTextMisses(dir string, m Manifest, o query.Options, offsets []in
 	var order []string
 	add := func(r Record) {
 		meta, ok := m.Sessions[r.Key]
-		if !ok || o.ExcludeSessions[meta.ID] || o.CutRecord(meta.ID, r.Time) {
-			return
-		}
-		if o.Harness != "" && !harnessMatches(meta.Harness, o.Harness) {
-			return
-		}
-		if !query.ProjectAnyMatches(meta.Project, meta.From, o.ProjectWants()) {
-			return
-		}
-		if !fromMatches(meta.From, o.From) {
-			return
-		}
-		if o.Since > 0 && meta.Updated.Before(o.Clock().Add(-o.Since)) {
+		if !ok || !sessionMetaMatches(meta, o) || o.CutRecord(meta.ID, r.Time) {
 			return
 		}
 		if !recordServable(r.Role, o) {
@@ -208,28 +196,21 @@ func scanUnaddressedRecords(dir string, m Manifest, o query.Options, onRecord fu
 	excluded := excludedHarnesses()
 	keep := make(map[string]bool)
 	for k, meta := range m.Sessions {
-		if metaIgnoredOrExcluded(pol, excluded, meta) || o.ExcludeSessions[meta.ID] {
-			continue
-		}
-		if o.Harness != "" && !harnessMatches(meta.Harness, o.Harness) {
-			continue
-		}
-		if !query.SessionMatches(meta.Harness, meta.ID, meta.OrigID, o.Session) {
-			continue
-		}
-		if !query.ProjectAnyMatches(meta.Project, meta.From, o.ProjectWants()) {
-			continue
-		}
-		if !fromMatches(meta.From, o.From) {
-			continue
-		}
-		if o.Since > 0 && meta.Updated.Before(o.Clock().Add(-o.Since)) {
+		if metaIgnoredOrExcluded(pol, excluded, meta) || !sessionMetaMatches(meta, o) {
 			continue
 		}
 		keep[k] = true
 	}
+	if len(keep) == 0 {
+		f, err := openRecordFile(filepath.Join(dir, "records.bin"), tablesFromManifest(m))
+		if err != nil {
+			return err
+		}
+		_ = f.Close()
+		return nil
+	}
 	roles := servableRoles(o)
-	if len(keep) > 0 && int64(len(keep))*offsetsWalkShare <= int64(len(m.Sessions)) {
+	if int64(len(keep))*offsetsWalkShare <= int64(len(m.Sessions)) {
 		return eachRecordForKeysInRoles(filepath.Join(dir, "records.bin"), tablesFromManifest(m), keep, roles, onRecord)
 	}
 	return eachRecordInRolesWhere(filepath.Join(dir, "records.bin"), tablesFromManifest(m), roles, func(k string) bool {

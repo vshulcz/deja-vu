@@ -1,7 +1,10 @@
 package index
 
 import (
+	"encoding/binary"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -181,5 +184,181 @@ func TestScanRecordsTextMissesUsesOffsetsWhenScoped(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].ID != "miss-target" {
 		t.Fatalf("got = %+v, want [miss-target]", got)
+	}
+}
+
+func TestScanUnaddressedRecordsSkipsEmptyKeep(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("DEJA_POLICY_FILE", filepath.Join(tmp, "policy.json"))
+	dir := filepath.Join(tmp, "idx")
+	now := time.Date(2026, 8, 6, 12, 0, 0, 0, time.UTC)
+	writeTestStore(t, dir,
+		model.Session{
+			Harness: "claude",
+			ID:      "sess-alpha",
+			Project: "proj-alpha",
+			Path:    "/work/proj-alpha/a.jsonl",
+			Started: now.Add(-time.Hour),
+			Updated: now.Add(-time.Hour),
+			Messages: []model.Message{
+				{Role: "user", Time: now.Add(-time.Hour), Text: "needle alpha payload"},
+			},
+		},
+		model.Session{
+			Harness: "codex",
+			ID:      "sess-beta",
+			Project: "proj-beta",
+			From:    "remote-box",
+			Path:    "/work/proj-beta/b.jsonl",
+			Started: now.Add(-2 * time.Hour),
+			Updated: now.Add(-2 * time.Hour),
+			Messages: []model.Message{
+				{Role: "user", Time: now.Add(-2 * time.Hour), Text: "needle beta payload"},
+			},
+		},
+	)
+
+	// Phase 1: wholeLogScanned test hook still observes the full log, and
+	// scanRecordsTextMisses's add callback enforces o.Session via sessionMetaMatches.
+	scanned := 0
+	wholeLogScanned = func() { scanned++ }
+	t.Cleanup(func() { wholeLogScanned = nil })
+
+	hookRes, hookErr := SearchDetailed(dir, query.Options{
+		Query:   "needle.*",
+		Regex:   true,
+		Project: "no-such-project",
+	})
+	if hookErr != nil {
+		t.Fatalf("SearchDetailed with wholeLogScanned (project miss): %v", hookErr)
+	}
+	if len(hookRes.Sessions) != 0 {
+		t.Fatalf("got %d sessions, want 0", len(hookRes.Sessions))
+	}
+	if scanned != 2 {
+		t.Fatalf("wholeLogScanned count = %d, want 2", scanned)
+	}
+
+	scanned = 0
+	sessRes, sessErr := SearchDetailed(dir, query.Options{
+		Query:   "needle.*",
+		Regex:   true,
+		Session: "sess-alpha",
+	})
+	if sessErr != nil {
+		t.Fatalf("SearchDetailed with wholeLogScanned (session filter): %v", sessErr)
+	}
+	if scanned != 2 {
+		t.Fatalf("wholeLogScanned count = %d, want 2", scanned)
+	}
+	if len(sessRes.Sessions) != 1 || sessRes.Sessions[0].ID != "sess-alpha" {
+		t.Fatalf("got sessions %+v, want [sess-alpha]", sessRes.Sessions)
+	}
+	wholeLogScanned = nil
+
+	// Phase 2: corrupt the first record header length in records.bin while
+	// keeping the file size equal to m.RecordsSize so recordsReadable passes.
+	// Any real record read fails with IsCorrupt; empty-keep queries must skip
+	// reading records.bin altogether.
+	rp := filepath.Join(dir, "records.bin")
+	raw, readErr := os.ReadFile(rp)
+	if readErr != nil {
+		t.Fatalf("read records.bin: %v", readErr)
+	}
+	if len(raw) < 4 {
+		t.Fatalf("records.bin too short: %d bytes", len(raw))
+	}
+	binary.LittleEndian.PutUint32(raw[:4], maxRecordSize+1)
+	if writeErr := os.WriteFile(rp, raw, 0o600); writeErr != nil {
+		t.Fatalf("write corrupt records.bin: %v", writeErr)
+	}
+
+	if _, ctrlErr := SearchDetailed(dir, query.Options{
+		Query:   "needle.*",
+		Regex:   true,
+		Project: "proj-alpha",
+	}); ctrlErr == nil || !IsCorrupt(ctrlErr) {
+		t.Fatalf("positive control SearchDetailed err = %v, want IsCorrupt", ctrlErr)
+	}
+
+	cases := []struct {
+		name string
+		opts query.Options
+	}{
+		{
+			name: "project miss",
+			opts: query.Options{Query: "needle.*", Regex: true, Project: "no-such-project"},
+		},
+		{
+			name: "harness miss",
+			opts: query.Options{Query: "needle.*", Regex: true, Harness: "gemini"},
+		},
+		{
+			name: "session miss",
+			opts: query.Options{Query: "needle.*", Regex: true, Session: "no-such-session"},
+		},
+		{
+			name: "from miss",
+			opts: query.Options{Query: "needle.*", Regex: true, From: "no-such-host"},
+		},
+		{
+			name: "since miss",
+			opts: query.Options{Query: "needle.*", Regex: true, Since: 10 * time.Minute, Now: now},
+		},
+		{
+			name: "exclude all sessions",
+			opts: query.Options{
+				Query:           "needle.*",
+				Regex:           true,
+				ExcludeSessions: map[string]bool{"sess-alpha": true, "sess-beta": true},
+			},
+		},
+		{
+			name: "keyless filter-only miss",
+			opts: query.Options{Project: "no-such-project"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			scansBefore := RecordLogScans()
+			offsetsBefore := atomic.LoadInt64(&recordOffsetReads)
+			res, searchErr := SearchDetailed(dir, tc.opts)
+			if searchErr != nil {
+				t.Fatalf("SearchDetailed(%s): %v", tc.name, searchErr)
+			}
+			if len(res.Sessions) != 0 {
+				t.Fatalf("SearchDetailed(%s) returned %d sessions, want 0", tc.name, len(res.Sessions))
+			}
+			if delta := RecordLogScans() - scansBefore; delta != 0 {
+				t.Fatalf("RecordLogScans delta = %d, want 0", delta)
+			}
+			if delta := atomic.LoadInt64(&recordOffsetReads) - offsetsBefore; delta != 0 {
+				t.Fatalf("recordOffsetReads delta = %d, want 0", delta)
+			}
+		})
+	}
+
+	m, manErr := readVisibleManifest(dir)
+	if manErr != nil {
+		t.Fatalf("readVisibleManifest: %v", manErr)
+	}
+	directScansBefore := RecordLogScans()
+	directOffsetsBefore := atomic.LoadInt64(&recordOffsetReads)
+	directGot, scanErr := scanRecords(dir, m, query.Options{Project: "no-such-project"}, nil)
+	if scanErr != nil {
+		t.Fatalf("scanRecords empty keep: %v", scanErr)
+	}
+	if len(directGot) != 0 {
+		t.Fatalf("scanRecords empty keep returned %d sessions, want 0", len(directGot))
+	}
+	if delta := RecordLogScans() - directScansBefore; delta != 0 {
+		t.Fatalf("scanRecords RecordLogScans delta = %d, want 0", delta)
+	}
+	if delta := atomic.LoadInt64(&recordOffsetReads) - directOffsetsBefore; delta != 0 {
+		t.Fatalf("scanRecords recordOffsetReads delta = %d, want 0", delta)
+	}
+
+	if _, missingErr := scanRecords(filepath.Join(tmp, "missing-dir"), m, query.Options{Project: "no-such-project"}, nil); !errors.Is(missingErr, fs.ErrNotExist) {
+		t.Fatalf("scanRecords missing records.bin err = %v, want fs.ErrNotExist", missingErr)
 	}
 }
