@@ -202,7 +202,7 @@ func TestExtractAutopilotEventsLinearWithManyFilesAndGotchas(t *testing.T) {
 	for i := range 3000 {
 		fallback = append(fallback, FileRef{Path: fmt.Sprintf("pkg/f%d.go", i)})
 	}
-	merged := mergePreferredFiles(primary, fallback, 5)
+	merged := mergePreferredFiles(primary, fallback)
 	want := []string{"pkg/p1.go", "pkg/f1.go", "pkg/f0.go", "pkg/f2.go", "pkg/f3.go"}
 	if len(merged) != len(want) {
 		t.Fatalf("mergePreferredFiles len = %d, want %d (%+v)", len(merged), len(want), merged)

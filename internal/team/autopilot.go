@@ -316,7 +316,7 @@ func extractAutopilotGotchasWithResolver(s model.Session, resolver *autopilotPat
 				continue
 			}
 			lineFiles := resolver.extractInline(line)
-			files := mergePreferredFiles(lineFiles, repoFiles, 5)
+			files := mergePreferredFiles(lineFiles, repoFiles)
 			if len(files) == 0 && len(commands) == 0 {
 				continue
 			}
@@ -359,7 +359,7 @@ func extractAutopilotDecisionsWithResolver(s model.Session, resolver *autopilotP
 				continue
 			}
 			lineFiles := resolver.extractInline(line)
-			files := mergePreferredFiles(lineFiles, repoFiles, 5)
+			files := mergePreferredFiles(lineFiles, repoFiles)
 			summary := stripLabelPrefix(line, "decision:", "architecture:")
 			if summary == "" {
 				summary = line
@@ -429,7 +429,7 @@ func extractAutopilotHandoff(s model.Session, repoFiles []FileRef, commands []st
 		return Event{}, false
 	}
 
-	files := mergePreferredFiles(unresolvedFiles, repoFiles, 5)
+	files := mergePreferredFiles(unresolvedFiles, repoFiles)
 	cmds := append([]string{}, unresolvedCmds...)
 	for _, c := range commands {
 		cmds = appendUniqueCmd(cmds, c)
@@ -773,7 +773,7 @@ func normalizeRepoFileRefWithCanon(raw, repoRoot string, canonRootFn func() stri
 		if rel, ok := relWithinRoot(repoRoot, p); ok {
 			p = rel
 		} else {
-			canonRoot := ""
+			var canonRoot string
 			if canonRootFn != nil {
 				canonRoot = canonRootFn()
 			} else {
@@ -867,11 +867,8 @@ func appendUniqueFileRefs(dst []FileRef, add ...FileRef) []FileRef {
 	return dst
 }
 
-func mergePreferredFiles(primary, fallback []FileRef, maxCount int) []FileRef {
-	if maxCount <= 0 {
-		out := appendUniqueFileRefs(nil, primary...)
-		return appendUniqueFileRefs(out, fallback...)
-	}
+func mergePreferredFiles(primary, fallback []FileRef) []FileRef {
+	const maxCount = 5
 	out := make([]FileRef, 0, maxCount)
 	for _, list := range [][]FileRef{primary, fallback} {
 		for _, f := range list {
