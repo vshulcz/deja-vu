@@ -186,7 +186,7 @@ func densestLine(text string, terms []string) (string, int) {
 	bestAt := -1
 	for i, line := range lines {
 		line = strings.TrimSpace(line)
-		if line == "" {
+		if line == "" || digest.QuotesDeja(line) {
 			continue
 		}
 		h := termHits(line, terms)
@@ -199,6 +199,9 @@ func densestLine(text string, terms []string) (string, int) {
 		}
 	}
 	if best == "" {
+		if digest.QuotesDeja(text) {
+			return "", 0
+		}
 		return text, 0
 	}
 	// The line that answers usually sits right under the line that names the
@@ -216,7 +219,7 @@ func densestLine(text string, terms []string) (string, int) {
 	var bestSb872 strings.Builder
 	for _, next := range lines[bestAt+1:] {
 		next = strings.TrimSpace(next)
-		if next == "" {
+		if next == "" || digest.QuotesDeja(next) {
 			continue
 		}
 		bestSb872.WriteString(" " + next)

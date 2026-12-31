@@ -177,29 +177,52 @@ func selectAntigravityWorkspaces(paths []string, convFallback string, steps []tr
 			break
 		}
 	}
-	for _, st := range steps {
-		calls, ok := st.ToolCalls.([]any)
-		if !ok {
-			continue
+	turnEnd := len(steps)
+	for i, st := range steps {
+		if st.Type == "USER_INPUT" {
+			turnEnd = i
+			break
 		}
-		for _, rawCall := range calls {
-			call, _ := rawCall.(map[string]any)
-			args, _ := call["args"].(map[string]any)
-			if args == nil {
+	}
+	resolveFromSteps := func(slice []transcriptStep, allowExternalOverride bool) (string, string) {
+		for _, st := range slice {
+			calls, ok := st.ToolCalls.([]any)
+			if !ok {
 				continue
 			}
-			for _, p := range antigravityCallPaths(args) {
-				for _, ws := range cands {
-					if repo := antigravityRepoRootFromPath(ws, p); repo != "" {
-						return repo, repo
-					}
+			for _, rawCall := range calls {
+				call, _ := rawCall.(map[string]any)
+				args, _ := call["args"].(map[string]any)
+				if args == nil {
+					continue
 				}
-				if !hasExistingProject {
-					if repo := antigravityRepoRootFromPath("", p); repo != "" {
-						return repo, repo
+				for _, p := range antigravityCallPaths(args) {
+					if allowExternalOverride && filepath.IsAbs(p) && !isAgentScratchOrBrainPath(p) {
+						if repo := antigravityRepoRootFromPath("", p); repo != "" {
+							return repo, repo
+						}
+					}
+					for _, ws := range cands {
+						if repo := antigravityRepoRootFromPath(ws, p); repo != "" {
+							return repo, repo
+						}
+					}
+					if !hasExistingProject {
+						if repo := antigravityRepoRootFromPath("", p); repo != "" {
+							return repo, repo
+						}
 					}
 				}
 			}
+		}
+		return "", ""
+	}
+	if ws, pws := resolveFromSteps(steps[:turnEnd], true); ws != "" {
+		return ws, pws
+	}
+	if turnEnd < len(steps) {
+		if ws, pws := resolveFromSteps(steps[turnEnd+1:], !hasExistingProject); ws != "" {
+			return ws, pws
 		}
 	}
 	if len(cands) == 0 {

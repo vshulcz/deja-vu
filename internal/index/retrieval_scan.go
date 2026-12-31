@@ -37,6 +37,16 @@ func SearchWithRecoveryDetailed(dir string, o query.Options, progress io.Writer)
 	if autoUpdatesOff() {
 		return SearchResult{}, &ManualStopError{damagedOrOutdated(err) + ", and automatic indexing is off — rebuild it with: deja index --rebuild"}
 	}
+	checkDir := dir
+	if checkDir == "" {
+		checkDir = DefaultDir()
+	}
+	if o.Activation == policy.ActivationMCP || keptFresh(checkDir) != nil {
+		if k := keptFresh(checkDir); k != nil {
+			k.kickCheck()
+		}
+		return SearchResult{}, err
+	}
 	if progress != nil {
 		fmt.Fprintf(progress, "deja: %s (%v), rebuilding ...\n", damagedOrOutdated(err), err)
 	}

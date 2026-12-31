@@ -181,6 +181,11 @@ var conversationalHistStopWords = map[string]bool{
 	"выполняй": true, "выполнять": true, "выполнить": true,
 	"продукт": true, "продукта": true, "продукту": true, "продукте": true,
 	"роадмап": true, "дорожную": true, "дорожной": true,
+	"брать": true, "взять": true, "берем": true, "бери": true,
+	"трек": true, "трека": true, "треки": true, "треков": true, "трекам": true,
+	"волна": true, "волну": true, "волны": true, "волн": true,
+	"пачка": true, "пачку": true, "пачки": true,
+	"порядок": true, "сразу": true, "ладно": true, "ок": true, "окей": true,
 }
 
 var conversationalHistPrefixes = []string{
@@ -193,6 +198,7 @@ var conversationalHistPrefixes = []string{
 	"даль", "лучш", "обсуд", "хорош", "понял", "отличн", "критик", "проработ",
 	"покритик", "посмотр", "глян", "меша",
 	"плох", "вчера", "сегодн", "вообщ",
+	"дава", "возьм", "нрав", "дожд", "разобр", "смерж", "готов",
 }
 
 var foreignCodingToolNames = map[string]bool{
@@ -230,6 +236,8 @@ var metaPlanningENWords = map[string]bool{
 	"anything": true, "nothing": true, "here": true, "today": true, "ready": true,
 	"critique": true, "critiquing": true, "feedback": true, "noisy": true, "annoying": true,
 	"roadmap": true, "roadmaps": true, "backlog": true,
+	"track": true, "tracks": true, "wave": true, "waves": true,
+	"batch": true, "batches": true, "take": true, "taking": true,
 }
 
 var conversationalThreeLetterAcronyms = map[string]bool{

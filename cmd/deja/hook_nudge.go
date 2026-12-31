@@ -212,6 +212,7 @@ func emitCommittedNudgeOnly(
 			if rcTok != "" {
 				freshToks = append(freshToks, rcTok)
 			}
+			freshToks = append(freshToks, localizedLineTokens(cwd, compact)...)
 		}
 	}
 	if sessionID != "" && len(freshToks) > 0 {

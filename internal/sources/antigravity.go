@@ -604,6 +604,11 @@ func antigravityHistoryWindow(root string) (map[string]bool, time.Time, bool) {
 	return ids, minTime, valid
 }
 
+const (
+	antigravityLargeResumeFloor = 256 << 10
+	antigravityDeniedRewriteCap = 1 << 20
+)
+
 // antigravityResumes reports whether the tail from offset can be appended
 // without re-reading the file whole: sub-agent runs cut their middle when
 // DEJA_INCLUDE_SUBAGENTS!=1, and a tool step before the tail's first
@@ -637,13 +642,15 @@ func antigravityResumes(path string, offset int64) bool {
 		}
 		needsPlannerBefore = true
 		text := capParsedMessage(str(m["content"]))
-		if antigravityToolCallDenied(str(m["status"]), text) {
+		if offset < antigravityDeniedRewriteCap && antigravityToolCallDenied(str(m["status"]), text) {
 			ok = false
 			return
 		}
 		if IndexCommands() {
 			if _, hasExit := antigravityStepExitCode(kind, text, m); hasExit {
-				ok = false
+				if offset < antigravityLargeResumeFloor || !antigravityHasPlannerInWindow(path, offset) {
+					ok = false
+				}
 			}
 		}
 	})
@@ -1198,6 +1205,9 @@ func cleanAntigravityUserContent(text string) string {
 // being ranked as speech also gives antigravity the file and command records
 // the other harnesses with work records have.
 func antigravityStep(kind, text string, t time.Time) []model.Message {
+	if kind == "EPHEMERAL_MESSAGE" {
+		return nil
+	}
 	if kind == "PLANNER_RESPONSE" || kind == "" {
 		return []model.Message{{Role: "assistant", Text: text, Time: t}}
 	}

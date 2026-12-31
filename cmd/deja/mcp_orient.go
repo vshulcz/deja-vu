@@ -1468,10 +1468,46 @@ func stripLeadingLogLineNumber(low string) string {
 	return low
 }
 
+func isTransientEnvFailureLine(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	if low == "" {
+		return false
+	}
+	for _, pat := range []string{
+		"fatal: unable to access",
+		"could not resolve host",
+		"failed to connect to",
+		"operation timed out",
+		"connection timed out",
+		"connection reset by peer",
+		"network is unreachable",
+		"tls handshake timeout",
+		"temporary failure in name resolution",
+		"unable to lock",
+		".git/index.lock",
+		"resource temporarily unavailable",
+		"operation not permitted",
+	} {
+		if strings.Contains(low, pat) {
+			return true
+		}
+	}
+	if strings.Contains(low, "connection refused") &&
+		!strings.Contains(low, "127.0.0.1") &&
+		!strings.Contains(low, "localhost") &&
+		!strings.Contains(low, "[::1]") &&
+		!strings.Contains(low, "0.0.0.0") &&
+		!strings.Contains(low, ".sock") {
+		return true
+	}
+	return false
+}
+
 func orientSkipFixError(errLine string) bool {
 	low := stripLeadingLogLineNumber(strings.ToLower(strings.TrimSpace(errLine)))
 	if low == "" || strings.HasPrefix(low, "--- skip:") || strings.Contains(low, "[command timed out") ||
-		strings.HasPrefix(low, "encountered error in step execution:") || strings.HasPrefix(low, "fatal: bad revision ") {
+		strings.HasPrefix(low, "encountered error in step execution:") || strings.HasPrefix(low, "fatal: bad revision ") ||
+		isTransientEnvFailureLine(low) {
 		return true
 	}
 	if strings.HasPrefix(low, "grep ") || strings.HasPrefix(low, "rg ") || strings.HasPrefix(low, "git diff") ||

@@ -514,7 +514,7 @@ func (tx *SeenTx) appendRecords(sid, stamp, project string, ids []string) bool {
 // start:/once: companion keys when unprefixed) in a single atomic rewrite,
 // preserving compaction delivery marks.
 func (tx *SeenTx) ForgetSessions(sids ...string) {
-	tx.rewriteOmitting(sids, nil)
+	tx.rewriteOmitting(sids, nil, false)
 }
 
 // ClaimOnce checks under the active lock whether token is already recorded for
@@ -542,15 +542,45 @@ func (tx *SeenTx) ForgetCheckpoint(conversationID, marker string) bool {
 		return false
 	}
 	key := AgyCompactKey(conversationID)
+	priorCheckpoints := len(tx.Load().Injected(key))
 	token := "checkpoint:" + ShortHash(marker)
 	if tx.Load().Injected(key)[token] {
 		return false
 	}
 	checkpointLine := SeenKey(key) + " " + token
-	return tx.rewriteOmitting([]string{conversationID, AgyDigestKey(conversationID)}, []string{checkpointLine})
+	return tx.rewriteOmitting([]string{conversationID, AgyDigestKey(conversationID)}, []string{checkpointLine}, priorCheckpoints >= 1)
 }
 
-func (tx *SeenTx) rewriteOmitting(sids, appendLines []string) bool {
+func isDurableAcrossCompaction(tok string, keepDisclaimer bool) bool {
+	for _, prefix := range []string{
+		"compaction:",
+		"plan:note:",
+		"plan:dec:",
+		"plan:exp:",
+		"plan:cmd:",
+		"midrefresh:body:",
+		"midrefresh:rules:",
+		"midrefresh:failbody:",
+		"midrefresh:thrash:",
+		"tool:",
+		"filerule:",
+		"filehist:",
+		"blk:",
+		"radar:",
+		"exp:",
+		"coord:",
+		"fix:",
+		"prompt:rc:",
+		"prompt:lt:",
+	} {
+		if strings.HasPrefix(tok, prefix) {
+			return true
+		}
+	}
+	return keepDisclaimer && (tok == "frame:disclaimer:v1" || tok == "frame:disclaimer-rule:v1")
+}
+
+func (tx *SeenTx) rewriteOmitting(sids, appendLines []string, keepDisclaimer bool) bool {
 	if tx == nil || !tx.owned || tx.ledger == nil || tx.ledger.path == "" {
 		return false
 	}
@@ -606,7 +636,7 @@ func (tx *SeenTx) rewriteOmitting(sids, appendLines []string) bool {
 	}
 	var kept []string
 	for _, e := range entries {
-		if parts := strings.Fields(e.plain); len(parts) >= 2 && keys[parts[0]] && !strings.HasPrefix(parts[1], "compaction:") {
+		if parts := strings.Fields(e.plain); len(parts) >= 2 && keys[parts[0]] && !isDurableAcrossCompaction(parts[1], keepDisclaimer) {
 			continue
 		}
 		kept = append(kept, e.raw)

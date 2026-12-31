@@ -135,11 +135,17 @@ func claimMCPCompactMode(dir, text string) bool {
 	if dir == "" {
 		return false
 	}
-	if sid := mcpHookSessionID(dir); sid != "" {
-		return claimSessionCompactMode(dir, sid, text)
+	sess := currentMCPClientSession()
+	sid := mcpHookSessionID(dir)
+	if sess != nil {
+		compact := sess.claimCompactDisclaimer(dir, strings.Contains(text, evidence.LabelUserRule))
+		if sid != "" {
+			return compact || claimSessionCompactMode(dir, sid, text)
+		}
+		return compact
 	}
-	if sess := currentMCPClientSession(); sess != nil {
-		return sess.claimCompactDisclaimer(dir, strings.Contains(text, evidence.LabelUserRule))
+	if sid != "" {
+		return claimSessionCompactMode(dir, sid, text)
 	}
 	return false
 }

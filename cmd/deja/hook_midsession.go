@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -29,6 +30,7 @@ const (
 	midSessionItemMaxRunes       = 120
 	midSessionThrashItemMaxRunes = 110
 	midSessionTailProbeBytes     = 512 << 10
+	midSessionRecentGoalBytes    = 48 << 10
 )
 
 func currentCoordFailStreak(dir, sessionID, cwd string) int {
@@ -115,6 +117,23 @@ func midSessionBodyToken(goal string, rules []string) string {
 	return "midrefresh:body:" + shortHash(strings.Join(parts, "\n"))
 }
 
+func midSessionFailBodyToken(goal string, rules []string) string {
+	g := strings.ToLower(strings.Join(strings.Fields(goal), " "))
+	var parts []string
+	if g != "" {
+		parts = append(parts, "g:"+g)
+	}
+	for _, r := range rules {
+		if t := strings.ToLower(strings.Join(strings.Fields(stripRulePrefix(r)), " ")); t != "" {
+			parts = append(parts, "r:"+t)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "midrefresh:failbody:" + shortHash(strings.Join(parts, "\n"))
+}
+
 func midSessionCompactionSeenTokens(data model.CompactionContext) []string {
 	goal, rules := midSessionContextGoalAndRules(data)
 	var toks []string
@@ -139,14 +158,15 @@ func maybeMidSessionRefreshForPrompt(dir, cwd, sessionID, transcriptPath string,
 	return out, toks[0]
 }
 
+func normalizeMidSessionText(s string) string {
+	s = strings.TrimSpace(digest.StripHarnessBlocks(s))
+	s = strings.TrimRight(s, "….")
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
+}
+
 func isMidSessionPromptEcho(goal, currentPrompt string) bool {
-	norm := func(s string) string {
-		s = strings.TrimSpace(digest.StripHarnessBlocks(s))
-		s = strings.TrimRight(s, "….")
-		return strings.ToLower(strings.Join(strings.Fields(s), " "))
-	}
-	g := norm(goal)
-	p := norm(currentPrompt)
+	g := normalizeMidSessionText(goal)
+	p := normalizeMidSessionText(currentPrompt)
 	if g == "" || p == "" {
 		return false
 	}
@@ -155,6 +175,59 @@ func isMidSessionPromptEcho(goal, currentPrompt string) bool {
 	}
 	if min(len([]rune(g)), len([]rune(p))) >= 24 && (strings.HasPrefix(p, g) || strings.HasPrefix(g, p)) {
 		return true
+	}
+	return false
+}
+
+func isGoalInRecentTranscriptTail(transcriptPath, goal string, maxBytes int64) bool {
+	transcriptPath = strings.TrimSpace(transcriptPath)
+	if transcriptPath == "" || maxBytes <= 0 {
+		return false
+	}
+	g := normalizeMidSessionText(goal)
+	if g == "" {
+		return false
+	}
+	gRunes := []rune(g)
+	prefix := ""
+	if len(gRunes) >= 24 {
+		prefix = string(gRunes[:24])
+	}
+	f, err := os.Open(transcriptPath)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil || fi.IsDir() || fi.Size() <= 0 {
+		return false
+	}
+	readLen := min(fi.Size(), maxBytes)
+	if fi.Size() > readLen {
+		if _, serr := f.Seek(fi.Size()-readLen, io.SeekStart); serr != nil {
+			return false
+		}
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, readLen))
+	if err != nil || len(buf) == 0 {
+		return false
+	}
+	lines := bytes.Split(buf, []byte("\n"))
+	if fi.Size() > readLen && len(lines) > 1 {
+		lines = lines[1:]
+	}
+	for _, line := range lines {
+		if len(line) == 0 {
+			continue
+		}
+		if !bytes.Contains(line, []byte(`"user"`)) && !bytes.Contains(line, []byte(`"USER"`)) && !bytes.Contains(line, []byte(`USER_EXPLICIT`)) && !bytes.Contains(line, []byte(`USER_INPUT`)) {
+			continue
+		}
+		norm := strings.NewReplacer(`\n`, " ", `\r`, " ", `\t`, " ", `\"`, " ").Replace(string(line))
+		norm = strings.ToLower(strings.Join(strings.Fields(norm), " "))
+		if strings.Contains(norm, g) || (prefix != "" && strings.Contains(norm, prefix)) {
+			return true
+		}
 	}
 	return false
 }
@@ -181,17 +254,21 @@ func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath s
 	if len(rules) < midSessionMaxRules && len(fallbackRules) > 0 {
 		rules = mergeMidSessionRules(midSessionMaxRules, rules, fallbackRules)
 	}
-	if failStreak < midSessionRefreshFailStreak && isMidSessionPromptEcho(goal, currentPrompt) {
+	if isMidSessionPromptEcho(goal, currentPrompt) {
 		if len(rules) == 0 {
 			return "", nil
 		}
 		goal = ""
 	}
-	if len(rules) == 0 && goal == "" && failStreak < midSessionRefreshFailStreak {
+	if failStreak < midSessionRefreshFailStreak && len(rules) == 0 && goal != "" && isGoalInRecentTranscriptTail(transcriptPath, goal, midSessionRecentGoalBytes) {
+		return "", nil
+	}
+	if len(rules) == 0 && goal == "" {
 		return "", nil
 	}
 	bodyTok := midSessionBodyToken(goal, rules)
 	rulesTok := midSessionRulesToken(rules)
+	failBodyTok := midSessionFailBodyToken(goal, rules)
 	if failStreak < midSessionRefreshFailStreak {
 		if bodyTok != "" && seen[bodyTok] {
 			return "", nil
@@ -199,6 +276,8 @@ func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath s
 		if rulesTok != "" && seen[rulesTok] {
 			return "", nil
 		}
+	} else if failBodyTok != "" && seen[failBodyTok] {
+		return "", nil
 	}
 	header := "Active constraints refresh:"
 	if failStreak >= midSessionRefreshFailStreak {
@@ -212,7 +291,7 @@ func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath s
 	for _, r := range rules {
 		lines = append(lines, "- Rule: "+utf8cut.WordsEllipsis(stripRulePrefix(r), midSessionItemMaxRunes, "…"))
 	}
-	if len(lines) == 1 && failStreak < midSessionRefreshFailStreak {
+	if len(lines) == 1 {
 		return "", nil
 	}
 	out := fitMidSessionRefresh(lines, midSessionRefreshMaxBytes)
@@ -227,12 +306,85 @@ func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath s
 		if rulesTok != "" {
 			toks = append(toks, rulesTok)
 		}
+	} else if failBodyTok != "" {
+		toks = append(toks, failBodyTok)
 	}
 	return out, toks
 }
 
+func isAgentScratchOrBrainPath(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return true
+	}
+	if sources.IsAgentScratchPath(raw) {
+		return true
+	}
+	slashed := strings.ToLower(filepath.ToSlash(filepath.Clean(raw)))
+	padded := "/" + strings.TrimPrefix(slashed, "/")
+	if !strings.HasSuffix(padded, "/") {
+		padded += "/"
+	}
+	return strings.Contains(padded, "/.gemini/") || strings.Contains(padded, "/antigravity-cli/brain/")
+}
+
+func isThrashExcludedPath(cwd, raw string) bool {
+	if isAgentScratchOrBrainPath(raw) {
+		return true
+	}
+	clean := filepath.Clean(strings.TrimSpace(raw))
+	if !filepath.IsAbs(clean) {
+		slashed := path.Clean(strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/"))
+		if slashed == "/tmp" || strings.HasPrefix(slashed, "/tmp/") || slashed == "/private/tmp" || strings.HasPrefix(slashed, "/private/tmp/") {
+			cwdTrim := strings.TrimSpace(cwd)
+			if cwdTrim == "" {
+				return true
+			}
+			cwdSlash := path.Clean(strings.ReplaceAll(cwdTrim, "\\", "/"))
+			return cwdSlash != slashed && !strings.HasPrefix(slashed, strings.TrimSuffix(cwdSlash, "/")+"/")
+		}
+		return false
+	}
+	evalExistingAncestors := func(rawPath string) string {
+		cur := filepath.Clean(rawPath)
+		var tail []string
+		for {
+			if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+				for _, seg := range slices.Backward(tail) {
+					resolved = filepath.Join(resolved, seg)
+				}
+				return resolved
+			}
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				return filepath.Clean(rawPath)
+			}
+			tail = append(tail, filepath.Base(cur))
+			cur = parent
+		}
+	}
+	isUnder := func(path, root string) bool {
+		if path == "" || root == "" {
+			return false
+		}
+		r := evalExistingAncestors(root)
+		p := evalExistingAncestors(path)
+		rel, err := filepath.Rel(r, p)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	for _, tmpRoot := range []string{"/tmp", "/private/tmp", os.TempDir()} {
+		if tmpRoot == "" {
+			continue
+		}
+		if isUnder(clean, tmpRoot) && (cwd == "" || !isUnder(clean, cwd)) {
+			return true
+		}
+	}
+	return false
+}
+
 func midSessionThrashLine(dir, sessionID, cwd, transcriptPath, displayPath string, count int) string {
-	if count < midSessionThrashThreshold || strings.TrimSpace(displayPath) == "" || recallIsOff() || liveRulesDisabled() {
+	if count < midSessionThrashThreshold || strings.TrimSpace(displayPath) == "" || isThrashExcludedPath(cwd, displayPath) || recallIsOff() || liveRulesDisabled() {
 		return ""
 	}
 	pol := policy.Load()

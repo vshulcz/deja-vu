@@ -597,6 +597,9 @@ func isHomeOrRoot(p string) bool {
 	if clean == "." || clean == "/" || clean == string(filepath.Separator) || filepath.Dir(clean) == clean {
 		return true
 	}
+	if parent := filepath.ToSlash(filepath.Dir(clean)); (parent == "/Users" || parent == "/home") && !strings.Contains(filepath.Base(clean), ".") && sources.RepoRoot(clean) == "" {
+		return true
+	}
 	home := sources.Home()
 	if home == "" {
 		return false

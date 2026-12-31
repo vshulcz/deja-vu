@@ -310,12 +310,26 @@ func claimUnseenRadarFromDigest(dir, sessionID, text string) string {
 	if dir == "" || strings.TrimSpace(sessionID) == "" || inReadOnlyEval() || !strings.Contains(text, "recall radar:") {
 		return text
 	}
+	tx, release, _ := hookengine.NewLedger(dir).Lock()
+	defer release()
+	return claimUnseenRadarFromDigestTx(tx, dir, sessionID, text)
+}
+
+func claimUnseenRadarFromDigestTx(tx *hookengine.SeenTx, dir, sessionID, text string) string {
+	if dir == "" || strings.TrimSpace(sessionID) == "" || inReadOnlyEval() || !strings.Contains(text, "recall radar:") {
+		return text
+	}
 	headerStart, bodyStart, bodyEnd, bullets, ok := scanRadarBullets(text)
 	if !ok || len(bullets) == 0 {
 		return text
 	}
 	key := radarSeenLedgerKey(sessionID)
-	seen := loadSeen(dir).injected(key)
+	var seen map[string]bool
+	if tx != nil {
+		seen = tx.Load().Injected(key)
+	} else {
+		seen = loadSeen(dir).injected(key)
+	}
 	kept := make([]string, 0, len(bullets))
 	newToks := make([]string, 0, len(bullets))
 	addedTok := make(map[string]bool, len(bullets))
@@ -331,7 +345,11 @@ func claimUnseenRadarFromDigest(dir, sessionID, text string) string {
 		}
 	}
 	if len(newToks) > 0 {
-		rememberInjectedIDs(dir, key, newToks...)
+		if tx != nil {
+			tx.RecordIDs(key, newToks...)
+		} else {
+			rememberInjectedIDs(dir, key, newToks...)
+		}
 	}
 	if len(kept) == len(bullets) {
 		return text
@@ -1132,17 +1150,18 @@ func isUnanchoredSingleSessionAbandoned(it index.ExperienceItem) bool {
 		return false
 	}
 	sub := strings.TrimSpace(it.Subject)
-	if len(it.Symbols) == 0 && isGenericExperienceStopSubject(sub) {
+	disp := strings.TrimSpace(it.Display)
+	if isGenericExperienceStopSubject(sub) || (disp != "" && isGenericExperienceStopSubject(disp)) {
+		return true
+	}
+	if isProseOrQuotedExperienceSpan(sub) || (disp != "" && isProseOrQuotedExperienceSpan(disp)) {
 		return true
 	}
 	if it.Sessions >= 2 {
 		return false
 	}
 	rep := strings.TrimSpace(it.Replacement)
-	if rep == "" {
-		return true
-	}
-	if len(it.Symbols) == 0 && (isProseOrQuotedExperienceSpan(sub) || isProseOrQuotedExperienceSpan(rep)) {
+	if rep == "" || isProseOrQuotedExperienceSpan(rep) {
 		return true
 	}
 	return false

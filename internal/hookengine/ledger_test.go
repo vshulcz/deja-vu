@@ -174,6 +174,67 @@ func TestLedgerForgetCheckpointAtomicityAndIdempotence(t *testing.T) {
 	}
 }
 
+func TestLedgerForgetCheckpointPreservesDurableTokensAndCompactsDisclaimer(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "index.db")
+	l := NewLedger(dir)
+
+	durable := []string{
+		"compaction:pkt",
+		"plan:note:abc",
+		"plan:dec:abc",
+		"midrefresh:body:abc",
+		"midrefresh:rules:abc",
+		"midrefresh:failbody:abc",
+		"tool:abc",
+		"filerule:abc",
+		"filehist:abc",
+		"blk:abc",
+		"radar:abc",
+		"exp:abc",
+	}
+	tx, release, _ := l.Lock()
+	tx.RecordIDs("conv-d", append(append([]string{"q1", "frame:disclaimer:v1"}, durable...), "frame:disclaimer-rule:v1")...)
+	release()
+
+	if !l.ForgetCheckpoint("conv-d", "cp-1") {
+		t.Fatal("first ForgetCheckpoint returned false")
+	}
+	got := l.Read().Injected("conv-d")
+	if got["q1"] || got["frame:disclaimer:v1"] || got["frame:disclaimer-rule:v1"] {
+		t.Fatalf("expected transient and first-checkpoint disclaimer tokens dropped, got: %v", got)
+	}
+	for _, tok := range durable {
+		if !got[tok] {
+			t.Fatalf("durable token %q dropped on first ForgetCheckpoint", tok)
+		}
+	}
+
+	tx, release, _ = l.Lock()
+	tx.RecordIDs("conv-d", "q2", "frame:disclaimer:v1", "frame:disclaimer-rule:v1")
+	release()
+	if !l.ForgetCheckpoint("conv-d", "cp-2") {
+		t.Fatal("second ForgetCheckpoint returned false")
+	}
+	got = l.Read().Injected("conv-d")
+	if got["q2"] {
+		t.Fatal("transient token q2 survived second ForgetCheckpoint")
+	}
+	if !got["frame:disclaimer:v1"] || !got["frame:disclaimer-rule:v1"] {
+		t.Fatalf("expected disclaimers kept on second checkpoint, got: %v", got)
+	}
+
+	l.ForgetSessions("conv-d")
+	got = l.Read().Injected("conv-d")
+	if got["frame:disclaimer:v1"] || got["frame:disclaimer-rule:v1"] {
+		t.Fatalf("expected ForgetSessions to clear disclaimers, got: %v", got)
+	}
+	for _, tok := range durable {
+		if !got[tok] {
+			t.Fatalf("durable token %q dropped on ForgetSessions", tok)
+		}
+	}
+}
+
 func TestLedgerMidLineRepairAndRotation(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "index.db")
 	p := dir + ".hookseen"
@@ -507,7 +568,7 @@ func TestMigrateLedgerSidecarAndDecodeEdges(t *testing.T) {
 	}
 	RotateFile(rotPath, "sid1")
 	tx := &SeenTx{ledger: NewLedger(rotPath)}
-	tx.rewriteOmitting([]string{"sid1"}, []string{"sid1 append_locked"})
+	tx.rewriteOmitting([]string{"sid1"}, []string{"sid1 append_locked"}, false)
 }
 
 func TestLedgerCorruptAndMigrationErrorBranches(t *testing.T) {
@@ -550,5 +611,35 @@ func TestLedgerCorruptAndMigrationErrorBranches(t *testing.T) {
 	}
 	if mErr := migrateLedgerSidecar(dDir, make([]byte, 32)); mErr == nil {
 		t.Fatal("migrateLedgerSidecar on directory succeeded")
+	}
+}
+
+func TestForgetCheckpointPreservesNewDurableTokens(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "index.db")
+	l := NewLedger(dir)
+	durable := make([]string, 0, 8)
+	durable = append(durable,
+		"plan:exp:aaa",
+		"plan:cmd:bbb",
+		"midrefresh:thrash:ccc",
+		"coord:ddd",
+		"fix:eee",
+		"prompt:rc:fff",
+		"prompt:lt:ggg",
+	)
+	tx, release, _ := l.Lock()
+	tx.RecordIDs("conv-dur", append(durable, "prompt:ephemeral:zzz")...)
+	release()
+	if !l.ForgetCheckpoint("conv-dur", "ckpt-1") {
+		t.Fatal("ForgetCheckpoint returned false")
+	}
+	got := l.Read().Injected("conv-dur")
+	for _, tok := range durable {
+		if !got[tok] {
+			t.Errorf("expected durable token %q to survive ForgetCheckpoint", tok)
+		}
+	}
+	if got["prompt:ephemeral:zzz"] {
+		t.Errorf("expected ephemeral token to be cleared by ForgetCheckpoint")
 	}
 }

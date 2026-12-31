@@ -1032,7 +1032,7 @@ func mcpRememberTool(dir, name string, raw json.RawMessage) (string, error) {
 	// blocking Ensure ask the same lock a moment apart, and what began in
 	// between was waited out inside the client's call (#1804). One attempt
 	// at the lock decides both.
-	busy, err := index.EnsureForSearchNoWait(dir, search.Options{All: true}, mcpProgress())
+	busy, err := index.EnsureNoteNoWait(dir, mcpProgress())
 	if err != nil {
 		return "", err
 	}
