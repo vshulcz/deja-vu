@@ -286,7 +286,7 @@ func TestLastFiltersProjectAndHarness(t *testing.T) {
 	// No user turn: the assistant's first sentence is the title, because the
 	// alternative is a row that says nothing at all (#692) — marked as the
 	// agent's words since #1100, so it does not read as the reader's question.
-	if !regexp.MustCompile(`\[claude\] gamma\s+Jan 5\s+claude-gamma\s+agent: assistant-only memory`).MatchString(out) {
+	if !regexp.MustCompile(`\[claude\] gamma\s+Jan 5(?:\s+2026)?\s+claude-gamma\s+agent: assistant-only memory`).MatchString(out) {
 		t.Fatalf("title-less last output = %q", out)
 	}
 
@@ -2892,7 +2892,7 @@ func TestANoteBucketShowsTheDayItsIdNames(t *testing.T) {
 	}
 	// The date on the line is the date in the id, not the reader's rendering
 	// of a moment inside it.
-	if !regexp.MustCompile(`Jul 17\s+deja-2026-07-17-edge`).MatchString(out) {
+	if !regexp.MustCompile(`Jul 17(?:\s+2026)?\s+deja-2026-07-17-edge`).MatchString(out) {
 		t.Errorf("line and id disagree:\n%s", out)
 	}
 
@@ -2915,7 +2915,7 @@ func TestANoteBucketShowsTheDayItsIdNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`Jul 17\s+deja-2026…-lookalike`).MatchString(out) {
+	if !regexp.MustCompile(`Jul 17(?:\s+2026)?\s+deja-2026…-lookalike`).MatchString(out) {
 		t.Errorf("a transcript stopped following the reader's zone:\n%s", out)
 	}
 }
@@ -2954,7 +2954,8 @@ func TestTheDateColumnRunsOneWayDownTheScreen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dateRe := regexp.MustCompile(`\s{2,}([A-Z][a-z]{2} \d{1,2})\s{2,}`)
+	dateRe := regexp.MustCompile(`\s{2,}([A-Z][a-z]{2} \d{1,2}(?: \d{4})?)\s{2,}`)
+	nowYear := time.Now().In(time.Local).Year()
 	dates := []string{}
 	for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 		if strings.TrimSpace(line) == "" {
@@ -2964,11 +2965,22 @@ func TestTheDateColumnRunsOneWayDownTheScreen(t *testing.T) {
 		if m == nil {
 			t.Fatalf("no day in %q", line)
 		}
-		day, err := time.Parse("Jan 2", m[1])
+		var (
+			day time.Time
+			err error
+		)
+		if len(strings.Fields(m[1])) == 3 {
+			day, err = time.Parse("Jan 2 2006", m[1])
+		} else {
+			day, err = time.Parse("Jan 2", m[1])
+			if err == nil {
+				day = time.Date(nowYear, day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+			}
+		}
 		if err != nil {
 			t.Fatalf("no day in %q", line)
 		}
-		dates = append(dates, day.Format("01-02"))
+		dates = append(dates, day.Format("2006-01-02"))
 	}
 	if len(dates) < 2 {
 		t.Fatalf("expected at least two rows to compare:\n%s", out)

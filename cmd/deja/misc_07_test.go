@@ -935,7 +935,7 @@ func TestLastPrintsADashForAMissingTimestamp(t *testing.T) {
 		t.Errorf("no dash for the undated session:\n%s", out)
 	}
 	// The dated one still shows its date.
-	if !regexp.MustCompile(`Jul 30\s+ok\s`).MatchString(out) {
+	if !regexp.MustCompile(`Jul 30(?:\s+2026)?\s+ok\s`).MatchString(out) {
 		t.Errorf("dated session lost its date:\n%s", out)
 	}
 	// JSON keeps the raw value: a machine reader wants the field as stored.

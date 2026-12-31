@@ -2679,6 +2679,42 @@ func TestTUIAfterHandoffCollectsTUIApp(t *testing.T) {
 	}
 }
 
+func TestTUIRunExitDrainDoesNotBlockAgainstDetailWorker(t *testing.T) {
+	dir, _ := tuiStore(t)
+	prev := runtime.GOMAXPROCS(2)
+	defer runtime.GOMAXPROCS(prev)
+
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		for range 80 {
+			a := newTUIApp(dir, nil)
+			a.projects = nil
+			a.cwd = ""
+			a.scope = scopeAll
+			a.clock = func() time.Time { return time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC) }
+			a.copy = func(string) error { return nil }
+			a.post(func() {
+				for range 4 {
+					select {
+					case a.loadQ <- model.Session{ID: "drain-on-exit"}:
+					default:
+					}
+				}
+				a.quit = true
+			})
+			a.run()
+			a.bg.Wait()
+		}
+	}()
+
+	select {
+	case <-finished:
+	case <-time.After(10 * time.Second):
+		t.Fatal("tuiApp.run blocked while draining loadQ on exit")
+	}
+}
+
 // Alt+letter is a chord, not typed text: the palette filter and the agents
 // modal must ignore it, as the list and the reader's find already do.
 func TestTUIAltChordsAreNotTypedInModals(t *testing.T) {
