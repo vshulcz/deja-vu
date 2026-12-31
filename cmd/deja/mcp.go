@@ -1712,21 +1712,28 @@ func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string,
 		return "", 0, nil, nil, err
 	}
 	pol := policy.Load()
-	pairs := index.FixesFor(dir, a.Error, int(a.Limit), func(project string) bool {
+	allow := func(project string) bool {
 		return policyAllowsProject(pol, policy.ActivationMCP, project)
-	})
+	}
+	pairs := index.FixesFor(dir, a.Error, int(a.Limit), allow)
+	var fallback fixFallback
 	if len(pairs) == 0 {
-		if near := nearestRecordedError(dir, a.Error, func(project string) bool {
-			return policyAllowsProject(pol, policy.ActivationMCP, project)
-		}); near != "" {
-			pairs = index.FixesFor(dir, near, int(a.Limit), func(project string) bool {
-				return policyAllowsProject(pol, policy.ActivationMCP, project)
-			})
-		}
+		fallback = lookupFixFallback(dir, a.Error, int(a.Limit), allow)
+		pairs = fallback.pairs
 	}
 	if len(pairs) == 0 {
 		if len(teamHits) > 0 {
 			return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
+		}
+		// Held-but-unconfirmed is not never-seen, and the agent asking is
+		// the one that would otherwise re-derive the remedy (#2282).
+		if fallback.candidate {
+			return "Something was run after that error before, and nothing has confirmed it worked - deja names no remedy until something does.", 0, nil, nil, nil
+		}
+		// Recall can quote the very command the exact lookup withheld.
+		if fallback.withheld {
+			const withheld = "What ran after that error on this machine was a merge, a force push or a deletion - deja does not hand those over as a fix."
+			return withheld, 0, nil, nil, nil
 		}
 		// Nothing to look in is not nothing found (#5395). What sessions
 		// said about the error still helps.
@@ -1737,6 +1744,9 @@ func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string,
 			}
 			return note, 0, nil, nil, nil
 		}
+		if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
+			return text, n, nil, nil, nil
+		}
 		// What the heuristic is for is mining pairs out of a transcript, where
 		// a false positive costs a bad pair. Used on the caller it accuses the
 		// agent of passing the wrong thing: measured against twenty error lines
@@ -1746,35 +1756,14 @@ func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string,
 		// guidance stays and the accusation goes: the sentence says what is
 		// true either way, and what to do if it really was a summary.
 		if !index.LooksLikeError(a.Error) {
-			if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-				return text, n, nil, nil, nil
-			}
 			return "No session on this machine ran a command after that error. If that was a summary rather than the failing output, pass the output itself." + emptyStoreNote(dir), 0, nil, nil, nil
-		}
-		// Held-but-unconfirmed is not never-seen, and the agent asking is
-		// the one that would otherwise re-derive the remedy (#2282).
-		if index.FixCandidateSeen(dir, a.Error, func(project string) bool {
-			return policyAllowsProject(pol, policy.ActivationMCP, project)
-		}) {
-			return "Something was run after that error before, and nothing has confirmed it worked - deja names no remedy until something does.", 0, nil, nil, nil
-		}
-		// A remedy exists and was held back because it cannot be taken back;
-		// saying nothing ran would be false. What sessions said still helps.
-		if index.FixWithheldAsIrreversible(dir, a.Error, func(project string) bool {
-			return policyAllowsProject(pol, policy.ActivationMCP, project)
-		}) {
-			const withheld = "What ran after that error on this machine was a merge, a force push or a deletion - deja does not hand those over as a fix."
-			if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-				return withheld + "\n\n" + text, n, nil, nil, nil
-			}
-			return withheld, 0, nil, nil, nil
-		}
-		if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-			return text, n, nil, nil, nil
 		}
 		return "No session on this machine ran a command after that error." + emptyStoreNote(dir), 0, nil, nil, nil
 	}
 	var fb strings.Builder
+	if fallback.near != "" {
+		fb.WriteString("Partial match on a longer error line.\n")
+	}
 	app.WriteFixEntries(&fb, buildFixEntries(dir, cwd, pairs), true)
 	out := strings.TrimRight(fb.String(), "\n")
 	if len(teamHits) > 0 {

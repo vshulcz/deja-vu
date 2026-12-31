@@ -755,6 +755,12 @@ func FixWithheldAsIrreversible(dir, text string, allow func(project string) bool
 	return false
 }
 
+// CanSuggestError requires a confirmed, usable remedy before a partial match
+// can suggest this error line. Exact lookups can also show unconfirmed pairs.
+func (p FixPair) CanSuggestError() bool {
+	return p.Error != "" && !p.Candidate && !nonServableFixPair(p)
+}
+
 // nonServableFixPair reports whether p is a remedy FixesFor and
 // FixCandidateSeen must never surface: the failure echoed back, an
 // irreversible command, an abandonment or VCS workflow command that did not
