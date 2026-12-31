@@ -1050,5 +1050,9 @@ func (rp *replacePass) commit() error {
 		updateReceipts(rp.dir, rp.tmp, rp.m, changedKeys)
 	}
 	refreshExperienceSidecarLocked(rp.tmp, rp.m, changedKeys)
-	return rp.swap()
+	if err := rp.swap(); err != nil {
+		return err
+	}
+	_ = ensureTeamIndexLocked(rp.dir, false)
+	return nil
 }

@@ -147,6 +147,29 @@ func lockTeamIndex(dir string) (func(), error) {
 	}, nil
 }
 
+func tryLockTeamIndex(dir string) (func(), bool, error) {
+	cleanDir := filepath.Clean(dir)
+	val, _ := teamIndexProcLocks.LoadOrStore(cleanDir, &sync.Mutex{})
+	mu, ok := val.(*sync.Mutex)
+	if !ok {
+		return nil, false, fmt.Errorf("team index lock entry for %s has unexpected type %T", cleanDir, val)
+	}
+	if !mu.TryLock() {
+		return nil, false, nil
+	}
+	unlockFile, locked, lockErr := tryLockDir(teamIndexLockTarget(cleanDir))
+	if lockErr != nil || !locked {
+		mu.Unlock()
+		return nil, false, lockErr
+	}
+	return func() {
+		if unlockFile != nil {
+			unlockFile()
+		}
+		mu.Unlock()
+	}, true, nil
+}
+
 func validateTeamManifest(localDir, teamID string) error {
 	_, err := team.LoadManifest(localDir)
 	if err == nil || errors.Is(err, team.ErrManifestNotFound) || errors.Is(err, fs.ErrNotExist) {
@@ -172,14 +195,24 @@ func resolveTeamRepoKey(ctx context.Context, repoDir, localDir, teamID string) (
 
 // EnsureTeamIndexAt behaves like EnsureTeamIndex with an explicit evaluation clock.
 func EnsureTeamIndexAt(dir string, force bool, now time.Time) error {
-	return ensureTeamIndexAt(dir, force, now, false)
+	return ensureTeamIndexAt(dir, force, now, false, false)
+}
+
+// EnsureTeamIndexNoWait updates team sidecars only when both index and team
+// locks are immediately available, returning nil when another process holds them.
+func EnsureTeamIndexNoWait(dir string, force bool) error {
+	return ensureTeamIndexNoWaitAt(dir, force, time.Now().UTC())
+}
+
+func ensureTeamIndexNoWaitAt(dir string, force bool, now time.Time) error {
+	return ensureTeamIndexAt(dir, force, now, false, true)
 }
 
 func ensureTeamIndexLocked(dir string, force bool) error {
-	return ensureTeamIndexAt(dir, force, time.Now().UTC(), true)
+	return ensureTeamIndexAt(dir, force, time.Now().UTC(), true, false)
 }
 
-func ensureTeamIndexAt(dir string, force bool, now time.Time, holdsIndexLock bool) error {
+func ensureTeamIndexAt(dir string, force bool, now time.Time, holdsIndexLock, noWait bool) error {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -210,17 +243,39 @@ func ensureTeamIndexAt(dir string, force bool, now time.Time, holdsIndexLock boo
 	}
 
 	if !holdsIndexLock {
-		unlockIdx, idxErr := lockDir(dir)
-		if idxErr != nil {
-			return idxErr
+		if noWait {
+			unlockIdx, ok, idxErr := tryLockDir(dir)
+			if idxErr != nil {
+				return idxErr
+			}
+			if !ok {
+				return nil
+			}
+			defer unlockIdx()
+		} else {
+			unlockIdx, idxErr := lockDir(dir)
+			if idxErr != nil {
+				return idxErr
+			}
+			defer unlockIdx()
 		}
-		defer unlockIdx()
 	}
-	unlock, lockErr := lockTeamIndex(dir)
-	if lockErr != nil {
-		return lockErr
+	if noWait {
+		unlock, ok, lockErr := tryLockTeamIndex(dir)
+		if lockErr != nil {
+			return lockErr
+		}
+		if !ok {
+			return nil
+		}
+		defer unlock()
+	} else {
+		unlock, lockErr := lockTeamIndex(dir)
+		if lockErr != nil {
+			return lockErr
+		}
+		defer unlock()
 	}
-	defer unlock()
 
 	lockedCfg, cfgErr := team.LoadTeamsConfig()
 	if cfgErr != nil {
@@ -424,7 +479,7 @@ func QueryTeamCards(ctx context.Context, dir string, opts TeamQueryOptions) (Tea
 		return TeamQueryResult{}, nil
 	}
 
-	if idxErr := EnsureTeamIndexAt(dir, false, now); idxErr != nil && !Unwritable(idxErr) {
+	if idxErr := ensureTeamIndexNoWaitAt(dir, false, now); idxErr != nil && !Unwritable(idxErr) {
 		return TeamQueryResult{}, idxErr
 	}
 	entries, err := loadOrMaterializeEntries(dir, cfg, now)
@@ -561,7 +616,7 @@ func lookupTeamCardAt(ctx context.Context, dir, idOrPrefix, repoDir, teamOverrid
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	if idxErr := EnsureTeamIndexAt(dir, false, now); idxErr != nil && !Unwritable(idxErr) {
+	if idxErr := ensureTeamIndexNoWaitAt(dir, false, now); idxErr != nil && !Unwritable(idxErr) {
 		return nil, idxErr
 	}
 	entries, err := loadOrMaterializeEntries(dir, cfg, now)
