@@ -709,12 +709,17 @@ func TestTheIncrementalMergeKeepsAFirstSighting(t *testing.T) {
 		}}
 	}
 	mergeFixes(dir, dir, nil, []model.Session{session("one", time.Now().Add(-time.Hour))}, map[string]bool{})
-	if got := FixesFor(dir, errText, 3, nil); len(got) != 1 || !got[0].Candidate {
+	got := FixesFor(dir, errText, 3, nil)
+	if len(got) != 1 || !got[0].Candidate {
 		t.Fatalf("one sighting should come back marked unconfirmed: %+v", got)
 	}
+	if got[0].CanSuggestError() {
+		t.Fatal("a single sighting suggested a partial match")
+	}
 	mergeFixes(dir, dir, nil, []model.Session{session("two", time.Now())}, map[string]bool{})
-	if got := FixesFor(dir, errText, 3, nil); len(got) == 0 {
-		t.Errorf("the second update confirmed the remedy and nothing was served: %+v", ReadFixes(dir))
+	got = FixesFor(dir, errText, 3, nil)
+	if len(got) == 0 || !got[0].CanSuggestError() {
+		t.Errorf("the second sighting should allow a partial match: %+v", got)
 	}
 }
 
