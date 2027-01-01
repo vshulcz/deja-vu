@@ -1067,8 +1067,24 @@ func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
 	if out == "" {
 		return ""
 	}
-	if sess := currentMCPClientSession(); sess != nil && !sess.claimInvariantsBlock(dir, out) {
-		return ""
+	if sess := currentMCPClientSession(); sess != nil {
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) < 2 {
+			return ""
+		}
+		var kept []string
+		for _, line := range lines[1:] {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			if sess.claimInvariantLine(dir, line) {
+				kept = append(kept, line)
+			}
+		}
+		if len(kept) == 0 {
+			return ""
+		}
+		out = lines[0] + "\n" + strings.Join(kept, "\n") + "\n\n"
 	}
 	return out
 }

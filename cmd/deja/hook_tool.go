@@ -1079,7 +1079,7 @@ func commandFailureLine(dir, cwd, cmd string) string {
 		return pol.Allows(policy.ActivationAuto, project)
 	}
 	fail, ok := index.CommandFailedBefore(dir, cmd, allow)
-	if !ok {
+	if !ok || isTransientEnvFailureLine(fail.Line) || orientSkipFixError(fail.Line) {
 		return ""
 	}
 	// Where it happened, when that is not here. The line is keyed on the shape
@@ -1097,14 +1097,14 @@ func commandFailureLine(dir, cwd, cmd string) string {
 		search.SafeCommand(fail.Head), where, search.SafeLine(fail.Line), toolSessionCount(fail.Sessions))
 	if where == "" {
 		for _, p := range index.FixesForCommand(dir, cmd, fail.Line, 4, allow) {
-			if p.Candidate {
+			if p.Candidate || isTransientEnvFailureLine(p.Error) || orientSkipFixError(p.Error) {
 				continue
 			}
 			if p.Project == "" || cwd == "" || !hookProjectIs(cwd, p.Project) {
 				continue
 			}
 			cleanCmd, ok := withoutFailedExit(orientCommand(strings.TrimPrefix(strings.TrimSpace(search.SafeCommand(p.Command)), "$ ")))
-			if !ok || cleanCmd == "" {
+			if !ok || cleanCmd == "" || orientEphemeralCommand(cleanCmd) || orientDestructiveRemedy(cleanCmd) {
 				continue
 			}
 			remedy := " — next command that worked: " + cleanCmd
@@ -1176,16 +1176,16 @@ func confirmedCommandTrapLine(dir, cwd, cmd string) string {
 	allow := func(project string) bool {
 		return pol.Allows(policy.ActivationAuto, project) && here(project)
 	}
-	if fail, ok := index.CommandFailedBefore(dir, cmd, allow); ok && fail.Project != "" && here(fail.Project) && !isUnitTestFailureLine(fail.Line) && !isTransientEnvFailureLine(fail.Line) {
+	if fail, ok := index.CommandFailedBefore(dir, cmd, allow); ok && fail.Project != "" && here(fail.Project) && !isUnitTestFailureLine(fail.Line) && !isTransientEnvFailureLine(fail.Line) && !orientSkipFixError(fail.Line) {
 		for _, p := range index.FixesForCommand(dir, cmd, fail.Line, 4, allow) {
-			if p.Candidate || p.Command == "" {
+			if p.Candidate || p.Command == "" || isTransientEnvFailureLine(p.Error) || orientSkipFixError(p.Error) {
 				continue
 			}
 			if p.Project != "" && !here(p.Project) {
 				continue
 			}
 			cleanCmd, ok := withoutFailedExit(orientCommand(strings.TrimPrefix(strings.TrimSpace(search.SafeCommand(p.Command)), "$ ")))
-			if !ok || cleanCmd == "" {
+			if !ok || cleanCmd == "" || orientEphemeralCommand(cleanCmd) || orientDestructiveRemedy(cleanCmd) {
 				continue
 			}
 			if normalizedCommandText(cleanCmd) == inNorm {

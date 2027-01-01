@@ -632,6 +632,12 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 	release()
 
 	for _, n := range thrashNotices {
+		if dir != "" && strings.TrimSpace(view.SessionID) != "" && !inReadOnlyEval() {
+			tok := "midrefresh:thrash:" + shortHash(strings.ToLower(filepath.ToSlash(filepath.Clean(n.display))))
+			if !hookengine.NewLedger(dir).ClaimOnce(lifetimeOnceSessionKey(view.SessionID), tok) {
+				continue
+			}
+		}
 		if msg := midSessionThrashLine(dir, view.SessionID, view.CWD, view.TranscriptPath, n.display, n.count); msg != "" {
 			warnings = append(warnings, msg)
 		}

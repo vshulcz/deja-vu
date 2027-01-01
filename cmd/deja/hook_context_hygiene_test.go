@@ -2299,3 +2299,173 @@ func TestSelectAntigravityWorkspacesOverridesAndRejectsHomeBleed(t *testing.T) {
 		t.Fatalf("expected non-git parent directory to reject nested repo file, got %v", got)
 	}
 }
+
+func TestCoalesceAntigravityStepsDeduplicatesParagraphsAndLifetimeCards(t *testing.T) {
+	hermeticEnv(t)
+	dir := t.TempDir()
+	sid := "conv-coalesce-dedup"
+	body := strings.Join([]string{
+		"likely target: worker.go",
+		"standing decision on worker.go: keep retries bounded",
+		"recorded note: run unit tests before committing",
+		"Last time this project ran go test it ended with exit 1",
+	}, "\n\n")
+	steps := []antigravityInjectStep{{EphemeralMessage: frameRecall(body)}}
+	first := coalesceAntigravityStepsForSession(dir, sid, steps)
+	if len(first) != 1 {
+		t.Fatalf("first coalesce returned %d steps, want 1", len(first))
+	}
+	for _, want := range []string{"likely target: worker.go", "standing decision on worker.go:", "recorded note:", "Last time this project ran"} {
+		if !strings.Contains(first[0].EphemeralMessage, want) {
+			t.Fatalf("first coalesce missing %q:\n%s", want, first[0].EphemeralMessage)
+		}
+	}
+	if second := coalesceAntigravityStepsForSession(dir, sid, steps); len(second) != 0 {
+		t.Fatalf("second coalesce repeated duplicate paragraphs: %+v", second)
+	}
+	forgetOnCheckpoint(dir, sid, "ckpt-1")
+	afterCkptBody := strings.Join([]string{
+		"Compaction context\nObjective: ship fix",
+		"standing decision on worker.go: keep retries bounded",
+		"recorded note: run unit tests before committing",
+		"Last time this project ran go test it ended with exit 1",
+	}, "\n\n")
+	third := coalesceAntigravityStepsForSession(dir, sid, []antigravityInjectStep{{EphemeralMessage: frameRecall(afterCkptBody)}})
+	if len(third) != 1 {
+		t.Fatalf("post-checkpoint coalesce returned %d steps, want 1", len(third))
+	}
+	got := third[0].EphemeralMessage
+	if !strings.Contains(got, "Compaction context") {
+		t.Fatalf("post-checkpoint coalesce dropped Compaction context:\n%s", got)
+	}
+	for _, banned := range []string{"standing decision on worker.go:", "recorded note:", "Last time this project ran"} {
+		if strings.Contains(got, banned) {
+			t.Fatalf("post-checkpoint coalesce repeated lifetime card %q:\n%s", banned, got)
+		}
+	}
+}
+
+func TestAntigravityThrashExcludesBrainAndScratchPaths(t *testing.T) {
+	ws := t.TempDir()
+	planPath := "/Users/alex/.gemini/antigravity-cli/brain/conv-1/plan.md"
+	scratchPath := "/Users/alex/.gemini/antigravity-cli/brain/conv-1/scratch/tmp.py"
+	steps := make([]transcriptStep, 0, 4)
+	for range 4 {
+		steps = append(steps, transcriptStep{
+			Type: "PLANNER_RESPONSE",
+			ToolCalls: []any{
+				map[string]any{"name": "edit_file", "args": map[string]any{"Path": planPath}},
+				map[string]any{"name": "edit_file", "args": map[string]any{"Path": scratchPath}},
+			},
+		})
+	}
+	if file, count := antigravityThrashFile(ws, steps); file != "" || count != 0 {
+		t.Fatalf("expected brain/scratch paths excluded from thrash, got (%q, %d)", file, count)
+	}
+}
+
+func TestMidSessionRefreshFailStreakHonorsSeenTokens(t *testing.T) {
+	hermeticEnv(t)
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, ws)
+	appendLiveRuleWithRepo(filepath.Join(dir, "live_rules.jsonl"), sources.RepoEntry{
+		ID: "r1", Kind: "rule", Text: "always run unit tests before committing", Files: []string{"worker.go"}, Date: "2026-06-04", From: "sid-fail",
+	}, nil, ws)
+	transcript := filepath.Join(t.TempDir(), "small.jsonl")
+	if err := os.WriteFile(transcript, []byte("small\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, toks := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-fail", transcript, 3, "")
+	if got == "" || len(toks) == 0 {
+		t.Fatalf("first fail-streak call returned (%q, %v), want rule and tokens", got, toks)
+	}
+	// Simulate a higher fail streak bucket while keeping body/rules tokens seen.
+	hookengine.NewLedger(dir).RecordIDs("sid-fail", toks...)
+	if dup, dupToks := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-fail", transcript, 6, ""); dup != "" || len(dupToks) != 0 {
+		t.Fatalf("expected failStreak=6 to suppress already-seen rules, got (%q, %v)", dup, dupToks)
+	}
+}
+
+func TestTransientGitNetworkFailuresSuppressedInCommandAdvisories(t *testing.T) {
+	for _, line := range []string{
+		"fatal: unable to access 'https://github.com/org/repo.git/': Failed to connect",
+		"error: cannot lock ref 'refs/remotes/origin/main'",
+		"dial tcp 203.0.113.10:443: i/o timeout",
+	} {
+		if !isTransientEnvFailureLine(line) {
+			t.Fatalf("isTransientEnvFailureLine(%q) = false, want true", line)
+		}
+	}
+}
+
+func TestSingleSessionExperienceConceptDroppedFromUnanchoredRadar(t *testing.T) {
+	it := index.ExperienceItem{
+		Kind:     index.ExperienceConcept,
+		Subject:  "session-files",
+		Sessions: 1,
+		Files:    []string{"docs/notes.md"},
+	}
+	if got := filterExperienceItemsForQuery([]index.ExperienceItem{it}, nil); len(got) != 0 {
+		t.Fatalf("expected single-session concept dropped without query files, got %+v", got)
+	}
+	if got := filterExperienceItemsForQuery([]index.ExperienceItem{it}, []string{"docs/notes.md"}); len(got) != 1 {
+		t.Fatalf("expected single-session concept kept when query touches its file, got %+v", got)
+	}
+	multi := it
+	multi.Sessions = 2
+	if got := filterExperienceItemsForQuery([]index.ExperienceItem{multi}, nil); len(got) != 1 {
+		t.Fatalf("expected multi-session concept kept without query files, got %+v", got)
+	}
+}
+
+func TestAntigravityCallPathsSplitsCommaWhereAndCommandRepoFlags(t *testing.T) {
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "beta")
+	for _, repo := range []string{alpha, beta} {
+		if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := antigravityCallPaths(map[string]any{"where": alpha + "," + beta})
+	if len(paths) != 2 || paths[0] != alpha || paths[1] != beta {
+		t.Fatalf("antigravityCallPaths(where) = %v, want [%q %q]", paths, alpha, beta)
+	}
+	cmdPaths := extractCommandAbsPaths("git -C " + beta + " status")
+	if len(cmdPaths) != 1 || cmdPaths[0] != beta {
+		t.Fatalf("extractCommandAbsPaths = %v, want [%q]", cmdPaths, beta)
+	}
+	steps := []transcriptStep{
+		{
+			Type: "PLANNER_RESPONSE",
+			ToolCalls: []any{
+				map[string]any{"name": "locate", "args": map[string]any{"where": beta + "," + alpha}},
+			},
+		},
+		{Type: "USER_INPUT", Content: "check repo"},
+	}
+	ws, pws := selectAntigravityWorkspaces([]string{alpha}, "", steps)
+	if filepath.Clean(ws) != filepath.Clean(beta) || filepath.Clean(pws) != filepath.Clean(beta) {
+		t.Fatalf("selectAntigravityWorkspaces = (%q, %q), want (%q, %q)", ws, pws, beta, beta)
+	}
+}
+
+func TestClaimInvariantLineDeduplicatesIndividualBulletsAcrossCalls(t *testing.T) {
+	sess := newMCPClientSession("conn-1")
+	dir := t.TempDir()
+	for _, line := range []string{"- A", "- B", "- C"} {
+		if !sess.claimInvariantLine(dir, line) {
+			t.Fatalf("first claimInvariantLine(%q) = false, want true", line)
+		}
+	}
+	var got []string
+	for _, line := range []string{"- B", "- C", "- D"} {
+		if sess.claimInvariantLine(dir, line) {
+			got = append(got, line)
+		}
+	}
+	if !slices.Equal(got, []string{"- D"}) {
+		t.Fatalf("second claimInvariantLine batch kept %v, want [- D]", got)
+	}
+}

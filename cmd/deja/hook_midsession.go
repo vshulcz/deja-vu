@@ -269,6 +269,10 @@ func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath s
 	bodyTok := midSessionBodyToken(goal, rules)
 	rulesTok := midSessionRulesToken(rules)
 	failBodyTok := midSessionFailBodyToken(goal, rules)
+	failRulesTok := "midrefresh:failgoal:" + shortHash(goal)
+	if len(rules) > 0 {
+		failRulesTok = "midrefresh:failrules:" + shortHash(strings.Join(rules, "\n"))
+	}
 	if failStreak < midSessionRefreshFailStreak {
 		if bodyTok != "" && seen[bodyTok] {
 			return "", nil
@@ -276,7 +280,7 @@ func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath s
 		if rulesTok != "" && seen[rulesTok] {
 			return "", nil
 		}
-	} else if failBodyTok != "" && seen[failBodyTok] {
+	} else if (failBodyTok != "" && seen[failBodyTok]) || (failRulesTok != "" && seen[failRulesTok]) {
 		return "", nil
 	}
 	header := "Active constraints refresh:"
@@ -306,8 +310,13 @@ func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath s
 		if rulesTok != "" {
 			toks = append(toks, rulesTok)
 		}
-	} else if failBodyTok != "" {
-		toks = append(toks, failBodyTok)
+	} else {
+		if failBodyTok != "" {
+			toks = append(toks, failBodyTok)
+		}
+		if failRulesTok != "" {
+			toks = append(toks, failRulesTok)
+		}
 	}
 	return out, toks
 }
@@ -325,7 +334,7 @@ func isAgentScratchOrBrainPath(raw string) bool {
 	if !strings.HasSuffix(padded, "/") {
 		padded += "/"
 	}
-	return strings.Contains(padded, "/.gemini/") || strings.Contains(padded, "/antigravity-cli/brain/")
+	return strings.Contains(padded, "/.gemini/") || strings.Contains(padded, "/antigravity-cli/brain/") || strings.Contains(padded, "/scratch/")
 }
 
 func isThrashExcludedPath(cwd, raw string) bool {
