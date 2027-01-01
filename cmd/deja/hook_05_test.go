@@ -1591,7 +1591,11 @@ func TestOpenerLineKeepsTheYearOfAnOldRecall(t *testing.T) {
 	// This year's sessions keep the short form: the year adds nothing there
 	// and the line is read aloud.
 	recent := old
-	recent.Updated = time.Now().AddDate(0, 0, -3)
+	now := time.Now()
+	recent.Updated = now.AddDate(0, 0, -3)
+	if recent.Updated.Local().Year() != now.Local().Year() {
+		recent.Updated = time.Date(now.Local().Year(), time.January, 1, 0, 0, 0, 0, now.Local().Location())
+	}
 	line = openerLine(recent, nil)
 	if strings.Contains(line, recent.Updated.Local().Format("2006")) {
 		t.Errorf("this year's recall carries a redundant year: %q", line)

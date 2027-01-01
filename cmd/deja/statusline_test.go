@@ -356,12 +356,16 @@ func seedTouchedIndex(t *testing.T, sessions int, sharedFile string) string {
 		t.Fatal(err)
 	}
 	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
+	base := time.Now().UTC().Truncate(time.Hour).AddDate(0, 0, -6)
 	for i := range sessions {
 		sid := fmt.Sprintf("t%02d", i)
-		body := `{"type":"user","sessionId":"` + sid + `","cwd":"/w/t","timestamp":"2026-07-1` +
-			strconv.Itoa(i%10) + `T10:00:00Z","message":{"role":"user","content":"pool sizing, round ` + strconv.Itoa(i) + `"}}` + "\n" +
-			`{"type":"assistant","sessionId":"` + sid + `","cwd":"/w/t","timestamp":"2026-07-1` +
-			strconv.Itoa(i%10) + `T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read","input":{"file_path":"` + sharedFile + `"}}]}}` + "\n"
+		ts := base.Add(time.Duration(i%6) * 24 * time.Hour)
+		t0 := ts.Format(time.RFC3339)
+		t1 := ts.Add(time.Minute).Format(time.RFC3339)
+		body := `{"type":"user","sessionId":"` + sid + `","cwd":"/w/t","timestamp":"` + t0 +
+			`","message":{"role":"user","content":"pool sizing, round ` + strconv.Itoa(i) + `"}}` + "\n" +
+			`{"type":"assistant","sessionId":"` + sid + `","cwd":"/w/t","timestamp":"` + t1 +
+			`","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read","input":{"file_path":"` + sharedFile + `"}}]}}` + "\n"
 		if err := os.WriteFile(filepath.Join(root, sid+".jsonl"), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
