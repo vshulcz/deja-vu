@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // OpencodeDiffDir is where those files live: beside the database, under
@@ -47,7 +48,7 @@ func OpencodeDiffFiles() []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		if e.IsDir() || !ingestio.HasExt(e.Name(), ".json") {
 			continue
 		}
 		// Only the session-keyed ones: the directory is opencode's and it may
@@ -73,7 +74,7 @@ type opencodeDiffEntry struct {
 // what it changed. Empty lists are ordinary — most sessions change nothing —
 // and return no session rather than an empty one.
 func ParseOpencodeDiff(path string) ([]model.Session, error) {
-	id := strings.TrimSuffix(filepath.Base(path), ".json")
+	id := ingestio.TrimExt(filepath.Base(path), ".json")
 	if !strings.HasPrefix(id, "ses_") {
 		return nil, nil
 	}
@@ -278,7 +279,7 @@ func ParseOpencodeDiffSessions(paths []string) ([]model.Session, error) {
 	var ids []string
 	seen := map[string]bool{}
 	for _, p := range paths {
-		id := strings.TrimSuffix(filepath.Base(p), ".json")
+		id := ingestio.TrimExt(filepath.Base(p), ".json")
 		if !strings.HasPrefix(id, "ses_") || seen[id] {
 			continue
 		}
