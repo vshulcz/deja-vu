@@ -40,7 +40,8 @@ func TestParsePiSpawnParentSuffixCaseInsensitive(t *testing.T) {
 			}
 			message := `{"type":"message","id":"u1","timestamp":"2026-10-01T22:27:59Z","message":{"role":"user","content":"hello"}}`
 			path := filepath.Join(t.TempDir(), "child.jsonl")
-			if err := os.WriteFile(path, []byte(string(header)+"\n"+message+"\n"), 0o600); err != nil {
+			err = os.WriteFile(path, []byte(string(header)+"\n"+message+"\n"), 0o600)
+			if err != nil {
 				t.Fatal(err)
 			}
 			sessions, err := ParsePiFile(path)
