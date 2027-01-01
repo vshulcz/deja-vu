@@ -30,7 +30,7 @@ func hasPlainSidecarHeader(raw []byte) bool {
 		return false
 	}
 	ver := binary.LittleEndian.Uint16(raw[4:6])
-	return ver >= 1 && ver <= sidecarVersion
+	return ver >= 1 && ver <= sidecarVersionV4
 }
 
 func migrateVectorSidecar(indexDir string, dek []byte) error {
@@ -73,7 +73,14 @@ func migrateVectorSidecar(indexDir string, dek []byte) error {
 // it. A version 1 file is still read, and its vectors are rekeyed on the next
 // `deja embed` while the layout they were made for holds; a version 2 file is
 // rekeyed by its own identity, wherever its records now sit.
-const sidecarVersion uint16 = 3
+//
+// Version 4 adds a payload encoding byte after the version. It is written only
+// when int8 quantization is opted into (embed.quantize = "int8"); float32
+// remains the default layout in version 3.
+const (
+	sidecarVersion   uint16 = 3
+	sidecarVersionV4 uint16 = 4
+)
 
 var magic = [4]byte{'D', 'J', 'V', '1'}
 
@@ -86,6 +93,30 @@ type Vector struct {
 	Ident  uint64
 	Key    string
 	Values []float32
+	// q, scale and qnorm hold a version 4 int8 payload read from or destined
+	// for a sidecar. While q is non-nil, Values is nil and scoring reads the
+	// compact payload directly instead of expanding it back to float32.
+	q     []int8
+	scale float32
+	qnorm float64
+}
+
+// cosine scores the vector against query, using the compact int8 payload when
+// the vector came from a version 4 int8 sidecar.
+func (v *Vector) cosine(query []float32) float64 {
+	if v.q != nil {
+		return cosineInt8(query, v.q, v.qnorm)
+	}
+	return Cosine(query, v.Values)
+}
+
+// floats returns the float32 values of the vector, expanding a compact int8
+// payload when needed (writing a v3 sidecar, for one).
+func (v *Vector) floats() []float32 {
+	if v.q != nil {
+		return dequantizeInt8(v.q, v.scale)
+	}
+	return v.Values
 }
 
 // RecordIdent names a record by what it holds rather than where it sits: its
@@ -233,6 +264,10 @@ type Sidecar struct {
 	// Version is the format the file was read in, which names the identity
 	// its vectors hold. Zero means current.
 	Version uint16
+	// encoding is the payload encoding read from a version 4 header; write
+	// chooses version 4 int8 only when it is sidecarEncodingInt8, and version 3
+	// float32 otherwise.
+	encoding sidecarEncoding
 }
 
 // Stale reports whether a sidecar was built for a different index than the one
@@ -383,6 +418,10 @@ func embedIndexSync(ctx context.Context, dir string, client *Client, keep func(i
 }
 
 func prepareSidecar(dir string, client *Client, keep func(index.Record) bool) ([]index.OffsetRecord, string, Sidecar, map[uint64]bool, error) {
+	enc, err := client.sidecarEncoding()
+	if err != nil {
+		return nil, "", Sidecar{}, nil, err
+	}
 	recs, err := index.ReadRecords(dir)
 	if err != nil {
 		return nil, "", Sidecar{}, nil, fmt.Errorf("read index records: %w", err)
@@ -428,9 +467,16 @@ func prepareSidecar(dir string, client *Client, keep func(index.Record) bool) ([
 			continue
 		}
 		covered[id] = true
-		kept = append(kept, Vector{Offset: r.Offset, Ident: id, Key: v.Key, Values: v.Values})
+		nv := v
+		nv.Offset = r.Offset
+		nv.Ident = id
+		kept = append(kept, nv)
 	}
+	old.encoding = enc
 	old.Version = sidecarVersion
+	if old.encoding == sidecarEncodingInt8 {
+		old.Version = sidecarVersionV4
+	}
 	old.Vectors = kept
 	return recs, gen, old, covered, nil
 }
@@ -647,15 +693,19 @@ func (s *sidecarReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func sidecarMinEntryBytes(version, dim uint16) int64 {
+func sidecarMinEntryBytes(version uint16, enc sidecarEncoding, dim uint16) int64 {
 	base := int64(8 + 4)
 	if version >= 2 {
 		base += 8
 	}
+	if version >= sidecarVersionV4 && enc == sidecarEncodingInt8 {
+		// One float32 scale plus dim int8 payload bytes.
+		return base + 4 + int64(dim)
+	}
 	return base + int64(dim)*4
 }
 
-func sidecarVectorCount(count uint64, version, dim uint16, rem int64) (int, error) {
+func sidecarVectorCount(count uint64, version uint16, enc sidecarEncoding, dim uint16, rem int64) (int, error) {
 	if count > uint64(math.MaxInt) {
 		return 0, errors.New("invalid vector sidecar dimensions")
 	}
@@ -663,7 +713,7 @@ func sidecarVectorCount(count uint64, version, dim uint16, rem int64) (int, erro
 	if n > maxSidecarVectors || dim > maxSidecarDim {
 		return 0, errors.New("invalid vector sidecar dimensions")
 	}
-	if rem < 0 || int64(n) > rem/sidecarMinEntryBytes(version, dim) {
+	if rem < 0 || int64(n) > rem/sidecarMinEntryBytes(version, enc, dim) {
 		return 0, errors.New("vector sidecar count exceeds file size")
 	}
 	return n, nil
@@ -705,8 +755,12 @@ func readFile(path string) (Sidecar, error) {
 	if err != nil {
 		return Sidecar{}, err
 	}
-	out := Sidecar{Model: h.Model, Generation: h.Generation, Dim: h.Dim, Covered: h.Covered, Vectors: make([]Vector, h.Count), Version: h.Version}
+	out := Sidecar{Model: h.Model, Generation: h.Generation, Dim: h.Dim, Covered: h.Covered, Vectors: make([]Vector, h.Count), Version: h.Version, encoding: h.encoding}
+	quantized := h.Version >= sidecarVersionV4 && h.encoding == sidecarEncodingInt8
 	vecBytes := int64(out.Dim) * 4
+	if quantized {
+		vecBytes = int64(out.Dim)
+	}
 	for i := range out.Vectors {
 		if err = binary.Read(r, binary.LittleEndian, &out.Vectors[i].Offset); err != nil {
 			return Sidecar{}, err
@@ -718,6 +772,30 @@ func readFile(path string) (Sidecar, error) {
 		}
 		if out.Vectors[i].Key, err = readString(r); err != nil {
 			return Sidecar{}, err
+		}
+		if quantized {
+			var scale float32
+			if err = binary.Read(r, binary.LittleEndian, &scale); err != nil {
+				return Sidecar{}, err
+			}
+			if !validInt8Scale(scale) {
+				return Sidecar{}, errors.New("vector sidecar contains invalid scale")
+			}
+			if vecBytes > r.rem {
+				return Sidecar{}, io.ErrUnexpectedEOF
+			}
+			q := make([]int8, out.Dim)
+			if err = binary.Read(r, binary.LittleEndian, q); err != nil {
+				return Sidecar{}, err
+			}
+			if err := validateInt8Payload(q, scale); err != nil {
+				return Sidecar{}, fmt.Errorf("vector sidecar contains %w", err)
+			}
+			qnorm := int8Norm(q)
+			out.Vectors[i].q = q
+			out.Vectors[i].scale = scale
+			out.Vectors[i].qnorm = qnorm
+			continue
 		}
 		if vecBytes > r.rem {
 			return Sidecar{}, io.ErrUnexpectedEOF
@@ -771,7 +849,14 @@ func write(dir string, s Sidecar) error {
 		// reporting, and the checks were branches nothing could reach.
 		ew := &errWriter{w: dst}
 		ew.write(magic[:])
-		ew.num(sidecarVersion)
+		version := sidecarVersion
+		if s.encoding == sidecarEncodingInt8 {
+			version = sidecarVersionV4
+		}
+		ew.num(version)
+		if version >= sidecarVersionV4 {
+			ew.num(uint8(s.encoding))
+		}
 		ew.num(uint16(s.Dim)) //nolint:gosec // model dimensions are far below 65536, and readFile refuses above 16384
 		ew.str(s.Model)
 		ew.str(s.Generation)
@@ -781,7 +866,26 @@ func write(dir string, s Sidecar) error {
 			ew.num(v.Offset)
 			ew.num(v.Ident)
 			ew.str(v.Key)
-			ew.num(v.Values)
+			if version >= sidecarVersionV4 {
+				q, scale := v.q, v.scale
+				if q == nil {
+					var qErr error
+					q, scale, qErr = quantizeInt8(v.Values)
+					if qErr != nil {
+						return fmt.Errorf("vector sidecar: %w", qErr)
+					}
+				} else if vErr := validateInt8Payload(q, scale); vErr != nil {
+					return fmt.Errorf("vector sidecar: %w", vErr)
+				}
+				ew.num(scale)
+				ew.num(q)
+				continue
+			}
+			vals := v.floats()
+			if hasNonFiniteFloat32(vals) {
+				return errors.New("vector sidecar contains non-finite value")
+			}
+			ew.num(vals)
 		}
 		if ew.err != nil {
 			return ew.err

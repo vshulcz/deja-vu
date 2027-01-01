@@ -21,6 +21,7 @@ type SidecarHeader struct {
 	Count      int
 	Covered    int
 	Version    uint16
+	encoding   sidecarEncoding
 }
 
 // readSidecarHeader parses the DJV1 header and validates its declared counts
@@ -32,8 +33,19 @@ func readSidecarHeader(r *sidecarReader) (SidecarHeader, error) {
 	}
 	var version, dim uint16
 	var count, covered uint64
-	if err := binary.Read(r, binary.LittleEndian, &version); err != nil || version < 1 || version > sidecarVersion {
+	if err := binary.Read(r, binary.LittleEndian, &version); err != nil || version < 1 || version > sidecarVersionV4 {
 		return SidecarHeader{}, errors.New("unsupported vector sidecar")
+	}
+	enc := sidecarEncodingFloat32
+	if version >= sidecarVersionV4 {
+		var raw uint8
+		if err := binary.Read(r, binary.LittleEndian, &raw); err != nil {
+			return SidecarHeader{}, err
+		}
+		enc = sidecarEncoding(raw)
+		if enc != sidecarEncodingFloat32 && enc != sidecarEncodingInt8 {
+			return SidecarHeader{}, errors.New("unsupported vector sidecar encoding")
+		}
 	}
 	if err := binary.Read(r, binary.LittleEndian, &dim); err != nil {
 		return SidecarHeader{}, err
@@ -55,7 +67,7 @@ func readSidecarHeader(r *sidecarReader) (SidecarHeader, error) {
 	if covered > uint64(math.MaxInt) {
 		return SidecarHeader{}, errors.New("invalid vector sidecar covered count")
 	}
-	vecCount, err := sidecarVectorCount(count, version, dim, r.rem)
+	vecCount, err := sidecarVectorCount(count, version, enc, dim, r.rem)
 	if err != nil {
 		return SidecarHeader{}, err
 	}
@@ -66,6 +78,7 @@ func readSidecarHeader(r *sidecarReader) (SidecarHeader, error) {
 		Count:      vecCount,
 		Covered:    int(covered),
 		Version:    version,
+		encoding:   enc,
 	}, nil
 }
 

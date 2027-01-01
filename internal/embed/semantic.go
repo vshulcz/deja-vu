@@ -101,7 +101,7 @@ func rankSemanticCandidates(sidecar Sidecar, query []float32, sessions []model.S
 		if _, ok := byKey[v.Key]; !ok {
 			continue
 		}
-		groups[v.Key] = append(groups[v.Key], scoredVector{index: i, score: Cosine(query, v.Values)})
+		groups[v.Key] = append(groups[v.Key], scoredVector{index: i, score: v.cosine(query)})
 	}
 	top := make(map[string]match, len(groups))
 	for key, list := range groups {

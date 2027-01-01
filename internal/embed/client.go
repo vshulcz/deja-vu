@@ -30,8 +30,20 @@ type Client struct {
 	// so an endpoint that wants none sees the text as before.
 	QueryPrefix   string
 	PassagePrefix string
+	// Quantize opts into int8 sidecar storage ("int8", DJV1 v4); empty or
+	// "float32" keeps the default v3 float32 layout.
+	Quantize      string
 	sendInputType bool
 	asyncBatch    *bool
+}
+
+// sidecarEncoding maps the client's quantize setting to the sidecar payload
+// encoding written by an embed run.
+func (c *Client) sidecarEncoding() (sidecarEncoding, error) {
+	if c == nil {
+		return sidecarEncodingFloat32, nil
+	}
+	return parseSidecarEncoding(c.Quantize)
 }
 
 // Made reports whether the vectors of s came from this client's model and
@@ -111,6 +123,10 @@ func NewContext(ctx context.Context) (*Client, error) {
 	if model == "" {
 		model = "nomic-embed-text"
 	}
+	quantize := os.Getenv("DEJA_EMBED_QUANTIZE")
+	if _, err := parseSidecarEncoding(quantize); err != nil {
+		return nil, fmt.Errorf("DEJA_EMBED_QUANTIZE: %w", err)
+	}
 	// "off" is how a caller says there is no endpoint and none is to be looked
 	// for, the same thing DEJA_EMBED_OFF=1 says. Without it the probe below
 	// reaches whatever is listening on this machine, so a developer running
@@ -120,13 +136,13 @@ func NewContext(ctx context.Context) (*Client, error) {
 	if endpoint := os.Getenv("DEJA_EMBED_URL"); strings.EqualFold(strings.TrimSpace(endpoint), "off") {
 		return nil, errNoEmbedEndpoint
 	} else if endpoint != "" {
-		return &Client{URL: endpoint, Model: model, apiKey: embedAPIKey(endpoint), HTTP: &http.Client{Timeout: 120 * time.Second}, QueryPrefix: os.Getenv("DEJA_EMBED_QUERY_PREFIX"), PassagePrefix: os.Getenv("DEJA_EMBED_PASSAGE_PREFIX")}, nil
+		return &Client{URL: endpoint, Model: model, apiKey: embedAPIKey(endpoint), HTTP: &http.Client{Timeout: 120 * time.Second}, QueryPrefix: os.Getenv("DEJA_EMBED_QUERY_PREFIX"), PassagePrefix: os.Getenv("DEJA_EMBED_PASSAGE_PREFIX"), Quantize: quantize}, nil
 	}
 	if Off() {
 		return nil, errors.New("embedding is off (DEJA_EMBED_OFF=1)")
 	}
 	for _, endpoint := range probeURLs {
-		c := &Client{URL: endpoint, Model: model, HTTP: &http.Client{Timeout: 120 * time.Second}, QueryPrefix: os.Getenv("DEJA_EMBED_QUERY_PREFIX"), PassagePrefix: os.Getenv("DEJA_EMBED_PASSAGE_PREFIX")}
+		c := &Client{URL: endpoint, Model: model, HTTP: &http.Client{Timeout: 120 * time.Second}, QueryPrefix: os.Getenv("DEJA_EMBED_QUERY_PREFIX"), PassagePrefix: os.Getenv("DEJA_EMBED_PASSAGE_PREFIX"), Quantize: quantize}
 		if err := c.probe(ctx); err == nil {
 			return c, nil
 		}
