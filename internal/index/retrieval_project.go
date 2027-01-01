@@ -874,7 +874,15 @@ func sessionsAtOffsets(dir string, m Manifest, o query.Options, metas []SessionM
 	rank := make(map[string]int, len(metas))
 	for i, meta := range metas {
 		rank[meta.Key()] = i
-		flat = append(flat, offsets[meta.Ord]...)
+		offs := offsets[meta.Ord]
+		if len(offs) > 256 {
+			sorted := slices.Clone(offs)
+			slices.Sort(sorted)
+			flat = append(flat, sorted[:64]...)
+			flat = append(flat, sorted[len(sorted)-192:]...)
+			continue
+		}
+		flat = append(flat, offs...)
 	}
 	if len(flat) == 0 {
 		return nil, nil

@@ -632,14 +632,18 @@ func fixPairsIn(ms []model.Message, key, project string) []FixPair {
 		if m.Role != roleToolOutput && m.Role != "assistant" {
 			continue
 		}
-		line, sig, ok := firstFrictionLine(m.Text)
+		text := m.Text
+		if m.Role == roleToolOutput && len(text) > 32<<10 {
+			text = text[:16<<10] + "\n" + text[len(text)-(16<<10):]
+		}
+		line, sig, ok := firstFrictionLine(text)
 		if !ok {
 			continue
 		}
-		also := otherFrictionSigs(m.Text, sig)
+		also := otherFrictionSigs(text, sig)
 		// The command that produced this error, for the remedy that is that
 		// same command corrected.
-		env := commandLevelFailure(m.Text, line)
+		env := commandLevelFailure(text, line)
 		failedCmd := resolveFailedCommand(ms, i, line, env)
 		// Viewing files, diffs, or search matches prints matching lines as stdout
 		// rather than a failure of the viewer itself; shell-level invocation
@@ -975,6 +979,23 @@ func LooksLikeError(text string) bool {
 	return false
 }
 
+func redactFixPair(p FixPair) (FixPair, bool) {
+	changed := false
+	if e, counts := redact.Text(p.Error); len(counts) > 0 {
+		p.Error, changed = e, true
+	}
+	if c, counts := redact.Text(p.Command); len(counts) > 0 {
+		p.Command, changed = c, true
+	}
+	if f, counts := redact.Text(p.Failed); len(counts) > 0 {
+		p.Failed, changed = f, true
+	}
+	if w, counts := redact.Text(p.Why); len(counts) > 0 {
+		p.Why, changed = w, true
+	}
+	return p, changed
+}
+
 // mergeFixes updates the pair tables with what the sessions in this
 // incremental update contain.
 //
@@ -991,20 +1012,20 @@ func LooksLikeError(text string) bool {
 // replaced their keys. live is the sessions the updated index holds, or nil
 // when the update cannot have dropped one.
 func mergeFixes(dir, tmp string, live map[string]bool, replacements []model.Session, replaced map[string]bool) {
-	raw, ok := readFixRaw(dir)
+	raw, rawRedacted, ok := readFixRawState(dir)
 	if !ok {
 		// A table from before the raw one, or a torn one: the records in tmp are
 		// the whole corpus by now, so it is mined again from them.
 		remineFixes(tmp)
 		return
 	}
+	if rawRedacted && live == nil && len(replacements) == 0 && len(replaced) == 0 {
+		return
+	}
 	// The served table is written from the raw one, but a table an older,
 	// leakier build wrote is served until something rewrites it.
-	served, torn := readFixesChecked(dir)
-	changed := torn
-	if slices.ContainsFunc(served, leaksCredential) {
-		changed = true
-	}
+	_, torn := readFixesChecked(dir)
+	changed := torn || !rawRedacted
 	kept := make([]FixPair, 0, len(raw))
 	for _, p := range raw {
 		// Whatever this update re-read is mined again below, and a session gone
@@ -1017,35 +1038,21 @@ func mergeFixes(dir, tmp string, live map[string]bool, replacements []model.Sess
 		// the credential still in them, and carrying is all that ever happens to
 		// a pair whose session is not re-read — so without this the leak outlives
 		// the fix for it, indefinitely, on the machine that already has it.
-		if e, counts := redact.Text(p.Error); len(counts) > 0 {
-			p.Error, changed = e, true
-		}
-		if c, counts := redact.Text(p.Command); len(counts) > 0 {
-			p.Command, changed = c, true
-		}
-		if f, counts := redact.Text(p.Failed); len(counts) > 0 {
-			p.Failed, changed = f, true
-		}
-		if w, counts := redact.Text(p.Why); len(counts) > 0 {
-			p.Why, changed = w, true
+		if !rawRedacted {
+			if rp, c := redactFixPair(p); c {
+				p, changed = rp, true
+			}
 		}
 		kept = append(kept, p)
 	}
 	for _, s := range replacements {
-		fresh := fixPairsIn(s.Messages, s.Key(), s.Project)
-		changed = changed || len(fresh) > 0
-		kept = append(kept, fresh...)
-	}
-	if changed {
-		writeFixTables(tmp, kept)
-	}
-}
-
-func leaksCredential(p FixPair) bool {
-	for _, t := range []string{p.Error, p.Command, p.Failed, p.Why} {
-		if _, counts := redact.Text(t); len(counts) > 0 {
-			return true
+		for _, fp := range fixPairsIn(s.Messages, s.Key(), s.Project) {
+			rp, _ := redactFixPair(fp)
+			kept = append(kept, rp)
+			changed = true
 		}
 	}
-	return false
+	if changed {
+		writeFixTablesState(tmp, kept, true)
+	}
 }

@@ -2,6 +2,8 @@ package index
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"maps"
@@ -20,8 +22,22 @@ import (
 const fixRawVersion = 4
 
 type fixRawDisk struct {
-	Version int
-	Pairs   []FixPair
+	Version     int
+	Pairs       []FixPair
+	Redacted    bool
+	FixesDigest string
+}
+
+func fixesFileDigest(dir string) string {
+	b, err := os.ReadFile(fixesPath(dir))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "absent"
+		}
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func invalidateFixesCache() {
@@ -35,6 +51,10 @@ func invalidateFixesCache() {
 // truncating write that failed partway would ship an undecodable file, which
 // ReadFixes reports as no pairs at all — silence until the next full rebuild.
 func writeFixTables(dir string, raw []FixPair) {
+	writeFixTablesState(dir, raw, false)
+}
+
+func writeFixTablesState(dir string, raw []FixPair, preRedacted bool) {
 	invalidateFixesFor(dir)
 	defer invalidateFixesFor(dir)
 	if len(raw) == 0 {
@@ -42,12 +62,25 @@ func writeFixTables(dir string, raw []FixPair) {
 		_ = os.Remove(fixesPath(dir))
 		return
 	}
-	_ = writeGobAtomic(fixRawPath(dir), fixRawDisk{Version: fixRawVersion, Pairs: raw})
+	if !preRedacted {
+		scrubbed := make([]FixPair, 0, len(raw))
+		for _, p := range raw {
+			rp, _ := redactFixPair(p)
+			scrubbed = append(scrubbed, rp)
+		}
+		raw = scrubbed
+	}
 	if kept := judgeFixes(raw); len(kept) > 0 {
 		_ = writeGobAtomic(fixesPath(dir), kept)
 	} else {
 		_ = os.Remove(fixesPath(dir))
 	}
+	_ = writeGobAtomic(fixRawPath(dir), fixRawDisk{
+		Version:     fixRawVersion,
+		Pairs:       raw,
+		Redacted:    true,
+		FixesDigest: fixesFileDigest(dir),
+	})
 }
 
 // wholeSessionsForFixes returns the sessions in tails whose pairs can have
@@ -145,18 +178,24 @@ func fixSessionsForPass(tmp string, old, m Manifest, replacements []model.Sessio
 // served table, whose rows stand in for them: one sighting each, which is all
 // the incremental path ever counted. ok is false when neither can be read.
 func readFixRaw(dir string) (pairs []FixPair, ok bool) {
+	pairs, _, ok = readFixRawState(dir)
+	return pairs, ok
+}
+
+func readFixRawState(dir string) (pairs []FixPair, redacted bool, ok bool) {
 	var disk fixRawDisk
 	if err := readGob(fixRawPath(dir), &disk); err == nil {
 		if disk.Version == fixRawVersion {
-			return disk.Pairs, true
+			clean := disk.Redacted && disk.FixesDigest != "" && disk.FixesDigest == fixesFileDigest(dir)
+			return disk.Pairs, clean, true
 		}
-		return nil, false
+		return nil, false, false
 	}
 	if _, err := os.Stat(fixRawPath(dir)); err == nil {
-		return nil, false
+		return nil, false, false
 	}
 	served, torn := readFixesChecked(dir)
-	return served, !torn
+	return served, false, !torn
 }
 
 // sessionKeys is the set of session keys m holds.
