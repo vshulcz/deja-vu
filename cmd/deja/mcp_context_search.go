@@ -70,8 +70,8 @@ func handleContextMCP(dir string, req rpcRequest) (any, int, string) {
 	withMCPClientSession(mcpSessionOf(req), func() {
 		res, code, msg = handleContextMCPSession(dir, req)
 	})
-	if code == 0 && meta.protocolVersion == mcpModernProtocolVersion {
-		res = wrapModernMCPResult(res, contextSearchServerName)
+	if code == 0 {
+		res = modernMCPResult(req, res, contextSearchServerName)
 	}
 	return res, code, msg
 }
