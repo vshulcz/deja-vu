@@ -167,7 +167,9 @@ func cherryStudioMovedDirs() []string {
 		// Moved to the home directory, the legacy <dir>/.claude/projects root
 		// is Claude Code's own store, and every Claude session would be listed
 		// as Cherry Studio's.
-		if slices.Contains(ClaudeRoots(), filepath.Join(d, ".claude", claudeProjectsDirName())) {
+		projectRoot := filepath.Join(d, ".claude", claudeProjectsDirName())
+		claudeRoots := ClaudeRoots()
+		if slices.Contains(claudeRoots, projectRoot) || slices.Contains(claudeRoots, resolvedRoot(projectRoot)) {
 			continue
 		}
 		out = append(out, d)

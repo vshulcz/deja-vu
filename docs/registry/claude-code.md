@@ -4,6 +4,8 @@
 
 Claude Code writes transcripts below `${CLAUDE_CONFIG_DIR:-~/.claude}/${CLAUDE_CODE_PROJECT_DIR_NAME:-projects}/`. deja also reads three other stores with the same JSONL format: `<config>/transcripts/`, where headless and SDK-driven clients write; `${HOME}/Library/Developer/Xcode/CodingAssistant/ClaudeAgentConfig/<projects>/`, where Xcode-hosted Claude sessions are written; and `~/.cc-mirror/<variant>/.claude/<projects>/`, the isolated variants cc-mirror runs. `DEJA_XCODE_CLAUDE_ROOT` relocates the Xcode transcript root. `DEJA_CLAUDE_ROOT` points session reads at one directory and remains the whole answer, so a seeded stand cannot pick up the machine's own history; `DEJA_CC_MIRROR_ROOT` moves the variant base. Files are JSONL and normally named for a session ID. A project directory encodes an absolute path by replacing both separators and literal hyphens with `-`; nested `subagents/*.jsonl` files are read as the task the subagent was given and the answer it came back with; `DEJA_INCLUDE_SUBAGENTS=1` takes the whole child transcript and `=0` skips them.
 
+When profiles link their `projects/` directories to the same transcript store, deja indexes the resolved project root just once and reuses unchanged files across profile switches. The separate prompt logs and bare headless transcript directories retain their configured paths. An explicit `DEJA_CLAUDE_ROOT` still pins the store.
+
 A subagent's transcript is not a copy of its parent. The parent keeps the launch,
 the `agentId` and a summary of what came back; the child's own turns and tool
 stream exist only in the sidechain file, where every line carries
