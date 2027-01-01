@@ -1452,3 +1452,61 @@ func TestIngestAndSyncRedactSecretsInSessionIdentityAndProject(t *testing.T) {
 		t.Fatalf("imported opaque metadata changed: %+v", cleanDstM.Sessions)
 	}
 }
+
+// A batch directory whose name has brackets must still be read: filepath.Glob
+// treats "[2026-12-27]" as a character class, and a lone bracket is a syntax
+// error. Extensions are matched case-insensitively, so batch.JSONL arrives too.
+func TestSyncImportBracketedDirAndUppercaseExtension(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	t.Setenv("USERPROFILE", home)
+	in := filepath.Join(home, "export [2026-12-27]")
+	if err := os.MkdirAll(in, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := func(id, text string) string {
+		b, err := json.Marshal(SyncRecord{Harness: "claude", SessionID: id, Project: "p", Role: "user", Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b) + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(in, "a.jsonl"), []byte(rec("s1", "lower ext batch")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(in, "b.JSONL"), []byte(rec("s2", "upper ext batch")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(in, "notes.txt"), []byte(rec("s3", "not a batch")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(in, "sub.jsonl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(home, "idx")
+	if _, err := Import(dir, in); err != nil {
+		t.Fatalf("import from bracketed directory failed: %v", err)
+	}
+
+	ss, err := Search(dir, query.Options{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, s := range ss {
+		for _, m := range s.Messages {
+			texts = append(texts, m.Text)
+		}
+	}
+	joined := strings.Join(texts, "|")
+	if !strings.Contains(joined, "lower ext batch") {
+		t.Errorf(".jsonl batch was not imported: %q", joined)
+	}
+	if !strings.Contains(joined, "upper ext batch") {
+		t.Errorf(".JSONL batch was not imported: %q", joined)
+	}
+	if strings.Contains(joined, "not a batch") {
+		t.Errorf("non-.jsonl file was imported: %q", joined)
+	}
+}

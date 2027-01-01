@@ -226,9 +226,19 @@ func Import(dir, inDir string) (int, error) {
 		return 0, err
 	}
 	m.ImportedRecords = dedupe
-	paths, err := filepath.Glob(filepath.Join(inDir, "*.jsonl"))
+	// Listed with ReadDir rather than filepath.Glob: a directory name with
+	// brackets is a character class to Glob (or a syntax error), and the
+	// extension is matched case-insensitively like the rest of the index.
+	entries, err := os.ReadDir(inDir)
 	if err != nil {
 		return 0, err
+	}
+	var paths []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".jsonl") {
+			continue
+		}
+		paths = append(paths, filepath.Join(inDir, e.Name()))
 	}
 	sort.Strings(paths)
 	imp.m = &m
