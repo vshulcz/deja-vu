@@ -146,13 +146,14 @@ func mcpLateDecorate(contextOnly bool) func(mcpserver.LateView, string, any) any
 }
 
 // mcpOverdueReply is what a tools/call is answered with when it runs past the
-// deadline.
-func mcpOverdueReply(contextOnly bool) func(string) (any, int, string) {
-	return func(building string) (any, int, string) {
+// deadline. The note never passes the handler, so it gets its protocol
+// version's result fields here.
+func mcpOverdueReply(contextOnly bool) func(mcpserver.Request, string) (any, int, string) {
+	return func(req mcpserver.Request, building string) (any, int, string) {
 		if contextOnly {
-			return contextSearchError(contextSearchSlow), 0, ""
+			return modernMCPResult(req, contextSearchError(contextSearchSlow), contextSearchServerName), 0, ""
 		}
-		return toolText(mcpOverdueNote(mcpDeadline, building)), 0, ""
+		return modernMCPResult(req, toolText(mcpOverdueNote(mcpDeadline, building)), "deja"), 0, ""
 	}
 }
 

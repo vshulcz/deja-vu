@@ -1700,7 +1700,7 @@ func TestContextSearchFlagAndDeadline(t *testing.T) {
 	}
 	// A call still running at the deadline gets the profile's stable error,
 	// not deja's prose note.
-	res, code, msg := mcpOverdueReply(true)("")
+	res, code, msg := mcpOverdueReply(true)(rpcRequest{Method: "tools/call"}, "")
 	out, ok := res.(map[string]any)
 	if !ok || code != 0 || msg != "" || out["isError"] != true {
 		t.Fatalf("overdue reply: %#v (%d %q)", res, code, msg)

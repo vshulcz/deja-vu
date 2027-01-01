@@ -103,7 +103,12 @@ func TestAnOverdueCallIsAnsweredWithTheNoteAndKeepsItsAnswer(t *testing.T) {
 			return "answer", 0, ""
 		},
 		Deadline: 5 * time.Millisecond,
-		OverdueNote: func(building string) (any, int, string) {
+		OverdueNote: func(req Request, building string) (any, int, string) {
+			// The note is handed the call that asked, so a surface can give it
+			// the shape that call's protocol version requires.
+			if req.Method != "tools/call" || string(req.Params) != `{"q":"a"}` {
+				t.Errorf("overdue note asked about %s %s", req.Method, req.Params)
+			}
 			return "wait note: " + building, 0, ""
 		},
 		Building: func(_ string) string { return "the index is building" },
@@ -156,7 +161,7 @@ func TestDecorateMayConsumeKeptAnswers(t *testing.T) {
 			return map[string]any{"page": calls.Load()}, 0, ""
 		},
 		Deadline: 5 * time.Millisecond,
-		OverdueNote: func(string) (any, int, string) {
+		OverdueNote: func(Request, string) (any, int, string) {
 			return "wait note", 0, ""
 		},
 		TrackServed: true,
@@ -202,7 +207,7 @@ func TestKeptAnswersExpire(t *testing.T) {
 				return fmt.Sprintf("answer %d", calls.Load()), 0, ""
 			},
 			Deadline: 5 * time.Millisecond,
-			OverdueNote: func(string) (any, int, string) {
+			OverdueNote: func(Request, string) (any, int, string) {
 				return "wait note", 0, ""
 			},
 			LateTTL: time.Minute,
@@ -609,7 +614,7 @@ func TestAnAnsweredCallPaysItsOverdueTimerNoMind(t *testing.T) {
 			return "answer", 0, ""
 		},
 		Deadline:    5 * time.Millisecond,
-		OverdueNote: func(string) (any, int, string) { return "wait note", 0, "" },
+		OverdueNote: func(Request, string) (any, int, string) { return "wait note", 0, "" },
 		Building:    func(string) string { <-buildingGate; return "" },
 	})
 	srv.Serve(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: json.RawMessage(`{}`)})
@@ -681,7 +686,7 @@ func TestKeptAnswersCarryTheLabelTheConfigAsksFor(t *testing.T) {
 	srv := New("dir", json.NewEncoder(&buf), Config{
 		Handler:     func(_ Request) (any, int, string) { <-release; return "answer", 0, "" },
 		Deadline:    5 * time.Millisecond,
-		OverdueNote: func(string) (any, int, string) { return "wait note", 0, "" },
+		OverdueNote: func(Request, string) (any, int, string) { return "wait note", 0, "" },
 		LateLabel:   func(_ Request) string { return "search: auth" },
 	})
 	srv.ServeRequest(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: json.RawMessage(`{"q":"auth"}`)}, rp.collect())

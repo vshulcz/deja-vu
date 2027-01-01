@@ -282,8 +282,8 @@ func handleMCP(dir string, req rpcRequest) (any, int, string) {
 	withMCPClientSession(mcpSessionOf(req), func() {
 		res, code, msg = handleMCPSession(dir, req)
 	})
-	if code == 0 && meta.protocolVersion == mcpModernProtocolVersion {
-		res = wrapModernMCPResult(res, "deja")
+	if code == 0 {
+		res = modernMCPResult(req, res, "deja")
 	}
 	return res, code, msg
 }

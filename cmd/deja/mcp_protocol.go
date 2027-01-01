@@ -13,7 +13,28 @@ const (
 	mcpMetaProtocolVersion   = "io.modelcontextprotocol/protocolVersion"
 	mcpMetaClientInfo        = "io.modelcontextprotocol/clientInfo"
 	mcpMetaServerInfo        = "io.modelcontextprotocol/serverInfo"
+
+	// mcpCacheTTLMs is 0: an answer is stale as soon as it is served. The
+	// instructions, the tool description and the resources vary by client and
+	// working directory, and every client of one installation shares its
+	// token, so a reused answer could describe another client's setup.
+	mcpCacheTTLMs = 0
+	// mcpCacheScope is private: a result carries one person's sessions.
+	mcpCacheScope = "private"
 )
+
+// mcpCacheableMethods are the methods whose complete results carry the
+// caching hints the 2026-07-28 spec requires (SEP-2549). A strict client
+// validates each as CacheableResult, with ttlMs and cacheScope required, and
+// refuses the server when one is missing.
+var mcpCacheableMethods = map[string]bool{
+	"server/discover":          true,
+	"tools/list":               true,
+	"prompts/list":             true,
+	"resources/list":           true,
+	"resources/templates/list": true,
+	"resources/read":           true,
+}
 
 var (
 	mcpLegacyVersions    = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
@@ -97,6 +118,19 @@ func validateMCPMetaProtocol(meta mcpRequestMeta) (any, int, string) {
 	return nil, 0, ""
 }
 
+// modernMCPResult gives a successful result the fields its request's protocol
+// version adds to every result: the 2026-07-28 ones when the request carries
+// that version, none for a legacy request. Every success reply passes here,
+// whichever code wrote it: a strict client validates each as that version's
+// result type.
+func modernMCPResult(req rpcRequest, res any, serverName string) any {
+	meta, _ := parseMCPRequestMeta(req.Params)
+	if meta.protocolVersion != mcpModernProtocolVersion {
+		return res
+	}
+	return wrapModernMCPResult(res, serverName, req.Method)
+}
+
 func deriveRequestMCPSession(base *mcpClientSession, meta mcpRequestMeta) *mcpClientSession {
 	derived := &mcpClientSession{parent: base}
 	if base != nil {
@@ -132,6 +166,15 @@ func mcpServerInfoMeta(serverName string) map[string]any {
 	}
 }
 
+// addMCPCacheHints sets the two fields a cacheable result must carry.
+func addMCPCacheHints(out map[string]any) {
+	out["ttlMs"] = mcpCacheTTLMs
+	out["cacheScope"] = mcpCacheScope
+}
+
+// mcpDiscoverResult answers server/discover. The method exists only in
+// 2026-07-28, so its reply has that version's shape whoever asks, and the
+// caching hints are set here rather than left to the handler's wrapper.
 func mcpDiscoverResult(capabilities map[string]any, instructions, serverName string) map[string]any {
 	out := map[string]any{
 		"resultType":        "complete",
@@ -141,13 +184,16 @@ func mcpDiscoverResult(capabilities map[string]any, instructions, serverName str
 			mcpMetaServerInfo: mcpServerInfoMeta(serverName),
 		},
 	}
+	addMCPCacheHints(out)
 	if instructions != "" {
 		out["instructions"] = instructions
 	}
 	return out
 }
 
-func wrapModernMCPResult(res any, serverName string) any {
+// wrapModernMCPResult gives a 2026-07-28 answer the fields that protocol
+// adds to every result, plus the caching hints when method is cacheable.
+func wrapModernMCPResult(res any, serverName, method string) any {
 	m, ok := res.(map[string]any)
 	if !ok || m == nil {
 		return res
@@ -155,6 +201,9 @@ func wrapModernMCPResult(res any, serverName string) any {
 	out := maps.Clone(m)
 	if _, exists := out["resultType"]; !exists {
 		out["resultType"] = "complete"
+	}
+	if mcpCacheableMethods[method] {
+		addMCPCacheHints(out)
 	}
 	var metaMap map[string]any
 	if existing, ok := out["_meta"].(map[string]any); ok {

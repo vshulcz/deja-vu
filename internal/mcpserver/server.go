@@ -97,9 +97,10 @@ type Config struct {
 	// other calls on top. May be nil.
 	Decorate func(view LateView, callKey string, result any) any
 	// OverdueNote is what a tools/call is answered with when it passes the
-	// deadline. building is what Building said is slow, or "". Required when
-	// Deadline is above zero.
-	OverdueNote func(building string) (result any, code int, msg string)
+	// deadline: the request that asked, and building, what Building said is
+	// slow, or "". Required when Deadline is above zero. It runs with the
+	// server lock held, which every reply waits on, so it must not block.
+	OverdueNote func(req Request, building string) (result any, code int, msg string)
 	// Building describes why calls are slow right now, or "". May be nil.
 	Building func(dir string) string
 }
@@ -114,7 +115,7 @@ type Server struct {
 	idle        Idle
 	lateLabel   func(Request) string
 	decorate    func(LateView, string, any) any
-	overdueNote func(string) (any, int, string)
+	overdueNote func(Request, string) (any, int, string)
 	building    func(string) string
 	deadline    time.Duration
 	lateTTL     time.Duration
@@ -135,6 +136,7 @@ type pending struct {
 	id         any
 	pendingKey string
 	key        string
+	req        Request
 	answered   bool
 	cancelled  bool
 	timer      *time.Timer
@@ -272,7 +274,7 @@ func (s *Server) ServeRequestWithCancel(req Request, reply func(id any, result a
 	}
 	pendingKey := reqPendingKey(req.Scope, req.ID)
 	key := s.callKey(req)
-	p := &pending{id: req.ID, pendingKey: pendingKey, key: key, reply: reply, onCancel: onCancel}
+	p := &pending{id: req.ID, pendingKey: pendingKey, key: key, req: req, reply: reply, onCancel: onCancel}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l, ok := s.late[key]; ok {
@@ -411,7 +413,7 @@ func (s *Server) overdue(p *pending) {
 		s.replyPendingLocked(p, map[string]any{"error": "the call did not finish in time"}, 0, "")
 		return
 	}
-	result, code, msg := s.overdueNote(building)
+	result, code, msg := s.overdueNote(p.req, building)
 	s.replyPendingLocked(p, s.decorateLocked(p.key, result), code, msg)
 }
 

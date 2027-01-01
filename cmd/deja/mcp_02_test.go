@@ -1141,7 +1141,9 @@ func (h *servedHandler) install(t *testing.T) {
 			page = "answer for " + q
 		}
 		defer func() { h.done <- q }()
-		return toolText(page), 0, ""
+		// Shaped the way the real handler shapes a reply, so a 2026-07-28 call
+		// is answered with its version's fields; a legacy call sees no change.
+		return modernMCPResult(req, toolText(page), "deja"), 0, ""
 	})
 	t.Cleanup(restore)
 }

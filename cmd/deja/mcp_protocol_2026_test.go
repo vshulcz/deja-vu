@@ -403,7 +403,7 @@ func TestMCPProtocol2026WrapResultPreservesExistingMeta(t *testing.T) {
 		"content": []map[string]string{{"type": "text", "text": "ok"}},
 		"_meta":   map[string]any{"custom": "keep"},
 	}
-	wrapped, ok := wrapModernMCPResult(orig, "deja").(map[string]any)
+	wrapped, ok := wrapModernMCPResult(orig, "deja", "tools/call").(map[string]any)
 	if !ok {
 		t.Fatalf("wrapped type = %T", wrapped)
 	}
