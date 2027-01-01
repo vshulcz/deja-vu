@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 ## 동작 방식 및 데이터 경계
 
 1. **`onRequest`에서 `deja hook-prompt --plain` 실행**: `~/.cache/deja/index.db`(`DEJA_INDEX_DIR`로 변경 가능)를 기본 `800ms` 제한 안에 조회하여 `<deja-memory>`를 삽입합니다. **외부 전송 주의**: 주입된 컨텍스트는 게이트웨이를 통해 업스트림 LLM 제공자로 전송됩니다.
-2. **작업 디렉터리 격리**: `ctx.cwd` 기준으로만 조회하며(`allowUnscoped: false`), `process.cwd()`로 폴백해 `deja hook-prompt`에 잘못 전달하지 않습니다.
+2. **작업 디렉터리 격리**: `ctx.cwd` 기준으로만 조회하며(`allowUnscoped: false`), `process.cwd()`로 폴백해 `deja hook-prompt`에 잘못 전달하지 않습니다. 명시적인 cwd가 없는 소유자 본인의 로컬 PI-Desktop 요청에서는 알려진 세션의 프로젝트를 로컬 프로젝트 카탈로그에서 읽기 전용으로 확인할 수 있습니다(세션이 없거나 유효하지 않거나 삭제된 경우 건너뜁니다). 또한 PI-Desktop이 별도로 추가한 플러그인 참조 텍스트는 검색 쿼리에서 제외하며 원본 메시지는 변경하지 않습니다.
 3. **로컬 출처 제한**: `recallRemote` 기본값은 `false`이며 `ctx.origin === "local"` 또는 `ctx.origin === "magpie-key"`일 때만 동작합니다.
 4. **이중 시크릿 마스킹**: 색인 시점에 한 번, 주입 직전 `deja.hooks.mjs`와 동일한 `maskSecrets`로 `sk-*`, `ghp_*`, `github_pat_*`, `AKIA*`, `Bearer`, `PRIVATE KEY`, URL 자격 증명, `api_key=...`를 한 번 더 제거합니다.
 5. **반복 방지 및 캐시 보존**: `<deja-memory`, `<deja-recall>`, `[deja —` 패턴을 감지하면 재삽입을 피하고 프롬프트 접두사 캐시를 유지합니다.
@@ -65,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 76379f956b649ea8 -->
+<!-- source-sha256: db23bec4da11f344 -->

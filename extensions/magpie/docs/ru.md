@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 ## Архитектура и границы данных
 
 1. **`onRequest` вызывает `deja hook-prompt --plain`**: читает `~/.cache/deja/index.db` (путь задаётся `DEJA_INDEX_DIR`) с таймаутом `800ms` и добавляет блок `<deja-memory>`. **Предупреждение об исходящих запросах**: найденные фрагменты передаются вместе с запросом выбранному внешнему LLM-провайдеру.
-2. **Строгая привязка к `ctx.cwd`**: при `allowUnscoped: false` запрос не откатывается к `process.cwd()` самого шлюза при вызове `deja hook-prompt`.
+2. **Строгая привязка к `ctx.cwd`**: при `allowUnscoped: false` запрос не откатывается к `process.cwd()` самого шлюза при вызове `deja hook-prompt`. Для локальных запросов владельца из PI-Desktop без явно заданного cwd проект известного сеанса можно определить по локальному каталогу проектов в режиме только чтения (отсутствующие, недействительные или удалённые сеансы пропускаются). Также из поискового запроса исключаются отдельно добавленные PI-Desktop блоки справочного текста плагинов, при этом исходное сообщение не изменяется.
 3. **Ограничение по локальному источнику**: по умолчанию `recallRemote: false`, поэтому поиск срабатывает только для `ctx.origin === "local"` и `ctx.origin === "magpie-key"`.
 4. **Двухуровневое редактирование секретов**: очистка на этапе индексации и повторный фильтр `maskSecrets` (синхронизированный с `deja.hooks.mjs`) для `sk-*`, `ghp_*`, `github_pat_*`, `AKIA*`, `Bearer`, `PRIVATE KEY`, учётных данных в URL и `api_key=...`.
 5. **Защита от циклов и сохранение prefix cache**: сообщения с `<deja-memory`, `<deja-recall>` и `[deja —` пропускаются, а кэш префикса системного промпта не сбрасывается.
@@ -65,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 76379f956b649ea8 -->
+<!-- source-sha256: db23bec4da11f344 -->
