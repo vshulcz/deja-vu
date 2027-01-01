@@ -268,11 +268,14 @@ func applyPiHeader(s *model.Session, m map[string]any, useHeaderCwd bool) {
 		}
 	}
 	// A prime-agent rlm.spawn child names its parent's transcript in the
-	// header and sits one or more levels down (#4407).
+	// header and sits one or more levels down (#4407). The parent it names
+	// is the transcript's stem, whatever case the suffix was written in:
+	// a .JSONL header left the suffix on, and the child sat parentless
+	// beside a parent whose ID it did not match (#7118).
 	if depth, _ := m["rlmDepth"].(json.Number); depth != "" && depth != "0" {
 		if parent, _ := m["parentSession"].(string); parent != "" {
 			s.Kind = "subagent"
-			s.Parent = strings.TrimSuffix(filepath.Base(parent), ".jsonl")
+			s.Parent = ingestio.TrimExt(filepath.Base(parent), ".jsonl")
 		}
 	}
 	s.Touch(parseTimeAny(m["timestamp"]))
