@@ -1475,6 +1475,7 @@ func isTransientEnvFailureLine(s string) bool {
 	}
 	for _, pat := range []string{
 		"fatal: unable to access",
+		"unable to access",
 		"could not resolve host",
 		"failed to connect to",
 		"operation timed out",
@@ -1482,8 +1483,10 @@ func isTransientEnvFailureLine(s string) bool {
 		"connection reset by peer",
 		"network is unreachable",
 		"tls handshake timeout",
+		"i/o timeout",
 		"temporary failure in name resolution",
 		"unable to lock",
+		"cannot lock ref",
 		".git/index.lock",
 		"resource temporarily unavailable",
 		"operation not permitted",

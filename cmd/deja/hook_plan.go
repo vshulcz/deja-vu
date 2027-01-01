@@ -286,6 +286,13 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 
 	pol := policy.Load()
 	seen := alreadyInjected(dir, sessionID)
+	if sessionID != "" {
+		for tok := range alreadyInjected(dir, lifetimeOnceSessionKey(sessionID)) {
+			if strings.HasPrefix(tok, "plan:note:") || strings.HasPrefix(tok, "plan:dec:") {
+				seen[tok] = true
+			}
+		}
+	}
 	var projects []string
 	if cwd != "" {
 		projects = hookProjectCandidates(dir, cwd)
@@ -1024,6 +1031,15 @@ func rememberPlanFindings(dir, sessionID string, findings []planFinding) {
 	}
 	if len(tokens) > 0 {
 		rememberInjectedIDs(dir, sessionID, tokens...)
+		var onceTokens []string
+		for _, tok := range tokens {
+			if strings.HasPrefix(tok, "plan:note:") || strings.HasPrefix(tok, "plan:dec:") {
+				onceTokens = append(onceTokens, tok)
+			}
+		}
+		if len(onceTokens) > 0 {
+			rememberInjectedIDs(dir, lifetimeOnceSessionKey(sessionID), onceTokens...)
+		}
 	}
 }
 

@@ -101,14 +101,95 @@ func sealRecallForSession(dir, sessionID, text string) string {
 	return hookengine.SealRecallMode(text, compact)
 }
 
+func lifetimeOnceSessionKey(sessionID string) string {
+	id := strings.TrimSpace(sessionID)
+	if id == "" {
+		return ""
+	}
+	return "once:" + id
+}
+
+func isLifetimeOnceAntigravityParagraph(para string) bool {
+	trimmed := strings.TrimSpace(para)
+	for _, prefix := range []string{
+		"recorded note: ",
+		"Last time this project ran ",
+		"Last time this machine ran ",
+		"known trap here:",
+	} {
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	return strings.Contains(trimmed, "standing decision") || strings.Contains(trimmed, "repeated edits (")
+}
+
+func isCompactionExemptAntigravityParagraph(para string) bool {
+	trimmed := strings.TrimSpace(para)
+	return strings.HasPrefix(trimmed, "Compaction context") || strings.HasPrefix(trimmed, antigravityLead)
+}
+
 func coalesceAntigravityStepsForSession(dir, sessionID string, steps []antigravityInjectStep) []antigravityInjectStep {
 	msgs := make([]string, 0, len(steps))
 	for _, s := range steps {
-		msgs = append(msgs, s.EphemeralMessage)
+		if strings.TrimSpace(s.EphemeralMessage) != "" {
+			msgs = append(msgs, s.EphemeralMessage)
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
 	}
 	probe := strings.Join(msgs, "\n")
 	if strings.TrimSpace(probe) == "" {
 		return nil
+	}
+	sid := strings.TrimSpace(sessionID)
+	if dir != "" && sid != "" && !inReadOnlyEval() {
+		framed := strings.Contains(probe, "<deja-recall>")
+		seenParts := make(map[string]bool, len(msgs))
+		var parts []string
+		for _, m := range msgs {
+			parts = hookengine.AppendUnwrappedRecallParts(parts, m, seenParts)
+		}
+		onceKey := lifetimeOnceSessionKey(sid)
+		var kept []string
+		func() {
+			tx, release, _ := hookengine.NewLedger(dir).Lock()
+			defer release()
+			for _, part := range parts {
+				for para := range strings.SplitSeq(part, "\n\n") {
+					para = strings.TrimSpace(para)
+					if para == "" {
+						continue
+					}
+					if isCompactionExemptAntigravityParagraph(para) {
+						kept = append(kept, para)
+						continue
+					}
+					fp := hookengine.BlockFingerprint(para)
+					if fp == "" {
+						kept = append(kept, para)
+						continue
+					}
+					if tx != nil && !tx.ClaimOnce(sid, "agy-blk:"+fp) {
+						continue
+					}
+					if tx != nil && isLifetimeOnceAntigravityParagraph(para) && !tx.ClaimOnce(onceKey, "agy-once:"+fp) {
+						continue
+					}
+					kept = append(kept, para)
+				}
+			}
+		}()
+		if len(kept) == 0 {
+			return nil
+		}
+		joined := strings.Join(kept, "\n\n")
+		if !framed {
+			return []antigravityInjectStep{{EphemeralMessage: joined}}
+		}
+		msgs = []string{hookengine.SealRecallMode(joined, false)}
+		probe = joined
 	}
 	compact := claimSessionCompactMode(dir, sessionID, probe)
 	merged := hookengine.CoalesceRecallMessagesMode(msgs, compact)

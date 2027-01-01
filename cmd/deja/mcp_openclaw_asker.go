@@ -95,12 +95,12 @@ func (s *mcpClientSession) claimCompactDisclaimer(dir string, hasRule bool) bool
 	return false
 }
 
-func (s *mcpClientSession) claimInvariantsBlock(dir, block string) bool {
+func (s *mcpClientSession) claimInvariantLine(dir, line string) bool {
 	root := s.rootSession()
-	if root == nil || dir == "" || block == "" {
+	if root == nil || dir == "" || line == "" {
 		return true
 	}
-	key := hookengine.ShortHash(block)
+	key := hookengine.ShortHash(line)
 	root.mu.Lock()
 	defer root.mu.Unlock()
 	if root.disclaimerDir != dir {

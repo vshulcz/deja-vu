@@ -359,6 +359,9 @@ func antigravityThrashFile(workspace string, steps []transcriptStep) (string, in
 				continue
 			}
 			for _, p := range antigravityCallPaths(args) {
+				if isThrashExcludedPath(workspace, p) {
+					continue
+				}
 				if cp := coordCanonicalPath(workspace, p); cp != "" && !isThrashExcludedPath(workspace, cp) {
 					counts[cp]++
 					if counts[cp] > bestCount {
