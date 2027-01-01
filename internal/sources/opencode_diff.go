@@ -231,10 +231,6 @@ func hunkCount(s string) int {
 	return n
 }
 
-// withOpencodeDiffsFor is withOpencodeDiffs for sessions a pass read on their
-// own: each looks up its own diff file rather than the pass listing them all.
-// The index replaces a session it reads again from the database, so the
-// session has to come back with what its diff gave it (#4207).
 func lookupOpencodeDiffPath(dir, id string, byID *map[string]string, scanned *bool) string {
 	p := filepath.Join(dir, id+".json")
 	if _, err := os.Stat(p); err == nil {
@@ -259,28 +255,41 @@ func lookupOpencodeDiffPath(dir, id string, byID *map[string]string, scanned *bo
 	return (*byID)[strings.ToLower(id)]
 }
 
+func applyOpencodeDiff(s model.Session, dir string, byID *map[string]string, scanned *bool) model.Session {
+	if !strings.HasPrefix(s.ID, "ses_") {
+		return s
+	}
+	p := lookupOpencodeDiffPath(dir, s.ID, byID, scanned)
+	if p == "" {
+		return s
+	}
+	parsed, err := ParseOpencodeDiff(p)
+	if err != nil {
+		diagFileError(p, err)
+		return s
+	}
+	for _, d := range parsed {
+		s.Messages = append(s.Messages, d.Messages...)
+	}
+	return s
+}
+
+// withOpencodeDiffsFor is withOpencodeDiffs for sessions a pass read on their
+// own: each looks up its own diff file rather than the pass listing them all.
+// The index replaces a session it reads again from the database, so the
+// session has to come back with what its diff gave it (#4207).
 func withOpencodeDiffsFor(ss []model.Session) []model.Session {
+	if len(ss) == 0 {
+		return ss
+	}
 	dir := OpencodeDiffDir()
 	var byID map[string]string
 	scanned := false
-	for i := range ss {
-		if !strings.HasPrefix(ss[i].ID, "ses_") {
-			continue
-		}
-		p := lookupOpencodeDiffPath(dir, ss[i].ID, &byID, &scanned)
-		if p == "" {
-			continue
-		}
-		parsed, err := ParseOpencodeDiff(p)
-		if err != nil {
-			diagFileError(p, err)
-			continue
-		}
-		for _, d := range parsed {
-			ss[i].Messages = append(ss[i].Messages, d.Messages...)
-		}
+	out := make([]model.Session, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, applyOpencodeDiff(s, dir, &byID, &scanned))
 	}
-	return ss
+	return out
 }
 
 // ParseOpencodeDiffSession reads a changed diff file as its session: the
