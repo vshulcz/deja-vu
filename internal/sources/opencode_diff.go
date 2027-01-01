@@ -237,13 +237,34 @@ func hunkCount(s string) int {
 // session has to come back with what its diff gave it (#4207).
 func withOpencodeDiffsFor(ss []model.Session) []model.Session {
 	dir := OpencodeDiffDir()
+	var byID map[string]string
+	scanned := false
 	for i := range ss {
 		if !strings.HasPrefix(ss[i].ID, "ses_") {
 			continue
 		}
 		p := filepath.Join(dir, ss[i].ID+".json")
 		if _, err := os.Stat(p); err != nil {
-			continue
+			if !scanned {
+				scanned = true
+				if entries, rerr := os.ReadDir(dir); rerr == nil {
+					byID = make(map[string]string, len(entries))
+					for _, e := range entries {
+						if e.IsDir() || !ingestio.HasExt(e.Name(), ".json") {
+							continue
+						}
+						id := strings.ToLower(ingestio.TrimExt(e.Name(), ".json"))
+						if _, exists := byID[id]; !exists {
+							byID[id] = filepath.Join(dir, e.Name())
+						}
+					}
+				}
+			}
+			alt, ok := byID[strings.ToLower(ss[i].ID)]
+			if !ok {
+				continue
+			}
+			p = alt
 		}
 		parsed, err := ParseOpencodeDiff(p)
 		if err != nil {
