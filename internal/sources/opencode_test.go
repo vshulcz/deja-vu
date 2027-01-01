@@ -209,6 +209,22 @@ func TestTheDiffStoreFollowsTheDatabasePath(t *testing.T) {
 	}
 }
 
+func TestWithOpencodeDiffsForMatchesUppercaseJSONExtension(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DEJA_OPENCODE_DIFFS", dir)
+	payload := `[{"file":"internal/pool/pool.go","status":"modified","additions":4,"deletions":1,"patch":"@@ -1,1 +1,4 @@\n-a\n+b\n"}]`
+	if err := os.WriteFile(filepath.Join(dir, "ses_upper.JSON"), []byte(payload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ss := withOpencodeDiffsFor([]model.Session{{ID: "ses_upper"}})
+	if len(ss) != 1 || len(ss[0].Messages) == 0 {
+		t.Fatalf("withOpencodeDiffsFor() returned %d messages, want diff messages from ses_upper.JSON", len(ss[0].Messages))
+	}
+	if !strings.Contains(ss[0].Messages[0].Text, "internal/pool/pool.go") {
+		t.Fatalf("expected diff message to mention internal/pool/pool.go, got %q", ss[0].Messages[0].Text)
+	}
+}
+
 // opencodeV2Many writes a 2.x store of n sessions with the index opencode
 // creates on session_message, plus ids holding LIKE wildcards and a quote.
 func opencodeV2Many(t *testing.T, n int) (string, []string) {
