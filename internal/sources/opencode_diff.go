@@ -235,6 +235,30 @@ func hunkCount(s string) int {
 // own: each looks up its own diff file rather than the pass listing them all.
 // The index replaces a session it reads again from the database, so the
 // session has to come back with what its diff gave it (#4207).
+func lookupOpencodeDiffPath(dir, id string, byID *map[string]string, scanned *bool) string {
+	p := filepath.Join(dir, id+".json")
+	if _, err := os.Stat(p); err == nil {
+		return p
+	}
+	if !*scanned {
+		*scanned = true
+		if entries, err := os.ReadDir(dir); err == nil {
+			m := make(map[string]string, len(entries))
+			for _, e := range entries {
+				if e.IsDir() || !ingestio.HasExt(e.Name(), ".json") {
+					continue
+				}
+				key := strings.ToLower(ingestio.TrimExt(e.Name(), ".json"))
+				if _, exists := m[key]; !exists {
+					m[key] = filepath.Join(dir, e.Name())
+				}
+			}
+			*byID = m
+		}
+	}
+	return (*byID)[strings.ToLower(id)]
+}
+
 func withOpencodeDiffsFor(ss []model.Session) []model.Session {
 	dir := OpencodeDiffDir()
 	var byID map[string]string
@@ -243,28 +267,9 @@ func withOpencodeDiffsFor(ss []model.Session) []model.Session {
 		if !strings.HasPrefix(ss[i].ID, "ses_") {
 			continue
 		}
-		p := filepath.Join(dir, ss[i].ID+".json")
-		if _, err := os.Stat(p); err != nil {
-			if !scanned {
-				scanned = true
-				if entries, rerr := os.ReadDir(dir); rerr == nil {
-					byID = make(map[string]string, len(entries))
-					for _, e := range entries {
-						if e.IsDir() || !ingestio.HasExt(e.Name(), ".json") {
-							continue
-						}
-						id := strings.ToLower(ingestio.TrimExt(e.Name(), ".json"))
-						if _, exists := byID[id]; !exists {
-							byID[id] = filepath.Join(dir, e.Name())
-						}
-					}
-				}
-			}
-			alt, ok := byID[strings.ToLower(ss[i].ID)]
-			if !ok {
-				continue
-			}
-			p = alt
+		p := lookupOpencodeDiffPath(dir, ss[i].ID, &byID, &scanned)
+		if p == "" {
+			continue
 		}
 		parsed, err := ParseOpencodeDiff(p)
 		if err != nil {
