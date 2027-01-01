@@ -136,6 +136,51 @@ func TestDeleteBatchForgetsAlreadyErasedOnMidBatchError(t *testing.T) {
 	}
 }
 
+func TestDeleteRetriesAfterPartialCompanionRemoval(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("uses POSIX directory permissions")
+	}
+	hermeticEnv(t)
+	const id = "f017fad5-095f-47ee-abf7-c13b7ce6844a"
+	root := os.Getenv("DEJA_ANTIGRAVITY_ROOT")
+	brain := filepath.Join(root, "brain", id)
+	transcript := filepath.Join(brain, ".system_generated", "logs", "overview.txt")
+	db := filepath.Join(root, "conversations", id+".db")
+	note := filepath.Join(root, "annotations", id+".pbtxt")
+	for _, path := range []string{transcript, db, note} {
+		writeFile(t, path, "x")
+	}
+	aged(t, root)
+	s := model.Session{Harness: "antigravity", ID: id, Path: transcript}
+	dir := t.TempDir()
+	if err := os.Chmod(filepath.Dir(note), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	_, err := eraseSession(dir, s, []model.Session{s})
+	if restoreErr := os.Chmod(filepath.Dir(note), 0o755); restoreErr != nil {
+		t.Fatal(restoreErr)
+	}
+	if !errors.Is(err, os.ErrPermission) || !strings.Contains(err.Error(), "some files may already be gone") {
+		t.Fatalf("missing partial removal error: %v", err)
+	}
+	if _, statErr := os.Lstat(db); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected the database to be gone before the annotation failed, got %v", statErr)
+	}
+	for _, path := range []string{transcript, note} {
+		if _, statErr := os.Stat(path); statErr != nil {
+			t.Fatalf("missing file needed for retry: %v", statErr)
+		}
+	}
+	if _, retryErr := eraseSession(dir, s, []model.Session{s}); retryErr != nil {
+		t.Fatal(retryErr)
+	}
+	for _, path := range []string{brain, note} {
+		if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
+			t.Errorf("expected %s to be gone after retry, got %v", path, statErr)
+		}
+	}
+}
+
 func TestDeleteRetriesAfterCompanionFailure(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("uses POSIX directory permissions")
