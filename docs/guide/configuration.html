@@ -32,7 +32,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Configuration", "description": "Configure deja with ~/.config/deja/config.toml: precedence over wrappers, embed endpoints, periodic background embedding, chmod 600 checks, and doctor.", "url": "https://vshulcz.github.io/deja-vu/guide/configuration.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/configuration.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-25", "dateModified": "2026-12-01"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Configuration", "description": "Configure deja with ~/.config/deja/config.toml: precedence over wrappers, embed endpoints, periodic background embedding, chmod 600 checks, and doctor.", "url": "https://vshulcz.github.io/deja-vu/guide/configuration.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/configuration.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-25", "dateModified": "2027-01-01"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"Configuration","item":"https://vshulcz.github.io/deja-vu/guide/configuration.html"}]}</script>
 </head>
 <body>
@@ -225,6 +225,7 @@ model = "nomic-embed-text"
 # batch = 32
 # query_prefix = "search_query: "
 # passage_prefix = "search_document: "
+# quantize = "int8" # opt-in DJV1 v4 int8 sidecar vectors (DEJA_EMBED_QUANTIZE); default "float32" keeps v3
 # async_batch = false # true (or DEJA_EMBED_ASYNC_BATCH=1) indexes via /v1/files and /v1/batches
 # off = false
 
@@ -261,6 +262,7 @@ recall = "safe" # "safe", "aggressive", or "off"
 <li><code>&lt;index&gt;.embed-batch</code> — resumable async Batch API state (sealed when vault is enabled), kept across interrupts and removed when vectors finish merging or fail permanently.</li>
 </ul>
 <p>Setting <code>[embed].async_batch = true</code> (or <code>DEJA_EMBED_ASYNC_BATCH=1</code>) queues indexing through OpenAI-compatible <code>/v1/files</code> and <code>/v1/batches</code> endpoints while leaving query embeddings synchronous. In this mode, <code>deja hook-embed</code> submits or polls batches without waiting for completion, and interrupting <code>deja embed</code> preserves queued jobs in <code>&lt;index&gt;.embed-batch</code> so the next run resumes without re-uploading.</p>
+<p>Setting <code>[embed].quantize = "int8"</code> (or <code>DEJA_EMBED_QUANTIZE=int8</code>) stores vectors in the sidecar as symmetric int8 values with one scale per vector in the <code>DJV1</code> v4 format, shrinking the file and its in-memory payload while keeping v3 float32 sidecars readable. The default <code>"float32"</code> keeps writing v3. The next <code>deja embed</code> rewrites an existing sidecar into the selected encoding without re-embedding records it already covers.</p>
 
 <h2>Secrets and diagnostics</h2>
 <p>If <code>[embed].api_key</code> is set on a Unix system and the file is group- or world-readable, interactive runs warn on stderr to lock permissions down (<code>chmod 600 ~/.config/deja/config.toml</code>).</p>

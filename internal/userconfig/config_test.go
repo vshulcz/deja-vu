@@ -243,6 +243,16 @@ func TestValidationAndParseErrors(t *testing.T) {
 			wantErr: "embed.batch",
 		},
 		{
+			name:    "invalid embed.quantize",
+			content: "[embed]\nquantize = \"int4\"\n",
+			wantErr: "embed.quantize",
+		},
+		{
+			name:    "wrong type embed.quantize",
+			content: "[embed]\nquantize = true\n",
+			wantErr: "embed.quantize",
+		},
+		{
 			name:    "invalid hooks.recall",
 			content: "[hooks]\nrecall = \"yolo\"\n",
 			wantErr: "hooks.recall",
@@ -323,6 +333,42 @@ func unsetTestEnv(t *testing.T, keys ...string) {
 	for _, k := range keys {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
+	}
+}
+
+func TestEmbedQuantizeConfigAndEnvBinding(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(p, []byte("[embed]\nquantize = \" INT8 \"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadPath(p)
+	if err != nil {
+		t.Fatalf("LoadPath: %v", err)
+	}
+	if cfg.Embed.Quantize != "int8" {
+		t.Fatalf("Embed.Quantize = %q, want int8", cfg.Embed.Quantize)
+	}
+	found := false
+	for _, b := range cfg.EnvBindings() {
+		if b.Key == "DEJA_EMBED_QUANTIZE" {
+			found = b.Value == "int8"
+		}
+	}
+	if !found {
+		t.Fatalf("EnvBindings missing DEJA_EMBED_QUANTIZE=int8: %+v", cfg.EnvBindings())
+	}
+
+	unsetTestEnv(t, "DEJA_EMBED_QUANTIZE")
+	restore := ApplyPath(p)
+	if got := os.Getenv("DEJA_EMBED_QUANTIZE"); got != "int8" {
+		t.Fatalf("DEJA_EMBED_QUANTIZE = %q, want int8", got)
+	}
+	if !WasApplied("DEJA_EMBED_QUANTIZE") {
+		t.Fatal("WasApplied(DEJA_EMBED_QUANTIZE) = false")
+	}
+	restore()
+	if _, ok := os.LookupEnv("DEJA_EMBED_QUANTIZE"); ok {
+		t.Fatal("restore() left DEJA_EMBED_QUANTIZE set")
 	}
 }
 

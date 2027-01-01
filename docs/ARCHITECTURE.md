@@ -427,7 +427,14 @@ Reading one session back (`ctx`, `recall_context`, the session resource) puts th
 version, vector dimension, model name, manifest generation, vector count, and
 covered-record watermark. Each entry stores the records.bin byte offset, the
 record's identity (a hash of its session, role, text length and the first and
-last 256 bytes of text), its session key, and fixed-width float32 values. Writes use a
+last 256 bytes of text), its session key, and fixed-width float32 values. Version
+4 adds a payload encoding byte after the version: encoding 1 stores each vector
+as `dim` int8 values plus one float32 scale (`max|v| / 127`), read back as
+`q * scale`. Int8 payloads stay compact in memory and are scored without
+expanding them back to float32: the per-vector scale cancels in cosine
+similarity. Int8 is opt-in (`embed.quantize = "int8"` or
+`DEJA_EMBED_QUANTIZE=int8`); version 3 float32 remains the default and is still
+read, and version 4 float32 is readable as well. Writes use a
 temporary file and rename. A rewrite of records.bin moves the offsets, so a
 vector finds its record by identity once its offset no longer holds it, and
 the next `deja embed` carries every vector to its record's new offset and

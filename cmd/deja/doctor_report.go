@@ -148,6 +148,7 @@ var configEnvToKey = map[string]string{ //nolint:gosec // env var name to config
 	"DEJA_EMBED_BATCH":           "embed.batch",
 	"DEJA_EMBED_QUERY_PREFIX":    "embed.query_prefix",
 	"DEJA_EMBED_PASSAGE_PREFIX":  "embed.passage_prefix",
+	"DEJA_EMBED_QUANTIZE":        "embed.quantize",
 	"DEJA_EMBED_OFF":             "embed.off",
 	"DEJA_EMBED_ASYNC_BATCH":     "embed.async_batch",
 	"DEJA_RECALL":                "hooks.recall",

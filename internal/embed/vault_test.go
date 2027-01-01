@@ -159,7 +159,7 @@ func TestSidecarLiveEncryptionLockPurgesMemoAndMigrates(t *testing.T) {
 	}
 	var badVer [6]byte
 	copy(badVer[:4], magic[:])
-	binary.LittleEndian.PutUint16(badVer[4:6], sidecarVersion+1)
+	binary.LittleEndian.PutUint16(badVer[4:6], sidecarVersionV4+1)
 	if wErr := os.WriteFile(Path(edgeDir), badVer[:], 0o600); wErr != nil {
 		t.Fatal(wErr)
 	}

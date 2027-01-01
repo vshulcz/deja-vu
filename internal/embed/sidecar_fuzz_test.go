@@ -14,9 +14,16 @@ import (
 )
 
 func buildSidecarBytes(ver, dim uint16, model, gen string, count, covered uint64, tail []byte) []byte {
+	return buildSidecarBytesEnc(ver, byte(sidecarEncodingFloat32), dim, model, gen, count, covered, tail)
+}
+
+func buildSidecarBytesEnc(ver uint16, enc byte, dim uint16, model, gen string, count, covered uint64, tail []byte) []byte {
 	var b []byte
 	b = append(b, magic[:]...)
 	b = binary.LittleEndian.AppendUint16(b, ver)
+	if ver >= sidecarVersionV4 {
+		b = append(b, enc)
+	}
 	b = binary.LittleEndian.AppendUint16(b, dim)
 	b = appendSidecarString(b, model)
 	b = appendSidecarString(b, gen)
@@ -169,6 +176,7 @@ func TestReadFileValidVersionsRoundTrip(t *testing.T) {
 		{name: "v1", ver: 1, wantIdent: 0},
 		{name: "v2", ver: 2, wantIdent: 42},
 		{name: "v3", ver: 3, wantIdent: 42},
+		{name: "v4-float32", ver: sidecarVersionV4, wantIdent: 42},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -277,6 +285,17 @@ func FuzzReadSidecar(f *testing.F) {
 		buildSidecarVector(sidecarVersion, 0, 7, "claude:a", []float32{1, 0})))
 	f.Add(buildSidecarBytes(1, 2, "m", "g+1", 1, 1,
 		buildSidecarVector(1, 0, 0, "claude:a", []float32{1, 0})))
+	f.Add(buildSidecarBytesEnc(sidecarVersionV4, byte(sidecarEncodingFloat32), 2, "m", "g+1", 1, 1,
+		buildSidecarVector(sidecarVersionV4, 0, 7, "claude:a", []float32{1, 0})))
+	{
+		var int8Tail []byte
+		int8Tail = binary.LittleEndian.AppendUint64(int8Tail, 0)
+		int8Tail = binary.LittleEndian.AppendUint64(int8Tail, 7)
+		int8Tail = appendSidecarString(int8Tail, "claude:a")
+		int8Tail = binary.LittleEndian.AppendUint32(int8Tail, math.Float32bits(0.5))
+		int8Tail = append(int8Tail, 127, 0x81)
+		f.Add(buildSidecarBytesEnc(sidecarVersionV4, byte(sidecarEncodingInt8), 2, "m", "g+1", 1, 1, int8Tail))
+	}
 
 	var badStr []byte
 	badStr = append(badStr, magic[:]...)
@@ -296,7 +315,7 @@ func FuzzReadSidecar(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if car.Version < 1 || car.Version > sidecarVersion {
+		if car.Version < 1 || car.Version > sidecarVersionV4 {
 			t.Fatalf("unexpected version %d", car.Version)
 		}
 		if car.Dim < 0 || car.Dim > 16_384 {
@@ -306,7 +325,11 @@ func FuzzReadSidecar(f *testing.F) {
 			t.Fatalf("unexpected counts vectors=%d covered=%d", len(car.Vectors), car.Covered)
 		}
 		for i, v := range car.Vectors {
-			if len(v.Values) != car.Dim {
+			if car.Version >= sidecarVersionV4 && car.encoding == sidecarEncodingInt8 {
+				if len(v.q) != car.Dim || v.Values != nil {
+					t.Fatalf("vector %d compact len=%d values=%d, want int8 dim %d", i, len(v.q), len(v.Values), car.Dim)
+				}
+			} else if len(v.Values) != car.Dim {
 				t.Fatalf("vector %d len=%d, want dim %d", i, len(v.Values), car.Dim)
 			}
 		}

@@ -41,6 +41,7 @@ type EmbedConfig struct {
 	Batch         *int
 	QueryPrefix   string
 	PassagePrefix string
+	Quantize      string
 	Off           *bool
 	AsyncBatch    *bool
 }
@@ -240,6 +241,7 @@ func (c Config) EnvBindings() []EnvBinding {
 	}
 	addStr("DEJA_EMBED_QUERY_PREFIX", c.Embed.QueryPrefix)
 	addStr("DEJA_EMBED_PASSAGE_PREFIX", c.Embed.PassagePrefix)
+	addStr("DEJA_EMBED_QUANTIZE", c.Embed.Quantize)
 	addBool("DEJA_EMBED_OFF", c.Embed.Off)
 	addBool("DEJA_EMBED_ASYNC_BATCH", c.Embed.AsyncBatch)
 
@@ -418,6 +420,18 @@ func applyEmbedEntry(path, full string, val tomlValue, cfg *EmbedConfig, sawTop,
 			return true, err
 		}
 		cfg.PassagePrefix = s
+	case "embed.quantize":
+		s, err := expectString(path, full, val)
+		if err != nil {
+			return true, err
+		}
+		norm := strings.ToLower(strings.TrimSpace(s))
+		switch norm {
+		case "float32", "int8":
+			cfg.Quantize = norm
+		default:
+			return true, fmt.Errorf("%s:%d: %s must be \"float32\" or \"int8\" (got %q)", path, val.line, full, s)
+		}
 	case "embed.off":
 		b, err := expectBool(path, full, val)
 		if err != nil {
