@@ -2347,6 +2347,34 @@ func TestFixResolvesNearestRecordedErrorForPartialQuery(t *testing.T) {
 	}
 }
 
+func TestFixReportsAnUnconfirmedTimeoutWithoutServingTheCommand(t *testing.T) {
+	hermeticEnv(t)
+	dir := index.DefaultDir()
+	const line = "Command timed out after 2m 0.0s"
+	const remedy = "make clean && make CGO_ENABLED=0"
+	writeClaudeFixSession(t, os.Getenv("DEJA_CLAUDE_ROOT"), "-work-app", "/work/app", "single-timeout",
+		"go test ./slow/...", line, remedy, "ok", 90)
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !index.FixCandidateSeen(dir, line, nil) {
+		t.Fatal("expected a pending timeout record")
+	}
+	var out bytes.Buffer
+	if err := runFix(dir, []string{line}, &out); err != nil {
+		t.Fatal(err)
+	}
+	got, n, err := mcpFix(dir, "deja", mustFixArgs(t, line))
+	if err != nil || n != 0 {
+		t.Fatalf("MCP served %d results: %v", n, err)
+	}
+	for _, text := range []string{out.String(), got} {
+		if !strings.Contains(text, "nothing has confirmed") || strings.Contains(text, remedy) {
+			t.Errorf("expected a pending sighting without a command: %s", text)
+		}
+	}
+}
+
 func TestFixPartialMatchSkipsWithheldRemedy(t *testing.T) {
 	hermeticEnv(t)
 	root, dir := os.Getenv("DEJA_CLAUDE_ROOT"), index.DefaultDir()
