@@ -277,13 +277,21 @@ func claudeFolderCWDScanned(dir string) (string, map[string]claudeFileStamp) {
 	}
 	var files []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".jsonl") {
+		if !e.IsDir() && ingestio.HasExt(e.Name(), ".jsonl") {
 			files = append(files, filepath.Join(dir, e.Name()))
 		}
 	}
 	for _, e := range entries {
 		if e.IsDir() {
-			subs, _ := filepath.Glob(filepath.Join(dir, e.Name(), "subagents", "*.jsonl"))
+			// ReadDir rather than filepath.Glob: a [ or ] in the folder path is a
+			// pattern character to Glob, which then matches nothing.
+			subEntries, _ := os.ReadDir(filepath.Join(dir, e.Name(), "subagents"))
+			var subs []string
+			for _, se := range subEntries {
+				if !se.IsDir() && ingestio.HasExt(se.Name(), ".jsonl") {
+					subs = append(subs, filepath.Join(dir, e.Name(), "subagents", se.Name()))
+				}
+			}
 			sort.Strings(subs)
 			files = append(files, subs...)
 		}
