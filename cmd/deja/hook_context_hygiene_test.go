@@ -295,15 +295,28 @@ func TestMidSessionRefreshBucketsAndLimits(t *testing.T) {
 	if got, _ := maybeMidSessionRefresh(dir, ws, "sid-1", transcript, 0); got != "" {
 		t.Fatalf("expected silence with no active rules and zero fail streak, got %q", got)
 	}
-	got, tok := maybeMidSessionRefresh(dir, ws, "sid-1", transcript, 3)
-	if got == "" || tok != "midrefresh:fail:1" {
-		t.Fatalf("maybeMidSessionRefresh(fail=3) = (%q, %q); want non-empty midrefresh:fail:1", got, tok)
+	if got, _ := maybeMidSessionRefresh(dir, ws, "sid-1", transcript, 3); got != "" {
+		t.Fatalf("expected silence with no active rules or goal even during fail streak, got %q", got)
+	}
+	appendLiveRuleWithRepo(filepath.Join(dir, "live_rules.jsonl"), sources.RepoEntry{
+		ID: "r1", Kind: "rule", Text: "always run unit tests before committing", Files: []string{"worker.go"}, Date: "2026-06-04", From: "sid-1",
+	}, nil, ws)
+	smallTranscript := filepath.Join(t.TempDir(), "small.jsonl")
+	if err := os.WriteFile(smallTranscript, []byte("small\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := maybeMidSessionRefresh(dir, ws, "sid-1", smallTranscript, 0); got != "" {
+		t.Fatalf("expected silence below size and tool bucket thresholds, got %q", got)
+	}
+	got, tok := maybeMidSessionRefresh(dir, ws, "sid-1", smallTranscript, 3)
+	if !strings.Contains(got, "always run unit tests") || tok != "midrefresh:fail:1" {
+		t.Fatalf("maybeMidSessionRefresh(fail=3) = (%q, %q); want rule with midrefresh:fail:1", got, tok)
 	}
 	if len(got) > midSessionRefreshMaxBytes {
 		t.Fatalf("refresh block %d bytes exceeds %d", len(got), midSessionRefreshMaxBytes)
 	}
 	hookengine.NewLedger(dir).RecordIDs("sid-1", tok)
-	if dup, _ := maybeMidSessionRefresh(dir, ws, "sid-1", transcript, 3); dup != "" {
+	if dup, _ := maybeMidSessionRefresh(dir, ws, "sid-1", smallTranscript, 3); dup != "" {
 		t.Fatalf("expected ledger dedupe on second call, got %q", dup)
 	}
 }
@@ -731,11 +744,21 @@ func TestIsPlausibleInvariantReplacement(t *testing.T) {
 		{"hook", false},
 		{"acme", false},
 		{"still-open", false},
+		{"stand", false},
+		{"window", false},
+		{"fixture", false},
+		{"table", false},
+		{"Switching", false},
+		{"track", false},
+		{"multi-step", false},
+		{"pre-commit", false},
 		{"PostgreSQL", true},
 		{"redis_cluster", true},
 		{"chi_router", true},
 		{"pgxpool", true},
 		{"readManifestCached", true},
+		{"pgx-pool", true},
+		{"chi-router", true},
 	}
 	for _, tc := range cases {
 		if got := isPlausibleInvariantReplacement(proj, tc.rep); got != tc.want {
@@ -1265,9 +1288,9 @@ func TestMidSessionRefreshSuppressesCurrentPromptEchoAndStaleCompactionGoal(t *t
 		if got, tok := maybeMidSessionRefreshForPrompt(dir, repo, sid, transcript, 0, promptText); got != "" || tok != "" {
 			t.Fatalf("expected prompt echo refresh to be suppressed, got (%q, %q)", got, tok)
 		}
-		// With fail streak >= threshold, refresh is still allowed.
-		if got, tok := maybeMidSessionRefreshForPrompt(dir, repo, sid, transcript, midSessionRefreshFailStreak, promptText); got == "" || tok == "" {
-			t.Fatalf("expected refresh during fail streak even when goal matches prompt")
+		// With fail streak >= threshold and no rules, echoed prompt is still suppressed.
+		if got, tok := maybeMidSessionRefreshForPrompt(dir, repo, sid, transcript, midSessionRefreshFailStreak, promptText); got != "" || tok != "" {
+			t.Fatalf("expected echoed prompt refresh to stay silent without rules even during fail streak, got (%q, %q)", got, tok)
 		}
 		// With an active standing rule, rules are kept and echoed goal is omitted.
 		appendLiveRuleWithRepo(filepath.Join(dir, "live_rules.jsonl"), sources.RepoEntry{
@@ -1279,6 +1302,13 @@ func TestMidSessionRefreshSuppressesCurrentPromptEchoAndStaleCompactionGoal(t *t
 		}
 		if strings.Contains(got, "- Goal:") {
 			t.Fatalf("expected echoed prompt goal to be omitted alongside rules, got %q", got)
+		}
+		gotFail, _ := maybeMidSessionRefreshForPrompt(dir, repo, sid, transcript, midSessionRefreshFailStreak, promptText)
+		if !strings.Contains(gotFail, "always run unit tests") {
+			t.Fatalf("expected rule refresh during fail streak, got %q", gotFail)
+		}
+		if strings.Contains(gotFail, "- Goal:") {
+			t.Fatalf("expected echoed prompt goal to be omitted alongside rules during fail streak, got %q", gotFail)
 		}
 	})
 
@@ -2062,5 +2092,380 @@ func TestMidSessionRefreshUnchangedRulesDeduplicatedAcrossBuckets(t *testing.T) 
 	}
 	if gotFail, _ := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-dedup", transcript, midSessionRefreshFailStreak, ""); gotFail == "" {
 		t.Fatal("expected failStreak refresh to still fire when rules are unchanged")
+	}
+}
+
+func TestMidSessionRefreshSuppressesRecentTailGoalOnlyAndCapsVariants(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, ws)
+	transcript := filepath.Join(t.TempDir(), "recent.jsonl")
+	pad := strings.Repeat("x", midSessionRefreshBytes)
+	filler := `{"type":"assistant","sessionId":"sid-recent","timestamp":"2026-06-01T10:00:00Z","message":{"role":"assistant","content":"` + pad + `"}}` + "\n"
+	line := `{"type":"user","sessionId":"sid-recent","timestamp":"2026-06-01T10:01:00Z","cwd":"` + filepath.ToSlash(ws) + `","message":{"role":"user","content":"Implement retry backoff cap for billing sync worker."}}` + "\n"
+	if err := os.WriteFile(transcript, []byte(filler+line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-recent", transcript, 0, ""); got != "" {
+		t.Fatalf("expected goal-only refresh to stay silent when goal is in recent tail, got %q", got)
+	}
+
+	variants := make([]string, 0, 20)
+	for i := range 20 {
+		variants = append(variants, strings.Repeat("a", i+1)+"tok")
+	}
+	res := index.SearchResult{
+		Variants:  map[string][]string{"k": variants},
+		Directory: "pkg/worker",
+	}
+	terms := relevanceMatchTermsFor("retry", res)
+	if len(terms) > maxRelevanceMatchTerms+1 {
+		t.Fatalf("relevanceMatchTermsFor returned %d terms, exceed cap", len(terms))
+	}
+	foundShort := false
+	foundLong := false
+	for _, term := range terms {
+		if term == "atok" {
+			foundShort = true
+		}
+		if term == strings.Repeat("a", 20)+"tok" {
+			foundLong = true
+		}
+	}
+	if !foundShort || foundLong {
+		t.Fatalf("expected shortest variants kept and longest dropped: terms=%v", terms)
+	}
+}
+
+func TestMidSessionRefreshFailStreakEchoEmptyAndDedup(t *testing.T) {
+	hermeticEnv(t)
+	dir := filepath.Join(t.TempDir(), "index.db")
+	ws := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, ws)
+
+	emptyTranscript := filepath.Join(t.TempDir(), "empty.jsonl")
+	if err := os.WriteFile(emptyTranscript, []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-empty", emptyTranscript, midSessionRefreshFailStreak, ""); got != "" {
+		t.Fatalf("expected empty fail-streak refresh to stay silent, got %q", got)
+	}
+
+	echoPrompt := "Fix the retry timeout drift in billing worker"
+	echoTranscript := filepath.Join(t.TempDir(), "echo.jsonl")
+	echoLine := `{"type":"user","sessionId":"sid-echo","timestamp":"2026-06-01T10:00:00Z","cwd":"` + filepath.ToSlash(ws) + `","message":{"role":"user","content":"` + echoPrompt + `"}}` + "\n"
+	if err := os.WriteFile(echoTranscript, []byte(echoLine), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-echo", echoTranscript, midSessionRefreshFailStreak, echoPrompt); got != "" {
+		t.Fatalf("expected prompt-echo fail-streak refresh to stay silent, got %q", got)
+	}
+
+	ruleTranscript := filepath.Join(t.TempDir(), "rule.jsonl")
+	pad := strings.Repeat("y", midSessionRefreshBytes)
+	ruleLine := `{"type":"user","sessionId":"sid-faildedup","timestamp":"2026-06-01T10:00:00Z","cwd":"` + filepath.ToSlash(ws) + `","message":{"role":"user","content":"Always run go test before committing changes."}}` + "\n"
+	filler := `{"type":"assistant","sessionId":"sid-faildedup","timestamp":"2026-06-01T10:01:00Z","message":{"role":"assistant","content":"` + pad + `"}}` + "\n"
+	if err := os.WriteFile(ruleTranscript, []byte(ruleLine+filler), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	first, toks := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-faildedup", ruleTranscript, midSessionRefreshFailStreak, "unrelated follow up")
+	if first == "" {
+		t.Fatal("expected first fail-streak refresh with rule to emit")
+	}
+	hasFailBody := false
+	for _, tok := range toks {
+		if strings.HasPrefix(tok, "midrefresh:failbody:") {
+			hasFailBody = true
+			break
+		}
+	}
+	if !hasFailBody {
+		t.Fatalf("expected midrefresh:failbody token in %v", toks)
+	}
+	rememberInjectedIDs(dir, "sid-faildedup", toks...)
+	if second, _ := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-faildedup", ruleTranscript, midSessionRefreshFailStreak+1, "another follow up"); second != "" {
+		t.Fatalf("expected repeated fail-streak refresh to be suppressed by failbody token, got %q", second)
+	}
+}
+
+func TestThrashExcludedPathsAndSingleShotDedup(t *testing.T) {
+	ws := filepath.Join(t.TempDir(), "alpha")
+	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !isThrashExcludedPath(ws, "/Users/alex/.gemini/antigravity-cli/brain/conv-1/plan.md") {
+		t.Error("expected .gemini/antigravity-cli/brain path excluded from thrash")
+	}
+	if !isThrashExcludedPath(ws, "/tmp/scratch_script.py") {
+		t.Error("expected external /tmp path excluded from thrash")
+	}
+	if !isThrashExcludedPath(ws, filepath.Join(os.TempDir(), "deja_external_scratch.py")) {
+		t.Error("expected external os.TempDir path excluded from thrash")
+	}
+	if isThrashExcludedPath(ws, filepath.Join(ws, "worker.go")) {
+		t.Error("expected repo file inside temp workspace not excluded from thrash")
+	}
+
+	dir := t.TempDir()
+	coord := strings.Join([]string{
+		"Active constraints refresh (repeated edits (4x) on worker.go — re-check constraints before patching again):",
+		"- Goal: fix worker retry",
+		"- Rule: keep backoff bounded",
+		"git radar: .git/index.lock exists (2m old) before git status",
+	}, "\n")
+	first := filterCoordLineOnce(dir, "sid-coord", coord)
+	if !strings.Contains(first, "repeated edits (4x)") || !strings.Contains(first, "- Rule: keep backoff bounded") || !strings.Contains(first, "git radar:") {
+		t.Fatalf("expected first coord block intact, got %q", first)
+	}
+	coord8 := strings.ReplaceAll(strings.ReplaceAll(coord, "(4x)", "(8x)"), "(2m old) before git status", "(5m old) before git diff")
+	if second := filterCoordLineOnce(dir, "sid-coord", coord8); second != "" {
+		t.Fatalf("expected repeated thrash/git radar coord lines suppressed, got %q", second)
+	}
+
+	ruleTranscript := filepath.Join(t.TempDir(), "t.jsonl")
+	if err := os.WriteFile(ruleTranscript, []byte(`{"type":"user","content":"remember to keep backoff bounded"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(ws, "worker.go")
+	makeSteps := func(n int) []transcriptStep {
+		calls := make([]any, 0, n)
+		for range n {
+			calls = append(calls, map[string]any{"name": "edit_file", "args": map[string]any{"Path": target}})
+		}
+		return []transcriptStep{{Type: "PLANNER_RESPONSE", ToolCalls: calls}}
+	}
+	step1, ok1 := antigravityRecoveryOrRefreshStep(dir, ws, "sid-ag-thrash", ruleTranscript, "", "other", makeSteps(4))
+	if !ok1 || !strings.Contains(step1.EphemeralMessage, "repeated edits (4x)") {
+		t.Fatalf("expected first antigravity thrash notice, got ok=%v msg=%q", ok1, step1.EphemeralMessage)
+	}
+	if step2, ok2 := antigravityRecoveryOrRefreshStep(dir, ws, "sid-ag-thrash", ruleTranscript, "", "other", makeSteps(8)); ok2 {
+		t.Fatalf("expected second antigravity thrash notice suppressed, got %q", step2.EphemeralMessage)
+	}
+}
+
+func TestDedupeFactAndToolGateTokensAcrossVolatileSuffixes(t *testing.T) {
+	base := "worker.go — standing decision in this project: keep retry cap immutable"
+	v1 := base + " — callers: retry.go"
+	v2 := base + " — usually edited with backoff.go — sibling test: worker_test.go — ran: go test ./..."
+	v3 := base + " — test target: worker_test.go — tests: TestRetry — verify: go test ./..."
+	if dedupeFact(v1) != dedupeFact(v2) || dedupeFact(v1) != dedupeFact(v3) {
+		t.Fatalf("expected volatile suffixes stripped identically:\n%q\n%q\n%q", dedupeFact(v1), dedupeFact(v2), dedupeFact(v3))
+	}
+	toks := toolGateTokens("/Users/alex/workspace/alpha/worker.go", v1)
+	hasFileRule := false
+	for _, tok := range toks {
+		if strings.HasPrefix(tok, "filerule:") {
+			hasFileRule = true
+			break
+		}
+	}
+	if !hasFileRule {
+		t.Fatalf("expected filerule token on cold standing decision line, got %v", toks)
+	}
+}
+
+func TestSelectAntigravityWorkspacesOverridesAndRejectsHomeBleed(t *testing.T) {
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "nested", "beta")
+	for _, repo := range []string{alpha, beta} {
+		if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	betaFile := filepath.Join(beta, "handler.go")
+	if err := os.WriteFile(betaFile, []byte("package beta\nfunc Handle() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	steps := []transcriptStep{
+		{
+			Type: "PLANNER_RESPONSE",
+			ToolCalls: []any{
+				map[string]any{"name": "read_file", "args": map[string]any{"Path": betaFile}},
+			},
+		},
+		{Type: "USER_INPUT", Content: "check handler"},
+	}
+	ws, pws := selectAntigravityWorkspaces([]string{alpha}, "", steps)
+	if filepath.Clean(ws) != filepath.Clean(beta) || filepath.Clean(pws) != filepath.Clean(beta) {
+		t.Fatalf("expected active tool-call repo %q to override %q, got ws=%q pws=%q", beta, alpha, ws, pws)
+	}
+	freshTurn := []transcriptStep{{Type: "USER_INPUT", Content: "next question"}, steps[0]}
+	ws2, pws2 := selectAntigravityWorkspaces([]string{alpha}, "", freshTurn)
+	if filepath.Clean(ws2) != filepath.Clean(alpha) || filepath.Clean(pws2) != filepath.Clean(alpha) {
+		t.Fatalf("expected fresh turn to stay in %q instead of previous turn's %q, got ws=%q pws=%q", alpha, beta, ws2, pws2)
+	}
+	if got := resolveRepoTouchedTargetsMemo(root, []string{betaFile}, nil); len(got) != 0 {
+		t.Fatalf("expected non-git parent directory to reject nested repo file, got %v", got)
+	}
+}
+
+func TestCoalesceAntigravityStepsDeduplicatesParagraphsAndLifetimeCards(t *testing.T) {
+	hermeticEnv(t)
+	dir := t.TempDir()
+	sid := "conv-coalesce-dedup"
+	body := strings.Join([]string{
+		"likely target: worker.go",
+		"standing decision on worker.go: keep retries bounded",
+		"recorded note: run unit tests before committing",
+		"Last time this project ran go test it ended with exit 1",
+	}, "\n\n")
+	steps := []antigravityInjectStep{{EphemeralMessage: frameRecall(body)}}
+	first := coalesceAntigravityStepsForSession(dir, sid, steps)
+	if len(first) != 1 {
+		t.Fatalf("first coalesce returned %d steps, want 1", len(first))
+	}
+	for _, want := range []string{"likely target: worker.go", "standing decision on worker.go:", "recorded note:", "Last time this project ran"} {
+		if !strings.Contains(first[0].EphemeralMessage, want) {
+			t.Fatalf("first coalesce missing %q:\n%s", want, first[0].EphemeralMessage)
+		}
+	}
+	if second := coalesceAntigravityStepsForSession(dir, sid, steps); len(second) != 0 {
+		t.Fatalf("second coalesce repeated duplicate paragraphs: %+v", second)
+	}
+	forgetOnCheckpoint(dir, sid, "ckpt-1")
+	afterCkptBody := strings.Join([]string{
+		"Compaction context\nObjective: ship fix",
+		"standing decision on worker.go: keep retries bounded",
+		"recorded note: run unit tests before committing",
+		"Last time this project ran go test it ended with exit 1",
+	}, "\n\n")
+	third := coalesceAntigravityStepsForSession(dir, sid, []antigravityInjectStep{{EphemeralMessage: frameRecall(afterCkptBody)}})
+	if len(third) != 1 {
+		t.Fatalf("post-checkpoint coalesce returned %d steps, want 1", len(third))
+	}
+	got := third[0].EphemeralMessage
+	if !strings.Contains(got, "Compaction context") {
+		t.Fatalf("post-checkpoint coalesce dropped Compaction context:\n%s", got)
+	}
+	for _, banned := range []string{"standing decision on worker.go:", "recorded note:", "Last time this project ran"} {
+		if strings.Contains(got, banned) {
+			t.Fatalf("post-checkpoint coalesce repeated lifetime card %q:\n%s", banned, got)
+		}
+	}
+}
+
+func TestAntigravityThrashExcludesBrainAndScratchPaths(t *testing.T) {
+	ws := t.TempDir()
+	planPath := "/Users/alex/.gemini/antigravity-cli/brain/conv-1/plan.md"
+	scratchPath := "/Users/alex/.gemini/antigravity-cli/brain/conv-1/scratch/tmp.py"
+	steps := make([]transcriptStep, 0, 4)
+	for range 4 {
+		steps = append(steps, transcriptStep{
+			Type: "PLANNER_RESPONSE",
+			ToolCalls: []any{
+				map[string]any{"name": "edit_file", "args": map[string]any{"Path": planPath}},
+				map[string]any{"name": "edit_file", "args": map[string]any{"Path": scratchPath}},
+			},
+		})
+	}
+	if file, count := antigravityThrashFile(ws, steps); file != "" || count != 0 {
+		t.Fatalf("expected brain/scratch paths excluded from thrash, got (%q, %d)", file, count)
+	}
+}
+
+func TestMidSessionRefreshFailStreakHonorsSeenTokens(t *testing.T) {
+	hermeticEnv(t)
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, ws)
+	appendLiveRuleWithRepo(filepath.Join(dir, "live_rules.jsonl"), sources.RepoEntry{
+		ID: "r1", Kind: "rule", Text: "always run unit tests before committing", Files: []string{"worker.go"}, Date: "2026-06-04", From: "sid-fail",
+	}, nil, ws)
+	transcript := filepath.Join(t.TempDir(), "small.jsonl")
+	if err := os.WriteFile(transcript, []byte("small\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, toks := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-fail", transcript, 3, "")
+	if got == "" || len(toks) == 0 {
+		t.Fatalf("first fail-streak call returned (%q, %v), want rule and tokens", got, toks)
+	}
+	// Simulate a higher fail streak bucket while keeping body/rules tokens seen.
+	hookengine.NewLedger(dir).RecordIDs("sid-fail", toks...)
+	if dup, dupToks := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-fail", transcript, 6, ""); dup != "" || len(dupToks) != 0 {
+		t.Fatalf("expected failStreak=6 to suppress already-seen rules, got (%q, %v)", dup, dupToks)
+	}
+}
+
+func TestTransientGitNetworkFailuresSuppressedInCommandAdvisories(t *testing.T) {
+	for _, line := range []string{
+		"fatal: unable to access 'https://github.com/org/repo.git/': Failed to connect",
+		"error: cannot lock ref 'refs/remotes/origin/main'",
+		"dial tcp 203.0.113.10:443: i/o timeout",
+	} {
+		if !isTransientEnvFailureLine(line) {
+			t.Fatalf("isTransientEnvFailureLine(%q) = false, want true", line)
+		}
+	}
+}
+
+func TestSingleSessionExperienceConceptDroppedFromUnanchoredRadar(t *testing.T) {
+	it := index.ExperienceItem{
+		Kind:     index.ExperienceConcept,
+		Subject:  "session-files",
+		Sessions: 1,
+		Files:    []string{"docs/notes.md"},
+	}
+	if got := filterExperienceItemsForQuery([]index.ExperienceItem{it}, nil); len(got) != 0 {
+		t.Fatalf("expected single-session concept dropped without query files, got %+v", got)
+	}
+	if got := filterExperienceItemsForQuery([]index.ExperienceItem{it}, []string{"docs/notes.md"}); len(got) != 1 {
+		t.Fatalf("expected single-session concept kept when query touches its file, got %+v", got)
+	}
+	multi := it
+	multi.Sessions = 2
+	if got := filterExperienceItemsForQuery([]index.ExperienceItem{multi}, nil); len(got) != 1 {
+		t.Fatalf("expected multi-session concept kept without query files, got %+v", got)
+	}
+}
+
+func TestAntigravityCallPathsSplitsCommaWhereAndCommandRepoFlags(t *testing.T) {
+	root := t.TempDir()
+	alpha := filepath.Join(root, "alpha")
+	beta := filepath.Join(root, "beta")
+	for _, repo := range []string{alpha, beta} {
+		if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := antigravityCallPaths(map[string]any{"where": alpha + "," + beta})
+	if len(paths) != 2 || paths[0] != alpha || paths[1] != beta {
+		t.Fatalf("antigravityCallPaths(where) = %v, want [%q %q]", paths, alpha, beta)
+	}
+	cmdPaths := extractCommandAbsPaths("git -C " + beta + " status")
+	if len(cmdPaths) != 1 || cmdPaths[0] != beta {
+		t.Fatalf("extractCommandAbsPaths = %v, want [%q]", cmdPaths, beta)
+	}
+	steps := []transcriptStep{
+		{
+			Type: "PLANNER_RESPONSE",
+			ToolCalls: []any{
+				map[string]any{"name": "locate", "args": map[string]any{"where": beta + "," + alpha}},
+			},
+		},
+		{Type: "USER_INPUT", Content: "check repo"},
+	}
+	ws, pws := selectAntigravityWorkspaces([]string{alpha}, "", steps)
+	if filepath.Clean(ws) != filepath.Clean(beta) || filepath.Clean(pws) != filepath.Clean(beta) {
+		t.Fatalf("selectAntigravityWorkspaces = (%q, %q), want (%q, %q)", ws, pws, beta, beta)
+	}
+}
+
+func TestClaimInvariantLineDeduplicatesIndividualBulletsAcrossCalls(t *testing.T) {
+	sess := newMCPClientSession("conn-1")
+	dir := t.TempDir()
+	for _, line := range []string{"- A", "- B", "- C"} {
+		if !sess.claimInvariantLine(dir, line) {
+			t.Fatalf("first claimInvariantLine(%q) = false, want true", line)
+		}
+	}
+	var got []string
+	for _, line := range []string{"- B", "- C", "- D"} {
+		if sess.claimInvariantLine(dir, line) {
+			got = append(got, line)
+		}
+	}
+	if !slices.Equal(got, []string{"- D"}) {
+		t.Fatalf("second claimInvariantLine batch kept %v, want [- D]", got)
 	}
 }

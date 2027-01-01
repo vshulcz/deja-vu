@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,15 @@ import (
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
+
+const defaultRecallLimit = 5
+
+func checkRecallWindow(limit, offset int) error {
+	if offset > math.MaxInt-limit {
+		return errors.New("recall: offset plus limit is too large")
+	}
+	return nil
+}
 
 var recallDecisionPivotCues = []string{
 	"switching from ",
@@ -693,7 +703,7 @@ func recallTextResultFrom(dir, q, harness string, limit, offset, budget int) (st
 // directory the server runs in comes first, unless DEJA_RECALL_GLOBAL=1.
 func recallTextResultIn(dir, q, harness, project string, limit, offset, budget int) (string, int, int64, []string, []string, error) {
 	if limit <= 0 {
-		limit = 5
+		limit = defaultRecallLimit
 	}
 	// An id resolves as an id here too. `recall` is the tool an agent reaches
 	// for first and the block it reads prints a session id beside every
@@ -727,7 +737,7 @@ func recallWithHeadersScopedIn(dir, q, harness, project string, limit, offset in
 		return "", "", "", 0, 0, nil, nil, err
 	}
 	if limit <= 0 {
-		limit = 5
+		limit = defaultRecallLimit
 	}
 	if parsedScope == query.ScopeTeam {
 		budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, "", "", env, dated)
@@ -926,11 +936,15 @@ func recallFinishRankedIn(dir, q, project string, limit, offset, budget int, r r
 const recallInvariantsMaxBytes = 320
 
 func isPlausibleInvariantReplacement(project, rep string) bool {
-	rep = strings.TrimSpace(rep)
-	if rep == "" || !index.IsPlausibleExperienceToken(project, rep) {
+	return isPlausibleInvariantToken(project, rep)
+}
+
+func isPlausibleInvariantToken(project, tok string) bool {
+	tok = strings.TrimSpace(tok)
+	if tok == "" || !index.IsPlausibleExperienceToken(project, tok) {
 		return false
 	}
-	low := strings.ToLower(rep)
+	low := strings.ToLower(tok)
 	switch low {
 	case "user", "assistant", "system",
 		"stash", "stashes", "tag", "tags", "temp", "tmp", "cache", "caches",
@@ -948,9 +962,9 @@ func isPlausibleInvariantReplacement(project, rep string) bool {
 	if query.IsStopWord(low) {
 		return false
 	}
-	if !strings.ContainsAny(rep, "_-.@:/") {
+	if !strings.ContainsAny(tok, "_-.@:/") {
 		hasUpper, hasDigit, hasNonASCII := false, false, false
-		for _, r := range rep {
+		for _, r := range tok {
 			if unicode.IsUpper(r) {
 				hasUpper = true
 			}
@@ -965,7 +979,76 @@ func isPlausibleInvariantReplacement(project, rep string) bool {
 			return false
 		}
 	}
-	return true
+	if strings.ContainsAny(tok, "_.@:/") {
+		return true
+	}
+	upperCount := 0
+	upperAfterFirst := false
+	hasDigit := false
+	for i, r := range tok {
+		if unicode.IsUpper(r) {
+			upperCount++
+			if i > 0 {
+				upperAfterFirst = true
+			}
+		}
+		if unicode.IsDigit(r) {
+			hasDigit = true
+		}
+	}
+	if hasDigit || upperCount >= 2 || upperAfterFirst {
+		return true
+	}
+	if strings.ContainsRune(tok, '-') {
+		prefix, _, _ := strings.Cut(low, "-")
+		switch prefix {
+		case "pre", "post", "non", "multi", "single", "cross", "mid", "long", "short",
+			"one", "two", "self", "auto", "re", "un", "co", "sub", "over", "under",
+			"in", "out", "up", "down", "read", "write", "still", "first", "third",
+			"best", "fail", "opt", "no", "all", "any", "high", "low", "full", "half",
+			"near", "far", "real", "well", "dry", "hot", "cold", "new", "old", "per",
+			"end", "off", "on":
+			return false
+		}
+		return len(tok) >= 4
+	}
+	return isKnownTechInvariantWord(low)
+}
+
+func isKnownTechInvariantWord(low string) bool {
+	switch low {
+	case "postgres", "postgresql", "sqlite", "mysql", "mariadb", "redis", "valkey", "memcached",
+		"kafka", "nats", "rabbitmq", "clickhouse", "duckdb", "cockroach", "cockroachdb",
+		"mongodb", "mongo", "dynamodb", "cassandra", "elasticsearch", "opensearch", "meilisearch",
+		"qdrant", "weaviate", "milvus", "pinecone", "chroma", "etcd", "consul", "vault",
+		"terraform", "ansible", "docker", "podman", "containerd", "kubernetes", "k8s", "helm",
+		"nginx", "caddy", "envoy", "traefik", "haproxy", "graphql", "grpc", "protobuf", "thrift",
+		"avro", "parquet", "arrow", "prometheus", "grafana", "jaeger", "tempo", "loki", "otel",
+		"opentelemetry", "sentry", "datadog", "tailwind", "svelte", "nextjs", "nuxt", "remix",
+		"vite", "webpack", "esbuild", "turbopack", "rollup", "bun", "deno", "pnpm", "yarn",
+		"cargo", "poetry", "uv", "bazel", "buck2", "nix", "flake", "prisma", "drizzle", "gorm",
+		"sqlc", "sqlx", "ent", "sequelize", "typeorm", "sqlalchemy", "alembic", "flyway",
+		"liquibase", "goose", "chi", "gin", "echo", "fiber", "fastapi", "flask", "django",
+		"actix", "axum", "tokio", "serde", "rayon", "cobra", "viper", "bubbletea", "lipgloss",
+		"badger", "pebble", "rocksdb", "leveldb", "boltdb", "bbolt", "lmdb", "fts5", "bleve",
+		"tantivy", "lucene", "solr", "zod", "pydantic", "playwright", "cypress", "selenium",
+		"vitest", "jest", "pytest", "mocha", "stripe", "twilio", "supabase", "firebase",
+		"vercel", "cloudflare", "aws", "gcp", "azure", "openai", "anthropic", "ollama", "llama",
+		"vllm", "pytorch", "tensorflow", "jax", "onnx", "triton", "cuda", "ffmpeg", "opencv",
+		"imagemagick", "wasm", "ebpf":
+		return true
+	}
+	for _, p := range []string{"pgx", "sql", "grpc", "proto", "json", "oauth"} {
+		if strings.HasPrefix(low, p) {
+			return true
+		}
+	}
+	for _, s := range []string{"db", "rpc", "sql", "pool"} {
+		if strings.HasSuffix(low, s) {
+			return true
+		}
+	}
+	return false
 }
 
 func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
@@ -980,7 +1063,30 @@ func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
 	if err != nil || len(items) == 0 {
 		return ""
 	}
-	return filterActiveInvariantsBlock(topProj, q, hits, items)
+	out := filterActiveInvariantsBlock(topProj, q, hits, items)
+	if out == "" {
+		return ""
+	}
+	if sess := currentMCPClientSession(); sess != nil {
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) < 2 {
+			return ""
+		}
+		var kept []string
+		for _, line := range lines[1:] {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			if sess.claimInvariantLine(dir, line) {
+				kept = append(kept, line)
+			}
+		}
+		if len(kept) == 0 {
+			return ""
+		}
+		out = lines[0] + "\n" + strings.Join(kept, "\n") + "\n\n"
+	}
+	return out
 }
 
 func filterActiveInvariantsBlock(topProj, q string, hits []search.Hit, items []index.ExperienceItem) string {
@@ -995,7 +1101,11 @@ func filterActiveInvariantsBlock(topProj, q string, hits []search.Hit, items []i
 		if !index.IsPlausibleExperienceToken(topProj, it.Subject) {
 			continue
 		}
-		if disp := strings.TrimSpace(it.Display); disp != "" && !index.IsPlausibleExperienceToken(topProj, disp) {
+		label := strings.TrimSpace(it.Display)
+		if label == "" {
+			label = strings.TrimSpace(it.Subject)
+		}
+		if !isPlausibleInvariantToken(topProj, label) {
 			continue
 		}
 		rep := strings.TrimSpace(it.Replacement)
@@ -1014,10 +1124,6 @@ func filterActiveInvariantsBlock(topProj, q string, hits []search.Hit, items []i
 		}
 		if !relevant {
 			continue
-		}
-		label := strings.TrimSpace(it.Display)
-		if label == "" {
-			label = strings.TrimSpace(it.Subject)
 		}
 		label = search.SafeLine(label)
 		why := search.SafeLine(strings.TrimSpace(it.Why))

@@ -399,10 +399,14 @@ func (mt messageTerms) best(s model.Session) float64 {
 	}
 	best := 0.0
 	for _, msg := range msgs {
+		text := msg.Text
+		if isToolRole(msg.Role) && len(text) > 32<<10 {
+			text = text[:16<<10] + "\n" + text[len(text)-(16<<10):]
+		}
 		score := 0.0
 		held := 0
 		if mt.formMask != nil && !mt.unspaced {
-			mask := mt.hitMask(msg.Text)
+			mask := mt.hitMask(text)
 			held = bits.OnesCount64(mask)
 			for rem := mask; rem != 0; {
 				ti := bits.TrailingZeros64(rem)
@@ -414,9 +418,9 @@ func (mt messageTerms) best(s model.Session) float64 {
 				}
 			}
 		} else {
-			toks := tokenHits(msg.Text, mt.wanted)
+			toks := tokenHits(text, mt.wanted)
 			if mt.unspaced {
-				toks = unspacedTokenHits(msg.Text, mt.wanted, toks)
+				toks = unspacedTokenHits(text, mt.wanted, toks)
 			}
 			for ti := range mt.terms {
 				hit := false
@@ -437,11 +441,11 @@ func (mt messageTerms) best(s model.Session) float64 {
 			}
 		}
 		if held > 1 && held == len(mt.terms) {
-			if w := mt.window(msg.Text); w > 0 {
+			if w := mt.window(text); w > 0 {
 				score *= 1 + proximityWeight*float64(held)/float64(w)
 			}
 		} else if held >= 3 {
-			if w := mt.windowFor(msg.Text, held); w > 0 {
+			if w := mt.windowFor(text, held); w > 0 {
 				cov := float64(held) / float64(len(mt.terms))
 				score *= 1 + proximityWeight*cov*float64(held)/float64(w)
 			}

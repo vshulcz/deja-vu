@@ -325,3 +325,41 @@ func TestCloseTierKeepsAnIdentifierTerm(t *testing.T) {
 		t.Errorf("DidYouMean(61686) = %q, want nothing for a number", got)
 	}
 }
+
+func TestSubstringPostingsFromKeepsOnlySurvivingVariants(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "buckets", "tb.bin")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBucket(p, map[string][]posting{
+		"tcache_live": {{Off: 10, Sid: 1}},
+		"tcache_dead": {{Off: 20, Sid: 2}},
+		"tcache_miss": {{Off: 30, Sid: 3}},
+		"tstats_live": {{Off: 10, Sid: 1}},
+		"tstats_dead": {{Off: 20, Sid: 2}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := tokenCatalogDirs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts, variants, ok, err := substringPostingsFrom(cat.dirs, []string{"cache", "stats"}, []int64{20})
+	if err != nil || !ok {
+		t.Fatalf("substringPostingsFrom ok=%v err=%v", ok, err)
+	}
+	if len(posts) != 1 || posts[0].Off != 10 {
+		t.Fatalf("posts = %+v, want only offset 10", posts)
+	}
+	if !slices.Equal(variants["cache"], []string{"cache_live"}) {
+		t.Fatalf("cache variants = %v, want [cache_live]", variants["cache"])
+	}
+	if !slices.Equal(variants["stats"], []string{"stats_live"}) {
+		t.Fatalf("stats variants = %v, want [stats_live]", variants["stats"])
+	}
+	empty, emptyVars, ok, err := substringPostingsFrom(cat.dirs, []string{"cache", "absent"}, nil)
+	if err != nil || !ok || len(empty) != 0 || len(emptyVars) != 0 {
+		t.Fatalf("absent term = (%v, %v, %v, %v), want empty ok", empty, emptyVars, ok, err)
+	}
+}

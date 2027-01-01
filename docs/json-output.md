@@ -924,6 +924,9 @@ As with `friction`, an empty result keeps the envelope and returns `fixes: []`.
 The prose path distinguishes "held but unconfirmed", "nothing recorded for that
 line" and "no session ran a command after that error" in three different
 sentences; the JSON says only that there is nothing to act on.
+If the query matches only part of a recorded error line, the CLI can suggest
+the full line and MCP labels the result as a partial match. JSON leaves
+`fixes` empty until the query matches an error signature.
 
 ## `deja how <what> --json`
 

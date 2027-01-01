@@ -2196,7 +2196,8 @@ func TestAnAmbiguousElidedIdIsRefusedAndExplained(t *testing.T) {
 	}
 
 	// The elided form both notes print.
-	elided := "deja-2026…er-service"
+	year := time.Now().Local().Format("2006")
+	elided := "deja-" + year + "…er-service"
 
 	// show picks one, and says what to do with the other — without offering a
 	// longer prefix, which does not exist here.
@@ -2241,7 +2242,7 @@ func TestAnAmbiguousElidedIdIsRefusedAndExplained(t *testing.T) {
 	if _, err = captureRunStderr(t, "index"); err != nil {
 		t.Fatal(err)
 	}
-	out, err = captureRun(t, "forget", "--session", "deja-2026…ments-api", "--dry-run")
+	out, err = captureRun(t, "forget", "--session", "deja-"+year+"…ments-api", "--dry-run")
 	if err != nil {
 		t.Fatalf("an unambiguous elided id was refused: %v", err)
 	}

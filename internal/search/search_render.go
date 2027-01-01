@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/query"
@@ -534,61 +533,282 @@ func ErrorHits(ss []model.Session, paste string) []Hit {
 	return hits
 }
 
-// sessionHolds says whether a term appears anywhere in a session, stopping at
-// the first message that has it. Joining a session's text into one string to
-// ask this is quadratic in the number of messages, and these are transcripts.
-func sessionHolds(s model.Session, t string) bool {
-	for _, m := range s.Messages {
-		low := lower(m.Text)
-		if strings.Contains(low, t) {
-			return true
-		}
-		if ft := cjkfold.String(t); ft != t || cjkfold.HasCJK(t) {
-			if folded := cjkfold.String(low); strings.Contains(folded, ft) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// termWeights says what each query term is worth for picking an excerpt, from
-// how much of the answer set holds it.
-//
-// The index knows the real idf and this layer does not, but it does not need
-// to: the question here is only which of two messages in one session to show,
-// and a term carried by every session that came back cannot be what separates
-// them. A word in one result of fifty is what names that result; a word in all
-// fifty is the shape of the question.
-//
-// Bounded below so a term the whole set shares still counts for something — it
-// is weak evidence, not none — and so a message holding two common words can
-// still beat one holding a single common word.
-func termWeights(ss []model.Session, terms []string) map[string]float64 {
-	if len(ss) == 0 {
-		return nil
-	}
-	df := make(map[string]int, len(terms))
-	for _, s := range ss {
-		for _, t := range terms {
-			if sessionHolds(s, t) {
-				df[t]++
-			}
-		}
-	}
-	out := make(map[string]float64, len(terms))
-	for _, t := range terms {
-		out[t] = 0.2 + math.Log(float64(len(ss)+1)/float64(df[t]+1))
-	}
-	return out
-}
-
 // RelevanceHits wraps relevance-ranked sessions as hits WITHOUT re-scoring:
 // the index already ordered them by IDF overlap, and exact-match BM25 (which
 // just failed) must not reshuffle the ranking. Count and snippets come from
 // term occurrences so output still shows why each session surfaced.
 func RelevanceHits(ss []model.Session, terms []string) []Hit {
 	return RelevanceHitsWeighted(ss, terms, nil)
+}
+
+func boundedRelevanceScanText(role, text string) string {
+	if role == roleToolOutput && len(text) > 8<<10 {
+		return text[:4<<10] + "\n" + text[len(text)-(4<<10):]
+	}
+	if role != roleToolOutput && len(text) > 64<<10 {
+		return text[:32<<10] + "\n" + text[len(text)-(32<<10):]
+	}
+	return text
+}
+
+type relevanceMsgScore struct {
+	idx      int
+	distinct int
+	weighted float64
+	center   string
+	dump     bool
+	user     bool
+}
+
+type rawRelevanceMatch struct {
+	idx   int
+	terms []int
+	dump  bool
+	user  bool
+}
+
+type sessionRelevanceScan struct {
+	seen    []bool
+	matches []rawRelevanceMatch
+}
+
+func countWindowToolOutputs(msgs []model.Message) int {
+	n := 0
+	for mi, m := range msgs {
+		if len(msgs) > 1200 && mi >= 200 && mi < len(msgs)-1000 {
+			continue
+		}
+		if m.Role == roleToolOutput {
+			n++
+		}
+	}
+	return n
+}
+
+func scanRelevanceSession(s model.Session, terms []string, set *termSet, needSeen bool) sessionRelevanceScan {
+	totalTools := countWindowToolOutputs(s.Messages)
+	var seen []bool
+	if needSeen {
+		seen = make([]bool, len(terms))
+	}
+	found := make([]bool, len(terms))
+	var pos []int
+	bp := getLowerBuf()
+	lowBuf := *bp
+	toolIdx := 0
+	var matches []rawRelevanceMatch
+	for mi, m := range s.Messages {
+		if len(s.Messages) > 1200 && mi >= 200 && mi < len(s.Messages)-1000 {
+			continue
+		}
+		if m.Role == roleToolOutput {
+			toolIdx++
+			if totalTools > 24 && toolIdx > 6 && toolIdx <= totalTools-18 {
+				continue
+			}
+		}
+		// The same rule the scoring loop applies: a transcript's record of
+		// a call to deja is not something anyone said, and this tier is
+		// where the live miss came through — the scoring loop was fixed
+		// first and the hit arrived here instead (#2067).
+		scanText := boundedRelevanceScanText(m.Role, m.Text)
+		var low string
+		low, lowBuf = lowerInto(withoutOwnCallLog(scanText), lowBuf)
+		*bp = lowBuf
+		pos, _ = set.match(low, found, pos)
+		distinct := 0
+		for ti, ok := range found {
+			if ok && ti < len(terms) {
+				distinct++
+			}
+		}
+		if distinct == 0 {
+			continue
+		}
+		matched := make([]int, 0, distinct)
+		for ti, ok := range found {
+			if ok && ti < len(terms) {
+				matched = append(matched, ti)
+				if needSeen && ti < len(seen) {
+					seen[ti] = true
+				}
+			}
+		}
+		dump := m.Role == roleToolOutput && isDataDump(scanText[:min(len(scanText), 8<<10)])
+		matches = append(matches, rawRelevanceMatch{
+			idx:   mi,
+			terms: matched,
+			dump:  dump,
+			user:  m.Role == "user",
+		})
+	}
+	putLowerBuf(bp)
+	return sessionRelevanceScan{seen: seen, matches: matches}
+}
+
+// termWeightsFromScans says what each query term is worth for picking an excerpt,
+// from how much of the answer set holds it.
+//
+// Bounded below so a term the whole set shares still counts for something — it
+// is weak evidence, not none — and so a message holding two common words can
+// still beat one holding a single common word.
+func termWeightsFromScans(totalSessions int, terms []string, scans []sessionRelevanceScan) map[string]float64 {
+	if totalSessions == 0 {
+		return nil
+	}
+	out := make(map[string]float64, len(terms))
+	if len(terms) == 0 {
+		return out
+	}
+	df := make(map[string]int, len(terms))
+	for _, sc := range scans {
+		for ti, t := range terms {
+			if ti < len(sc.seen) && sc.seen[ti] {
+				df[t]++
+			}
+		}
+	}
+	for _, t := range terms {
+		out[t] = 0.2 + math.Log(float64(totalSessions+1)/float64(df[t]+1))
+	}
+	return out
+}
+
+func weightRelevanceMatches(matches []rawRelevanceMatch, terms []string, weight map[string]float64) []relevanceMsgScore {
+	best := make([]relevanceMsgScore, 0, len(matches))
+	for _, rm := range matches {
+		weighted := 0.0
+		center := ""
+		// The rarest term a message holds is what names it, so it is what
+		// the excerpt gets centred on.
+		heaviest := 0.0
+		for _, ti := range rm.terms {
+			if ti < 0 || ti >= len(terms) {
+				continue
+			}
+			t := terms[ti]
+			w := weight[t]
+			weighted += w
+			if center == "" || w > heaviest {
+				center, heaviest = t, w
+			}
+		}
+		best = append(best, relevanceMsgScore{
+			idx:      rm.idx,
+			distinct: len(rm.terms),
+			weighted: weighted,
+			center:   center,
+			dump:     rm.dump,
+			user:     rm.user,
+		})
+	}
+	return best
+}
+
+func buildRelevanceHit(s model.Session, rank, total int, terms []string, weight map[string]float64, sc sessionRelevanceScan) Hit {
+	hit := Hit{Session: s, Tier: TierRelevance}
+	// Snippet the messages where the most query terms MEET, not the first
+	// message that contains any one of them. The passage that answers a
+	// question is where its words come together — a session about a gift
+	// from a sister used to be shown for "what did my dad give me" because
+	// "gift" matched first.
+	//
+	// Terms are worth what they distinguish, not one each. The ranker picks
+	// a session by the idf mass of its best message and then discards which
+	// message that was; counting terms equally here picked a different one
+	// whenever a single rare word carried the session. "How many bikes do I
+	// own?" ranked a session on "three bikes" and displayed "many people own
+	// one", which is the passage an agent reads before deciding whether the
+	// result is worth anything.
+	best := weightRelevanceMatches(sc.matches, terms, weight)
+	hit.Count = len(best)
+	for _, b := range best {
+		hit.matched = append(hit.matched, b.idx)
+	}
+	// Heaviest first; a stable sort keeps message order among ties. A
+	// JSON or listing dump in tool output goes last whatever it weighs:
+	// it holds every word as an entry, and a session of them was quoted
+	// as `},\n {\n "type": "tool"` (#4780).
+	sort.SliceStable(best, func(i, j int) bool {
+		if best[i].dump != best[j].dump {
+			return !best[i].dump
+		}
+		diff := best[i].weighted - best[j].weighted
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff <= 1e-6 && best[i].user != best[j].user {
+			return best[i].user
+		}
+		return best[i].weighted > best[j].weighted
+	})
+	var picked []int
+	used := make([]bool, len(best))
+	hasUser := false
+	maxIdx := -1
+	addPick := func(bi int) {
+		if bi < 0 || bi >= len(best) || bi >= len(used) {
+			return
+		}
+		picked = append(picked, bi)
+		used[bi] = true
+		if best[bi].user {
+			hasUser = true
+		}
+		if best[bi].idx > maxIdx {
+			maxIdx = best[bi].idx
+		}
+	}
+	if len(best) > 0 {
+		addPick(0)
+	}
+	// Respect the 2-snippet per-session cap while surfacing a user turn or later high-weight turn.
+	if len(best) > 1 {
+		choice := -1
+		if !hasUser {
+			for bi := range best {
+				if !used[bi] && best[bi].user && best[bi].weighted >= best[0].weighted*0.35 {
+					choice = bi
+					break
+				}
+			}
+		}
+		if choice < 0 {
+			for bi := range best {
+				if !used[bi] && best[bi].idx > maxIdx && best[bi].weighted >= best[0].weighted*0.75 {
+					choice = bi
+					break
+				}
+			}
+		}
+		if choice < 0 {
+			for bi := range best {
+				if !used[bi] {
+					choice = bi
+					break
+				}
+			}
+		}
+		if choice >= 0 {
+			addPick(choice)
+		}
+	}
+	for _, bi := range picked {
+		if bi < 0 || bi >= len(best) {
+			continue
+		}
+		msgIdx := best[bi].idx
+		if msgIdx < 0 || msgIdx >= len(s.Messages) {
+			continue
+		}
+		msg := s.Messages[msgIdx]
+		if sn := snippet(boundedRelevanceScanText(msg.Role, msg.Text), best[bi].center, nil); sn != "" {
+			hit.Snippets = append(hit.Snippets, sn)
+			hit.quoted = append(hit.quoted, msg.Text)
+		}
+	}
+	hit.Score = float64(total - rank)
+	return hit
 }
 
 // RelevanceHitsWeighted is RelevanceHits told what the ranking judged each term
@@ -600,155 +820,30 @@ func RelevanceHits(ss []model.Session, terms []string) []Hit {
 // given nothing it estimates them from how much of the answer set holds each
 // term, which is close but is an estimate.
 func RelevanceHitsWeighted(ss []model.Session, terms []string, idf map[string]float64) []Hit {
-	weight := idf
-	if weight == nil {
-		weight = termWeights(ss, terms)
-	}
-	hits := make([]Hit, len(ss))
 	set := newTermSet(terms)
-	// One session's score is read from that session alone, and lowercasing its
+	scans := make([]sessionRelevanceScan, len(ss))
+	needSeen := idf == nil
+	// One session's scan is read from that session alone, and lowercasing its
 	// messages is where the time goes: profiled on a real store, a recall
 	// answer spent 2.4 s in it and in the ranker's own copy of the same loop.
 	// Spread across cores the way the context renderer already is (#1790) —
 	// the work per session is unchanged, so the answer is identical.
 	parallelForSessions(len(ss), func(rank int) {
-		s := ss[rank]
-		hit := Hit{Session: s, Tier: TierRelevance}
-		// Snippet the messages where the most query terms MEET, not the first
-		// message that contains any one of them. The passage that answers a
-		// question is where its words come together — a session about a gift
-		// from a sister used to be shown for "what did my dad give me" because
-		// "gift" matched first.
-		//
-		// Terms are worth what they distinguish, not one each. The ranker picks
-		// a session by the idf mass of its best message and then discards which
-		// message that was; counting terms equally here picked a different one
-		// whenever a single rare word carried the session. "How many bikes do I
-		// own?" ranked a session on "three bikes" and displayed "many people own
-		// one", which is the passage an agent reads before deciding whether the
-		// result is worth anything.
-		type msgScore struct {
-			idx      int
-			distinct int
-			weighted float64
-			center   string
-			dump     bool
-			user     bool
+		if rank < 0 || rank >= len(ss) || rank >= len(scans) {
+			return
 		}
-		best := make([]msgScore, 0, 8)
-		found := make([]bool, len(terms))
-		var pos []int
-		bp := getLowerBuf()
-		lowBuf := *bp
-		for mi, m := range s.Messages {
-			// The same rule the scoring loop applies: a transcript's record of
-			// a call to deja is not something anyone said, and this tier is
-			// where the live miss came through — the scoring loop was fixed
-			// first and the hit arrived here instead (#2067).
-			var low string
-			low, lowBuf = lowerInto(withoutOwnCallLog(m.Text), lowBuf)
-			*bp = lowBuf
-			pos, _ = set.match(low, found, pos)
-			distinct := 0
-			weighted := 0.0
-			center := ""
-			// The rarest term a message holds is what names it, so it is what
-			// the excerpt gets centred on.
-			heaviest := 0.0
-			for ti, t := range terms {
-				if !found[ti] {
-					continue
-				}
-				distinct++
-				weighted += weight[t]
-				if center == "" || weight[t] > heaviest {
-					center, heaviest = t, weight[t]
-				}
-			}
-			if distinct > 0 {
-				hit.Count++
-				best = append(best, msgScore{mi, distinct, weighted, center,
-					m.Role == roleToolOutput && isDataDump(m.Text),
-					m.Role == "user"})
-			}
+		scans[rank] = scanRelevanceSession(ss[rank], terms, set, needSeen)
+	})
+	weight := idf
+	if weight == nil {
+		weight = termWeightsFromScans(len(ss), terms, scans)
+	}
+	hits := make([]Hit, len(ss))
+	parallelForSessions(len(ss), func(rank int) {
+		if rank < 0 || rank >= len(ss) || rank >= len(hits) || rank >= len(scans) {
+			return
 		}
-		putLowerBuf(bp)
-		for _, b := range best {
-			hit.matched = append(hit.matched, b.idx)
-		}
-		// Heaviest first; a stable sort keeps message order among ties. A
-		// JSON or listing dump in tool output goes last whatever it weighs:
-		// it holds every word as an entry, and a session of them was quoted
-		// as `},\n {\n "type": "tool"` (#4780).
-		sort.SliceStable(best, func(i, j int) bool {
-			if best[i].dump != best[j].dump {
-				return !best[i].dump
-			}
-			diff := best[i].weighted - best[j].weighted
-			if diff < 0 {
-				diff = -diff
-			}
-			if diff <= 1e-6 && best[i].user != best[j].user {
-				return best[i].user
-			}
-			return best[i].weighted > best[j].weighted
-		})
-		var picked []int
-		used := make([]bool, len(best))
-		hasUser := false
-		maxIdx := -1
-		addPick := func(bi int) {
-			picked = append(picked, bi)
-			used[bi] = true
-			if best[bi].user {
-				hasUser = true
-			}
-			if best[bi].idx > maxIdx {
-				maxIdx = best[bi].idx
-			}
-		}
-		if len(best) > 0 {
-			addPick(0)
-		}
-		// Respect the 2-snippet per-session cap while surfacing a user turn or later high-weight turn.
-		if len(best) > 1 {
-			choice := -1
-			if !hasUser {
-				for bi := range best {
-					if !used[bi] && best[bi].user && best[bi].weighted >= best[0].weighted*0.35 {
-						choice = bi
-						break
-					}
-				}
-			}
-			if choice < 0 {
-				for bi := range best {
-					if !used[bi] && best[bi].idx > maxIdx && best[bi].weighted >= best[0].weighted*0.75 {
-						choice = bi
-						break
-					}
-				}
-			}
-			if choice < 0 {
-				for bi := range best {
-					if !used[bi] {
-						choice = bi
-						break
-					}
-				}
-			}
-			if choice >= 0 {
-				addPick(choice)
-			}
-		}
-		for _, bi := range picked {
-			if sn := snippet(s.Messages[best[bi].idx].Text, best[bi].center, nil); sn != "" {
-				hit.Snippets = append(hit.Snippets, sn)
-				hit.quoted = append(hit.quoted, s.Messages[best[bi].idx].Text)
-			}
-		}
-		hit.Score = float64(len(ss) - rank)
-		hits[rank] = hit
+		hits[rank] = buildRelevanceHit(ss[rank], rank, len(ss), terms, weight, scans[rank])
 	})
 	markEarlierAttempts(hits)
 	return hits

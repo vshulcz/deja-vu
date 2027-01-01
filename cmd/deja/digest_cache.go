@@ -451,9 +451,12 @@ func runHookRefresh(dir string) {
 	// off instead of stampeding. Abandoned sentinels are pruned later by
 	// refresh.PruneCacheArtifacts.
 	_, _ = refresh.PruneCacheArtifacts(dir, time.Now(), processStart)
-	if b, err := index.EnsureNoWait(dir, nil); err != nil || b {
-		busy = b
-		return
+	if !index.HasManifest(dir) || !index.IsCurrentVersion(dir) || index.HookDamaged(dir) || !refresh.CompletedRecently(dir, hookRefreshCooldown, time.Now()) {
+		if b, err := index.EnsureNoWait(dir, nil); err != nil || b {
+			busy = b
+			return
+		}
+		recordWarmupCompleted(dir)
 	}
 	index.ReleaseCaches()
 	debug.FreeOSMemory()

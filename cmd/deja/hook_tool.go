@@ -180,6 +180,27 @@ func runHookTool(dir string, stdin io.Reader, stdout io.Writer) error {
 	return runHookToolMode(dir, stdin, stdout, hookToolClaude)
 }
 
+func stripVolatileToolSuffixes(s string) string {
+	cut := -1
+	for _, marker := range []string{
+		" — callers: ",
+		" — usually edited with ",
+		" — sibling test",
+		" — test target: ",
+		" — tests: ",
+		" — ran: ",
+		" — verify: ",
+	} {
+		if i := strings.Index(s, marker); i >= 0 && (cut < 0 || i < cut) {
+			cut = i
+		}
+	}
+	if cut >= 0 {
+		return s[:cut]
+	}
+	return s
+}
+
 // dedupeFact is what makes two injections the same thing said twice.
 //
 // The line was deduped whole, and the head of a file line names the file — so a
@@ -190,7 +211,7 @@ func runHookTool(dir string, stdin io.Reader, stdout io.Writer) error {
 func dedupeFact(line string) string {
 	for _, label := range []string{standingLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel, ranLabel, failLabel, "[experience] ", "[team "} {
 		if i := strings.Index(line, label); i >= 0 {
-			return line[i:]
+			return stripVolatileToolSuffixes(line[i:])
 		}
 	}
 	return normalizeWorkedOnFact(line)
@@ -200,17 +221,15 @@ func normalizeWorkedOnFact(line string) string {
 	const marker = " has been worked on in "
 	before, rest, ok := strings.Cut(line, marker)
 	if !ok {
-		return line
+		return stripVolatileToolSuffixes(line)
 	}
 	head := before + " has been worked on"
 	// Cut at the first clause separator so volatile session counts, last dates,
 	// and co-change/caller suffixes do not defeat dedupe.
 	if j := strings.Index(rest, " — "); j >= 0 {
-		tail := rest[j:]
-		for _, volatile := range []string{" — usually edited with ", " — callers: ", " — tests: "} {
-			if strings.HasPrefix(tail, volatile) {
-				return head
-			}
+		tail := stripVolatileToolSuffixes(rest[j:])
+		if tail == "" {
+			return head
 		}
 		return head + tail
 	}
@@ -219,6 +238,24 @@ func normalizeWorkedOnFact(line string) string {
 
 func normalizeCoordFact(line string) string {
 	s := strings.TrimSpace(line)
+	if strings.HasPrefix(s, "Active constraints refresh (repeated edits (") {
+		if i := strings.Index(s, "repeated edits ("); i >= 0 {
+			numStart := i + len("repeated edits (")
+			if j := strings.Index(s[numStart:], "x) on "); j > 0 {
+				allDigits := true
+				for k := range j {
+					if s[numStart+k] < '0' || s[numStart+k] > '9' {
+						allDigits = false
+						break
+					}
+				}
+				if allDigits {
+					s = s[:numStart] + "N" + s[numStart+j:]
+				}
+			}
+		}
+		return s
+	}
 	if !strings.HasPrefix(s, "git radar:") {
 		return s
 	}
@@ -253,25 +290,40 @@ func filterCoordLineOnce(dir, sessionID, coordLine string) string {
 	}
 	ledger := hookengine.NewLedger(dir)
 	var kept []string
+	inRefreshBlock := false
+	keepRefreshBlock := false
 	for part := range strings.SplitSeq(coordLine, "\n") {
 		p := strings.TrimSpace(part)
 		if p == "" {
+			inRefreshBlock = false
 			continue
 		}
-		if !strings.HasPrefix(p, "git radar:") {
+		if inRefreshBlock && strings.HasPrefix(p, "- ") {
+			if keepRefreshBlock {
+				kept = append(kept, part)
+			}
+			continue
+		}
+		if strings.HasPrefix(p, "parallel edit radar: ") {
+			inRefreshBlock = false
 			kept = append(kept, part)
 			continue
 		}
-		tok := "coord:" + shortHash(normalizeCoordFact(p))
-		if ledger.ClaimOnce(sessionID, tok) {
+		inRefreshBlock = strings.HasPrefix(p, "Active constraints refresh (")
+		tok := "coord:" + shortHash(dedupeFact(normalizeCoordFact(p)))
+		keep := ledger.ClaimOnce(sessionID, tok)
+		if inRefreshBlock {
+			keepRefreshBlock = keep
+		}
+		if keep {
 			kept = append(kept, part)
 		}
 	}
 	return strings.Join(kept, "\n")
 }
 
-func toolHookFileKey(cwd string, input toolHookInput) string {
-	p := strings.TrimSpace(toolInputFilePath(input))
+func normalizeFileGateKey(cwd, raw string) string {
+	p := strings.TrimSpace(raw)
 	if p == "" {
 		return ""
 	}
@@ -279,6 +331,14 @@ func toolHookFileKey(cwd string, input toolHookInput) string {
 		p = filepath.Join(cwd, p)
 	}
 	return filepath.ToSlash(filepath.Clean(p))
+}
+
+func fileDecisionSeenToken(fileKey, clause string) string {
+	return "filerule:" + shortHash(fileKey+"\x00"+dedupeFact(clause))
+}
+
+func toolHookFileKey(cwd string, input toolHookInput) string {
+	return normalizeFileGateKey(cwd, toolInputFilePath(input))
 }
 
 func toolHasSubstantiveLabel(line string) bool {
@@ -296,10 +356,10 @@ func toolGateTokens(fileKey, candidate string) []string {
 		"tool:" + shortHash(fact),
 		"blk:" + hookengine.BlockFingerprint(candidate),
 	}
-	if fileKey != "" && strings.Contains(candidate, " has been worked on in ") {
+	if fileKey != "" {
 		if toolHasSubstantiveLabel(candidate) {
 			toks = append(toks, "filerule:"+shortHash(fileKey+"\x00"+fact))
-		} else {
+		} else if strings.Contains(candidate, " has been worked on in ") {
 			toks = append(toks, "filehist:"+shortHash(fileKey))
 		}
 	}
@@ -382,6 +442,11 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 		}
 	}
 	cwd := hookCWD(hookProjectPath(input.CWD, input.WorkspaceRoots))
+	if rawPath := strings.TrimSpace(toolInputFilePath(input)); filepath.IsAbs(rawPath) && !isAgentScratchOrBrainPath(rawPath) {
+		if repo := sources.RepoRoot(filepath.Dir(rawPath)); repo != "" {
+			cwd = repo
+		}
+	}
 	var coordLine string
 	if isCommandTool(input.ToolName) {
 		fileWarn := coordHandleToolFile(dir, cwd, input, raw)
@@ -1014,7 +1079,7 @@ func commandFailureLine(dir, cwd, cmd string) string {
 		return pol.Allows(policy.ActivationAuto, project)
 	}
 	fail, ok := index.CommandFailedBefore(dir, cmd, allow)
-	if !ok {
+	if !ok || isTransientEnvFailureLine(fail.Line) || orientSkipFixError(fail.Line) {
 		return ""
 	}
 	// Where it happened, when that is not here. The line is keyed on the shape
@@ -1032,14 +1097,14 @@ func commandFailureLine(dir, cwd, cmd string) string {
 		search.SafeCommand(fail.Head), where, search.SafeLine(fail.Line), toolSessionCount(fail.Sessions))
 	if where == "" {
 		for _, p := range index.FixesForCommand(dir, cmd, fail.Line, 4, allow) {
-			if p.Candidate {
+			if p.Candidate || isTransientEnvFailureLine(p.Error) || orientSkipFixError(p.Error) {
 				continue
 			}
 			if p.Project == "" || cwd == "" || !hookProjectIs(cwd, p.Project) {
 				continue
 			}
 			cleanCmd, ok := withoutFailedExit(orientCommand(strings.TrimPrefix(strings.TrimSpace(search.SafeCommand(p.Command)), "$ ")))
-			if !ok || cleanCmd == "" {
+			if !ok || cleanCmd == "" || orientEphemeralCommand(cleanCmd) || orientDestructiveRemedy(cleanCmd) {
 				continue
 			}
 			remedy := " — next command that worked: " + cleanCmd
@@ -1111,16 +1176,16 @@ func confirmedCommandTrapLine(dir, cwd, cmd string) string {
 	allow := func(project string) bool {
 		return pol.Allows(policy.ActivationAuto, project) && here(project)
 	}
-	if fail, ok := index.CommandFailedBefore(dir, cmd, allow); ok && fail.Project != "" && here(fail.Project) && !isUnitTestFailureLine(fail.Line) {
+	if fail, ok := index.CommandFailedBefore(dir, cmd, allow); ok && fail.Project != "" && here(fail.Project) && !isUnitTestFailureLine(fail.Line) && !isTransientEnvFailureLine(fail.Line) && !orientSkipFixError(fail.Line) {
 		for _, p := range index.FixesForCommand(dir, cmd, fail.Line, 4, allow) {
-			if p.Candidate || p.Command == "" {
+			if p.Candidate || p.Command == "" || isTransientEnvFailureLine(p.Error) || orientSkipFixError(p.Error) {
 				continue
 			}
 			if p.Project != "" && !here(p.Project) {
 				continue
 			}
 			cleanCmd, ok := withoutFailedExit(orientCommand(strings.TrimPrefix(strings.TrimSpace(search.SafeCommand(p.Command)), "$ ")))
-			if !ok || cleanCmd == "" {
+			if !ok || cleanCmd == "" || orientEphemeralCommand(cleanCmd) || orientDestructiveRemedy(cleanCmd) {
 				continue
 			}
 			if normalizedCommandText(cleanCmd) == inNorm {

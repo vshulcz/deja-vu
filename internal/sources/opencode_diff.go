@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // OpencodeDiffDir is where those files live: beside the database, under
@@ -47,7 +48,7 @@ func OpencodeDiffFiles() []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		if e.IsDir() || !ingestio.HasExt(e.Name(), ".json") {
 			continue
 		}
 		// Only the session-keyed ones: the directory is opencode's and it may
@@ -73,7 +74,7 @@ type opencodeDiffEntry struct {
 // what it changed. Empty lists are ordinary — most sessions change nothing —
 // and return no session rather than an empty one.
 func ParseOpencodeDiff(path string) ([]model.Session, error) {
-	id := strings.TrimSuffix(filepath.Base(path), ".json")
+	id := ingestio.TrimExt(filepath.Base(path), ".json")
 	if !strings.HasPrefix(id, "ses_") {
 		return nil, nil
 	}
@@ -230,30 +231,65 @@ func hunkCount(s string) int {
 	return n
 }
 
+func lookupOpencodeDiffPath(dir, id string, byID *map[string]string, scanned *bool) string {
+	p := filepath.Join(dir, id+".json")
+	if _, err := os.Stat(p); err == nil {
+		return p
+	}
+	if !*scanned {
+		*scanned = true
+		if entries, err := os.ReadDir(dir); err == nil {
+			m := make(map[string]string, len(entries))
+			for _, e := range entries {
+				if e.IsDir() || !ingestio.HasExt(e.Name(), ".json") {
+					continue
+				}
+				key := strings.ToLower(ingestio.TrimExt(e.Name(), ".json"))
+				if _, exists := m[key]; !exists {
+					m[key] = filepath.Join(dir, e.Name())
+				}
+			}
+			*byID = m
+		}
+	}
+	return (*byID)[strings.ToLower(id)]
+}
+
+func applyOpencodeDiff(s model.Session, dir string, byID *map[string]string, scanned *bool) model.Session {
+	if !strings.HasPrefix(s.ID, "ses_") {
+		return s
+	}
+	p := lookupOpencodeDiffPath(dir, s.ID, byID, scanned)
+	if p == "" {
+		return s
+	}
+	parsed, err := ParseOpencodeDiff(p)
+	if err != nil {
+		diagFileError(p, err)
+		return s
+	}
+	for _, d := range parsed {
+		s.Messages = append(s.Messages, d.Messages...)
+	}
+	return s
+}
+
 // withOpencodeDiffsFor is withOpencodeDiffs for sessions a pass read on their
 // own: each looks up its own diff file rather than the pass listing them all.
 // The index replaces a session it reads again from the database, so the
 // session has to come back with what its diff gave it (#4207).
 func withOpencodeDiffsFor(ss []model.Session) []model.Session {
-	dir := OpencodeDiffDir()
-	for i := range ss {
-		if !strings.HasPrefix(ss[i].ID, "ses_") {
-			continue
-		}
-		p := filepath.Join(dir, ss[i].ID+".json")
-		if _, err := os.Stat(p); err != nil {
-			continue
-		}
-		parsed, err := ParseOpencodeDiff(p)
-		if err != nil {
-			diagFileError(p, err)
-			continue
-		}
-		for _, d := range parsed {
-			ss[i].Messages = append(ss[i].Messages, d.Messages...)
-		}
+	if len(ss) == 0 {
+		return ss
 	}
-	return ss
+	dir := OpencodeDiffDir()
+	var byID map[string]string
+	scanned := false
+	out := make([]model.Session, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, applyOpencodeDiff(s, dir, &byID, &scanned))
+	}
+	return out
 }
 
 // ParseOpencodeDiffSession reads a changed diff file as its session: the
@@ -278,7 +314,7 @@ func ParseOpencodeDiffSessions(paths []string) ([]model.Session, error) {
 	var ids []string
 	seen := map[string]bool{}
 	for _, p := range paths {
-		id := strings.TrimSuffix(filepath.Base(p), ".json")
+		id := ingestio.TrimExt(filepath.Base(p), ".json")
 		if !strings.HasPrefix(id, "ses_") || seen[id] {
 			continue
 		}

@@ -829,4 +829,27 @@ func TestCoordSkipsMCPHelperSessionsAndPlainInputField(t *testing.T) {
 	}); !strings.Contains(warn, "parallel edit radar:") {
 		t.Fatalf("expected parallel edit radar after apply_patch input, got %q", warn)
 	}
+
+	// Underscore _mcp- and trailing mcp-<digits> helper sessions are also ignored.
+	helperStore := filepath.Join(t.TempDir(), "index3.db")
+	for _, sid := range []string{"worker_mcp-12", "mcp-98765"} {
+		_ = coordRunToolHook(t, helperStore, map[string]any{
+			"hook_event_name": "PreToolUse",
+			"tool_name":       "Edit",
+			"tool_input":      map[string]any{"file_path": "config.go"},
+			"session_id":      sid,
+			"cwd":             "/work/alpha",
+		})
+	}
+	if _, err := os.Stat(coordPath(helperStore)); !os.IsNotExist(err) {
+		t.Fatalf("underscore/numeric mcp helper sessions must not write .coord, got err=%v", err)
+	}
+
+	// Markdown horizontal rule in "input" must not trigger patch detection without +++ header.
+	if looksLikePatchText("summary\n--- \nplain text without diff header") {
+		t.Fatalf("looksLikePatchText matched --- without +++ header")
+	}
+	if !looksLikePatchText("--- a/config.go\n+++ b/config.go\n@@ -1 +1 @@\n-old\n+new\n") {
+		t.Fatalf("looksLikePatchText rejected unified diff")
+	}
 }

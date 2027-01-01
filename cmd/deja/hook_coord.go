@@ -307,7 +307,17 @@ func parseCoordPayloadView(raw []byte, fallbackCWD string, fallback toolHookInpu
 }
 
 func isEphemeralMCPHelperSession(id string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(id)), "-mcp-")
+	low := strings.ToLower(strings.TrimSpace(id))
+	if strings.Contains(low, "-mcp-") || strings.Contains(low, "_mcp-") {
+		return true
+	}
+	if idx := strings.LastIndex(low, "mcp-"); idx >= 0 && (idx == 0 || low[idx-1] == '-' || low[idx-1] == '_') {
+		tail := low[idx+4:]
+		if tail != "" && !strings.ContainsFunc(tail, func(r rune) bool { return r < '0' || r > '9' }) {
+			return true
+		}
+	}
+	return false
 }
 
 func coordExtractPatchText(toolName string, ti map[string]any) string {
@@ -327,8 +337,7 @@ func coordExtractPatchText(toolName string, ti map[string]any) string {
 func looksLikePatchText(s string) bool {
 	return strings.Contains(s, "*** Begin Patch") ||
 		strings.Contains(s, "diff --git ") ||
-		strings.Contains(s, "\n--- ") ||
-		strings.HasPrefix(s, "--- ")
+		((strings.HasPrefix(s, "--- ") || strings.Contains(s, "\n--- ")) && strings.Contains(s, "\n+++ "))
 }
 
 func extractToolInputMap(doc map[string]any) map[string]any {
@@ -602,7 +611,7 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 		}
 		for _, p := range paths {
 			touch, thrashed := nextCoordEditTouch(sess.Edits[p], view.ToolUseID, postEvent, raw, nowUnix)
-			if thrashed {
+			if thrashed && !isThrashExcludedPath(view.CWD, p) {
 				thrashNotices = append(thrashNotices, thrashNotice{
 					display: coordDisplayPath(view.CWD, p),
 					count:   touch.Count,
@@ -623,6 +632,12 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 	release()
 
 	for _, n := range thrashNotices {
+		if dir != "" && strings.TrimSpace(view.SessionID) != "" && !inReadOnlyEval() {
+			tok := "midrefresh:thrash:" + shortHash(strings.ToLower(filepath.ToSlash(filepath.Clean(n.display))))
+			if !hookengine.NewLedger(dir).ClaimOnce(lifetimeOnceSessionKey(view.SessionID), tok) {
+				continue
+			}
+		}
 		if msg := midSessionThrashLine(dir, view.SessionID, view.CWD, view.TranscriptPath, n.display, n.count); msg != "" {
 			warnings = append(warnings, msg)
 		}

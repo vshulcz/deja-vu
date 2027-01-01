@@ -444,7 +444,8 @@ func throwawayPath(p string) bool {
 	if strings.HasPrefix(p, "tmp/") || strings.HasPrefix(p, "./tmp/") {
 		return true
 	}
-	return strings.HasSuffix(p, ".log") || strings.HasSuffix(p, ".output")
+	low := strings.ToLower(p)
+	return strings.HasSuffix(low, ".log") || strings.HasSuffix(low, ".output")
 }
 
 // newestFirst keeps the last few distinct paths in the order they were last

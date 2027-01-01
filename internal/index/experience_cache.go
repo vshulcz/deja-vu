@@ -3,8 +3,6 @@ package index
 import (
 	"cmp"
 	"crypto/sha256"
-	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,26 +71,9 @@ func extractDirtyExperienceSessions(dir string, m Manifest, dirty map[string]boo
 		return false
 	}
 	defer func() { _ = f.Close() }()
-	fi, fiErr := f.Stat()
-	if fiErr != nil {
+	byKey, err := cacheRecordOffsets(dir, f, tbl, dirty, m.RecordsSize)
+	if err != nil {
 		return false
-	}
-
-	byKey := make(map[string][]int64, len(dirty))
-	var start int64
-	if ro, roErr := readRecordOffsetsFor(dir, f, dirty); roErr == nil {
-		if ro.byKey != nil {
-			byKey = ro.byKey
-		}
-		start = ro.covered
-	}
-	if start < fi.Size() {
-		if _, scanErr := scanRecordOffsets(f, tbl, start, fi.Size(), byKey); scanErr != nil &&
-			!errors.Is(scanErr, io.EOF) &&
-			!errors.Is(scanErr, io.ErrUnexpectedEOF) &&
-			!errors.Is(scanErr, errShortRecord) {
-			return false
-		}
 	}
 
 	spans := make([]remineSpan, 0, len(dirty))
@@ -276,19 +257,19 @@ func experienceLogPrefixIs(recordsPath string, size int64, fp []byte) bool {
 	return logPrefixIs(recordsPath, size, want)
 }
 
-func readExperienceSidecarState(sidecarPath, recordsPath string, m Manifest, recSize int64) (disk experienceSidecar, diskReusable, diskFresh bool) {
+func readExperienceSidecarState(sidecarPath, recordsPath string, m Manifest) (disk experienceSidecar, diskReusable, diskFresh bool) {
 	disk, err := readExperienceSidecar(sidecarPath, nil)
 	if err != nil || disk.Version != experienceSidecarVersion || disk.Sessions == nil {
 		return experienceSidecar{}, false, false
 	}
-	if disk.Generation != m.Generation || recSize < disk.RecordsSize {
+	if disk.Generation != m.Generation || disk.RecordsSize < 0 || m.RecordsSize < disk.RecordsSize {
 		return disk, false, false
 	}
 	if disk.RecordsSize > 0 && !experienceLogPrefixIs(recordsPath, disk.RecordsSize, disk.LogFP) {
 		return disk, false, false
 	}
 	diskReusable = true
-	diskFresh = m.RecordsSize == disk.RecordsSize && recSize == disk.RecordsSize
+	diskFresh = m.RecordsSize == disk.RecordsSize
 	return disk, diskReusable, diskFresh
 }
 
@@ -298,7 +279,7 @@ func readExperienceSidecarState(sidecarPath, recordsPath string, m Manifest, rec
 // sessions and dropping the rest (#6861). ok is false when the sidecar is
 // missing, invalid, stale, or lacks an entry the query needs, so the caller
 // falls back to the full read that the rebuild and write paths use.
-func readFreshScopedExperienceSidecar(sidecarPath, recordsPath string, m Manifest, recSize int64, projects []string, pol policy.Policy, excluded map[string]bool) (experienceSidecar, bool) {
+func readFreshScopedExperienceSidecar(sidecarPath, recordsPath string, m Manifest, projects []string, pol policy.Policy, excluded map[string]bool) (experienceSidecar, bool) {
 	r, err := openExperienceSidecar(sidecarPath)
 	if err != nil {
 		return experienceSidecar{}, false
@@ -306,7 +287,7 @@ func readFreshScopedExperienceSidecar(sidecarPath, recordsPath string, m Manifes
 	defer r.Close()
 	hdr := r.header
 	if hdr.Version != experienceSidecarVersion || hdr.Generation != m.Generation ||
-		recSize < hdr.RecordsSize || m.RecordsSize != hdr.RecordsSize || recSize != hdr.RecordsSize {
+		hdr.RecordsSize < 0 || m.RecordsSize != hdr.RecordsSize {
 		return experienceSidecar{}, false
 	}
 	if hdr.RecordsSize > 0 && !experienceLogPrefixIs(recordsPath, hdr.RecordsSize, hdr.LogFP) {
@@ -373,11 +354,7 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 	sidecarPath := filepath.Join(dir, experienceSidecarFile)
 	recordsPath := filepath.Join(dir, "records.bin")
 
-	fi, statErr := os.Stat(recordsPath)
-	recSize := int64(0)
-	if statErr == nil {
-		recSize = fi.Size()
-	}
+	m.RecordsSize = effectiveRecordsSize(dir, m)
 	scExists, scSize, scMod := statSidecar(sidecarPath)
 
 	if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, persist, scExists, scSize, scMod); ok {
@@ -390,13 +367,13 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 		// and never hold the rest of the store (#6861). Anything not answered
 		// here - stale, invalid or incomplete sidecar - falls through to the
 		// full read below, which the rebuild and write paths need.
-		if scoped, ok := readFreshScopedExperienceSidecar(sidecarPath, recordsPath, m, recSize, projects, pol, excluded); ok {
+		if scoped, ok := readFreshScopedExperienceSidecar(sidecarPath, recordsPath, m, projects, pol, excluded); ok {
 			storeExperienceMemo(dir, m, scExists, scSize, scMod, scoped)
 			return scoped, false
 		}
 	}
 
-	disk, diskReusable, diskFresh := readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
+	disk, diskReusable, diskFresh := readExperienceSidecarState(sidecarPath, recordsPath, m)
 	if diskFresh && cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
 		storeExperienceMemo(dir, m, scExists, scSize, scMod, disk)
 		return disk, false
@@ -431,16 +408,11 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			experienceWriteMu.Lock()
 			defer experienceWriteMu.Unlock()
 
-			fi, statErr = os.Stat(recordsPath)
-			recSize = 0
-			if statErr == nil {
-				recSize = fi.Size()
-			}
 			scExists, scSize, scMod = statSidecar(sidecarPath)
 			if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, true, scExists, scSize, scMod); ok {
 				return memo, false
 			}
-			disk, diskReusable, diskFresh = readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
+			disk, diskReusable, diskFresh = readExperienceSidecarState(sidecarPath, recordsPath, m)
 			if diskFresh && cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
 				storeExperienceMemo(dir, m, scExists, scSize, scMod, disk)
 				return disk, false
@@ -478,14 +450,14 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 		Version:     experienceSidecarVersion,
 		Generation:  m.Generation,
 		RecordsSize: m.RecordsSize,
-		LogFP:       stampExperienceSidecarLogFP(recordsPath, m.RecordsSize, recSize, statErr),
+		LogFP:       cacheLogFingerprint(recordsPath, m.RecordsSize),
 		Complete:    isCompleteExperienceCache(nextSessions, m.Sessions, pol, excluded),
 		Sessions:    nextSessions,
 	}
 	if persist && !capped {
 		// Acquire the main index lock only for the atomic write so mining never stalls reads.
 		if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
-			if curM, mErr := readVisibleManifest(dir); mErr == nil && curM.Generation == m.Generation && curM.RecordsSize == m.RecordsSize {
+			if curM, mErr := readVisibleManifest(dir); mErr == nil && curM.Generation == m.Generation && effectiveRecordsSize(dir, curM) == m.RecordsSize {
 				if writeExperienceSidecarAtomic(sidecarPath, out) == nil {
 					scExists, scSize, scMod = statSidecar(sidecarPath)
 				}
@@ -520,22 +492,6 @@ func partitionExperienceSessions(m Manifest, projects []string, pol policy.Polic
 		}
 	}
 	return nextSessions, dirty
-}
-
-func stampExperienceSidecarLogFP(recordsPath string, recordsSize, actualSize int64, statErr error) []byte {
-	if statErr != nil || recordsSize <= 0 || actualSize < recordsSize {
-		return nil
-	}
-	fpFile, err := os.Open(recordsPath)
-	if err != nil {
-		return nil
-	}
-	defer fpFile.Close()
-	fp, err := recordLogFingerprint(fpFile, recordsSize)
-	if err != nil {
-		return nil
-	}
-	return append([]byte(nil), fp[:]...)
 }
 
 func redactSessionForExperience(s model.Session, redactFn func(string) string) model.Session {
@@ -607,16 +563,9 @@ func writeExperienceSidecarLocked(dir string, m Manifest, sessions map[string]ex
 		Version:     experienceSidecarVersion,
 		Generation:  m.Generation,
 		RecordsSize: recSize,
+		LogFP:       cacheLogFingerprint(recordsPath, recSize),
 		Complete:    complete,
 		Sessions:    sessions,
-	}
-	if recSize > 0 {
-		if f, err := os.Open(recordsPath); err == nil {
-			if fp, fpErr := recordLogFingerprint(f, recSize); fpErr == nil {
-				out.LogFP = append([]byte(nil), fp[:]...)
-			}
-			_ = f.Close()
-		}
 	}
 	if writeExperienceSidecarAtomic(filepath.Join(dir, experienceSidecarFile), out) == nil {
 		invalidateExperienceMemo(dir)
@@ -664,6 +613,13 @@ func refreshExperienceSidecarLocked(dir string, m Manifest, forceKeys map[string
 			dirty[k] = true
 		}
 	}
+	// writeManifest stamps its own copy. Under the writer lock the log
+	// length is the newly committed size, even when m still has the old one.
+	fi, err := os.Stat(filepath.Join(dir, "records.bin"))
+	if err != nil {
+		return
+	}
+	m.RecordsSize = fi.Size()
 	if len(dirty) > 0 && !extractDirtyExperienceSessions(dir, m, dirty, nextSessions) {
 		return
 	}

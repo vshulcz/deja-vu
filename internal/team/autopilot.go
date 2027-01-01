@@ -12,7 +12,11 @@ import (
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
-const maxAutopilotEventsPerSession = 3
+const (
+	maxAutopilotEventsPerSession = 3
+	maxAutopilotRepoFiles        = 6
+	maxAutopilotCommands         = 5
+)
 
 var (
 	reNonZeroExit = regexp.MustCompile(`(?i)(?:\bexit(?:ed)?(?:\s+(?:status|code))?\s*[:=]?\s*([1-9][0-9]*)\b|\[\s*exit\s+([1-9][0-9]*)\s*\])`)
@@ -35,7 +39,8 @@ func ExtractAutopilotEvents(s model.Session, repoRoot string, errorLineFn func(s
 	}
 
 	ts := autopilotSessionTS(s)
-	repoFiles := collectAutopilotFiles(s, repoRoot)
+	resolver := newAutopilotPathResolver(repoRoot)
+	repoFiles := collectAutopilotFilesWithResolver(s, resolver)
 	commands := collectAutopilotCommands(s)
 
 	var out []Event
@@ -65,16 +70,17 @@ func ExtractAutopilotEvents(s model.Session, repoRoot string, errorLineFn func(s
 		seen[key] = true
 		out = append(out, ev)
 	}
+	emit := func(ev Event) bool {
+		addEvent(ev)
+		return len(out) < maxAutopilotEventsPerSession
+	}
 
-	fixes, unresolvedErr, unresolvedFiles, unresolvedCmds := extractAutopilotFixes(s, repoRoot, repoFiles, errorLineFn)
-	for _, ev := range fixes {
-		addEvent(ev)
+	_, unresolvedErr, unresolvedFiles, unresolvedCmds := extractAutopilotFixesWithResolver(s, resolver, repoFiles, errorLineFn, emit)
+	if len(out) < maxAutopilotEventsPerSession {
+		extractAutopilotDecisionsWithResolver(s, resolver, repoFiles, commands, emit)
 	}
-	for _, ev := range extractAutopilotDecisions(s, repoRoot, repoFiles, commands) {
-		addEvent(ev)
-	}
-	for _, ev := range extractAutopilotGotchas(s, repoRoot, repoFiles, commands) {
-		addEvent(ev)
+	if len(out) < maxAutopilotEventsPerSession {
+		extractAutopilotGotchasWithResolver(s, resolver, repoFiles, commands, emit)
 	}
 	if len(out) < maxAutopilotEventsPerSession {
 		if h, ok := extractAutopilotHandoff(s, repoFiles, commands, unresolvedErr, unresolvedFiles, unresolvedCmds); ok {
@@ -104,14 +110,72 @@ func autopilotSessionTS(s model.Session) string {
 	return ""
 }
 
+type indexedErrLine struct {
+	idx  int
+	line string
+}
+
+func precomputeAutopilotErrorScan(msgs []model.Message, errorLineFn func(string) string) ([]string, []indexedErrLine) {
+	n := len(msgs)
+	errLines := make([]string, n)
+	for idx := range n {
+		if !isAutopilotUserRole(msgs[idx].Role) {
+			errLines[idx] = detectAutopilotErrorLine(msgs[idx].Text, errorLineFn)
+		}
+	}
+	// hasLaterPass does not depend on the error string, so it is true iff k < lastPassIdx.
+	lastPassIdx := findLastAutopilotPass(msgs, errLines)
+	var tailErrs []indexedErrLine
+	for k := max(0, lastPassIdx); k < n; k++ {
+		if !isAutopilotUserRole(msgs[k].Role) && errLines[k] != "" {
+			tailErrs = append(tailErrs, indexedErrLine{idx: k, line: errLines[k]})
+		}
+	}
+	return errLines, tailErrs
+}
+
+func findLastAutopilotPass(msgs []model.Message, errLines []string) int {
+	for m, msg := range slices.Backward(msgs) {
+		if isAutopilotUserRole(msg.Role) {
+			continue
+		}
+		if msg.Role == model.RoleCommand && !hasNextToolErrorCached(msgs, errLines, m) {
+			return m
+		}
+		if errLines[m] == "" && reSuccessCue.MatchString(msg.Text) {
+			return m
+		}
+	}
+	return -1
+}
+
+func errorRecurredInTail(errLine string, limit int, tailErrs []indexedErrLine) bool {
+	for _, te := range tailErrs {
+		if te.idx >= limit && sameErrorStem(errLine, te.line) {
+			return true
+		}
+	}
+	return false
+}
+
 func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef, errorLineFn func(string) string) (fixes []Event, unresolvedErr string, unresolvedFiles []FileRef, unresolvedCmds []string) {
+	return extractAutopilotFixesWithResolver(s, newAutopilotPathResolver(repoRoot), repoFiles, errorLineFn, nil)
+}
+
+func extractAutopilotFixesWithResolver(s model.Session, resolver *autopilotPathResolver, repoFiles []FileRef, errorLineFn func(string) string, emit func(Event) bool) (fixes []Event, unresolvedErr string, unresolvedFiles []FileRef, unresolvedCmds []string) {
 	n := len(s.Messages)
+	errLines, tailErrs := precomputeAutopilotErrorScan(s.Messages, errorLineFn)
+	filePaths := make([][]FileRef, n)
+	filePathsDone := make([]bool, n)
+	inlinePaths := make([][]FileRef, n)
+	inlinePathsDone := make([]bool, n)
+
 	for i := range n {
 		msg := s.Messages[i]
 		if isAutopilotUserRole(msg.Role) {
 			continue
 		}
-		errLine := detectAutopilotErrorLine(msg.Text, errorLineFn)
+		errLine := errLines[i]
 		if errLine == "" {
 			continue
 		}
@@ -136,10 +200,14 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 				continue
 			}
 			if isFileActivityRole(m2.Role) {
-				edited = appendUniqueFileRefs(edited, extractPathsFromText(m2.Text, repoRoot)...)
+				if !filePathsDone[j] {
+					filePaths[j] = resolver.extractPaths(m2.Text, 0)
+					filePathsDone[j] = true
+				}
+				edited = appendUniqueFileRefs(edited, filePaths[j]...)
 				continue
 			}
-			laterErr := detectAutopilotErrorLine(m2.Text, errorLineFn)
+			laterErr := errLines[j]
 			if m2.Role == model.RoleCommand {
 				cmd := cleanSingleCommand(m2.Text)
 				if laterErr != "" {
@@ -150,7 +218,7 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 				}
 				if cmd != "" {
 					verifyCmd = cmd
-					if !hasNextToolError(s.Messages, j, errorLineFn) {
+					if !hasNextToolErrorCached(s.Messages, errLines, j) {
 						resolved = true
 						recurredAfter = false
 					}
@@ -173,29 +241,22 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 				if fixNote == "" {
 					fixNote = cleanTechnicalSentence(m2.Text)
 				}
-				edited = appendUniqueFileRefs(edited, extractInlineRepoPaths(m2.Text, repoRoot)...)
+				if !inlinePathsDone[j] {
+					inlinePaths[j] = resolver.extractInline(m2.Text)
+					inlinePathsDone[j] = true
+				}
+				edited = appendUniqueFileRefs(edited, inlinePaths[j]...)
 			}
 		}
 
 		// Confirm the same error did not come back unresolved later in the session.
-		if resolved && !recurredAfter {
-			for k := limit; k < n; k++ {
-				mk := s.Messages[k]
-				if isAutopilotUserRole(mk.Role) {
-					continue
-				}
-				if le := detectAutopilotErrorLine(mk.Text, errorLineFn); le != "" && sameErrorStem(errLine, le) {
-					if !hasLaterPass(s.Messages, k, errorLineFn) {
-						resolved = false
-						break
-					}
-				}
-			}
+		if resolved && !recurredAfter && errorRecurredInTail(errLine, limit, tailErrs) {
+			resolved = false
 		}
 
 		files := edited
 		if len(files) == 0 {
-			files = appendUniqueFileRefs(nil, extractInlineRepoPaths(errLine, repoRoot)...)
+			files = appendUniqueFileRefs(nil, resolver.extractInline(errLine)...)
 		}
 		if len(files) == 0 && len(repoFiles) > 0 {
 			files = repoFiles[:min(len(repoFiles), 3)]
@@ -213,17 +274,24 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 			summary := buildFixSummary(errLine, verifyCmd, fixNote, files)
 			body := buildFixBody(errLine, fixNote, verifyCmd, files)
 			topic := deriveTopicKey("fix", files, errLine)
-			fixes = append(fixes, Event{
+			ev := Event{
 				Kind:     KindFix,
 				TopicKey: topic,
 				Summary:  summary,
 				Body:     body,
 				Files:    capFileRefs(files, 6),
 				Commands: cmds,
-			})
+			}
 			unresolvedErr = ""
 			unresolvedFiles = nil
 			unresolvedCmds = nil
+			if emit != nil {
+				if !emit(ev) {
+					return fixes, unresolvedErr, unresolvedFiles, unresolvedCmds
+				}
+			} else {
+				fixes = append(fixes, ev)
+			}
 			continue
 		}
 
@@ -234,8 +302,7 @@ func extractAutopilotFixes(s model.Session, repoRoot string, repoFiles []FileRef
 	return fixes, unresolvedErr, unresolvedFiles, unresolvedCmds
 }
 
-func extractAutopilotGotchas(s model.Session, repoRoot string, repoFiles []FileRef, commands []string) []Event {
-	var out []Event
+func extractAutopilotGotchasWithResolver(s model.Session, resolver *autopilotPathResolver, repoFiles []FileRef, commands []string, emit func(Event) bool) {
 	for _, msg := range s.Messages {
 		if isAutopilotUserRole(msg.Role) {
 			continue
@@ -248,8 +315,8 @@ func extractAutopilotGotchas(s model.Session, repoRoot string, repoFiles []FileR
 			if len(line) < 16 || !reGotchaCue.MatchString(line) {
 				continue
 			}
-			lineFiles := appendUniqueFileRefs(nil, extractInlineRepoPaths(line, repoRoot)...)
-			files := mergePreferredFiles(lineFiles, repoFiles, 5)
+			lineFiles := resolver.extractInline(line)
+			files := mergePreferredFiles(lineFiles, repoFiles)
 			if len(files) == 0 && len(commands) == 0 {
 				continue
 			}
@@ -261,22 +328,24 @@ func extractAutopilotGotchas(s model.Session, repoRoot string, repoFiles []FileR
 			if ctx := cleanParagraphExcept(msg.Text, rawLine); ctx != "" && ctx != summary {
 				body += "\n## Context\n" + ctx + "\n"
 			}
-			out = append(out, Event{
+			ev := Event{
 				Kind:     KindGotcha,
 				TopicKey: deriveTopicKey("gotcha", files, summary),
 				Summary:  summary,
 				Body:     body,
 				Files:    files,
 				Commands: capStrings(commands, 3),
-			})
+			}
+			if !emit(ev) {
+				return
+			}
 			break
 		}
 	}
-	return out
 }
 
-func extractAutopilotDecisions(s model.Session, repoRoot string, repoFiles []FileRef, commands []string) []Event {
-	var out []Event
+func extractAutopilotDecisionsWithResolver(s model.Session, resolver *autopilotPathResolver, repoFiles []FileRef, commands []string, emit func(Event) bool) {
+	emittedDecision := false
 	for _, msg := range s.Messages {
 		if isAutopilotUserRole(msg.Role) {
 			continue
@@ -289,8 +358,8 @@ func extractAutopilotDecisions(s model.Session, repoRoot string, repoFiles []Fil
 			if len(line) < 18 || !reDecisionCue.MatchString(line) {
 				continue
 			}
-			lineFiles := appendUniqueFileRefs(nil, extractInlineRepoPaths(line, repoRoot)...)
-			files := mergePreferredFiles(lineFiles, repoFiles, 5)
+			lineFiles := resolver.extractInline(line)
+			files := mergePreferredFiles(lineFiles, repoFiles)
 			summary := stripLabelPrefix(line, "decision:", "architecture:")
 			if summary == "" {
 				summary = line
@@ -299,22 +368,26 @@ func extractAutopilotDecisions(s model.Session, repoRoot string, repoFiles []Fil
 			if ctx := cleanParagraphExcept(msg.Text, rawLine); ctx != "" && ctx != summary {
 				body += "\n## Rationale\n" + ctx + "\n"
 			}
-			out = append(out, Event{
+			ev := Event{
 				Kind:     KindDecision,
 				TopicKey: deriveTopicKey("decision", files, summary),
 				Summary:  summary,
 				Body:     body,
 				Files:    files,
 				Commands: capStrings(commands, 2),
-			})
+			}
+			emittedDecision = true
+			if !emit(ev) {
+				return
+			}
 			break
 		}
 	}
-	if len(out) == 0 && s.GaveUp && len(repoFiles) > 0 {
+	if !emittedDecision && s.GaveUp && len(repoFiles) > 0 {
 		note := lastAssistantSentence(s)
 		if note != "" {
 			files := capFileRefs(repoFiles, 5)
-			out = append(out, Event{
+			emit(Event{
 				Kind:     KindDecision,
 				TopicKey: deriveTopicKey("decision", files, note),
 				Summary:  "Abandoned path: " + note,
@@ -324,7 +397,6 @@ func extractAutopilotDecisions(s model.Session, repoRoot string, repoFiles []Fil
 			})
 		}
 	}
-	return out
 }
 
 func extractAutopilotHandoff(s model.Session, repoFiles []FileRef, commands []string, unresolvedErr string, unresolvedFiles []FileRef, unresolvedCmds []string) (Event, bool) {
@@ -357,7 +429,7 @@ func extractAutopilotHandoff(s model.Session, repoFiles []FileRef, commands []st
 		return Event{}, false
 	}
 
-	files := mergePreferredFiles(unresolvedFiles, repoFiles, 5)
+	files := mergePreferredFiles(unresolvedFiles, repoFiles)
 	cmds := append([]string{}, unresolvedCmds...)
 	for _, c := range commands {
 		cmds = appendUniqueCmd(cmds, c)
@@ -404,33 +476,57 @@ func extractAutopilotHandoff(s model.Session, repoFiles []FileRef, commands []st
 	}, true
 }
 
-func collectAutopilotFiles(s model.Session, repoRoot string) []FileRef {
-	var out []FileRef
+func collectAutopilotFilesWithResolver(s model.Session, resolver *autopilotPathResolver) []FileRef {
+	out := make([]FileRef, 0, maxAutopilotRepoFiles)
+	seen := make(map[string]struct{}, maxAutopilotRepoFiles)
+	add := func(refs ...FileRef) bool {
+		for _, f := range refs {
+			if f.Path == "" {
+				continue
+			}
+			if _, ok := seen[f.Path]; ok {
+				continue
+			}
+			seen[f.Path] = struct{}{}
+			out = append(out, f)
+			if len(out) >= maxAutopilotRepoFiles {
+				return true
+			}
+		}
+		return false
+	}
 	for _, touched := range s.Touched {
-		out = appendUniqueFileRefs(out, normalizeRepoFileRef(touched, repoRoot)...)
+		if add(resolver.normalize(touched)...) {
+			return out
+		}
 	}
 	for _, msg := range s.Messages {
-		if isAutopilotUserRole(msg.Role) {
+		if isAutopilotUserRole(msg.Role) || !isFileActivityRole(msg.Role) {
 			continue
 		}
-		if isFileActivityRole(msg.Role) {
-			out = appendUniqueFileRefs(out, extractPathsFromText(msg.Text, repoRoot)...)
+		// Pass maxAutopilotRepoFiles (not remaining) so duplicates already in seen
+		// cannot truncate unseen paths later in the same message.
+		if add(resolver.extractPaths(msg.Text, maxAutopilotRepoFiles)...) {
+			return out
 		}
 	}
 	return out
 }
 
 func collectAutopilotCommands(s model.Session) []string {
-	var out []string
+	out := make([]string, 0, maxAutopilotCommands)
 	for _, msg := range s.Messages {
 		if isAutopilotUserRole(msg.Role) || msg.Role != model.RoleCommand {
 			continue
 		}
 		if cmd := cleanSingleCommand(msg.Text); cmd != "" {
 			out = appendUniqueCmd(out, cmd)
+			if len(out) >= maxAutopilotCommands {
+				return out
+			}
 		}
 	}
-	return capStrings(out, 5)
+	return out
 }
 
 func isFileActivityRole(role string) bool {
@@ -477,6 +573,21 @@ func hasNextToolError(msgs []model.Message, cmdIdx int, errorLineFn func(string)
 	return false
 }
 
+func hasNextToolErrorCached(msgs []model.Message, errLines []string, cmdIdx int) bool {
+	for k := cmdIdx + 1; k < len(msgs) && k <= cmdIdx+2; k++ {
+		if isAutopilotUserRole(msgs[k].Role) {
+			continue
+		}
+		if msgs[k].Role == model.RoleCommand {
+			return false
+		}
+		if errLines[k] != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func hasLaterPass(msgs []model.Message, start int, errorLineFn func(string) string) bool {
 	for k := start + 1; k < len(msgs); k++ {
 		if isAutopilotUserRole(msgs[k].Role) {
@@ -501,7 +612,45 @@ func sameErrorStem(a, b string) bool {
 	return na == nb || strings.Contains(na, nb) || strings.Contains(nb, na)
 }
 
-func extractPathsFromText(text, repoRoot string) []FileRef {
+type autopilotPathResolver struct {
+	repoRoot  string
+	canonOnce bool
+	canonRoot string
+	normCache map[string][]FileRef
+	statCache map[string]bool
+}
+
+func newAutopilotPathResolver(repoRoot string) *autopilotPathResolver {
+	clean := strings.TrimSpace(repoRoot)
+	var statCache map[string]bool
+	if clean != "" {
+		statCache = make(map[string]bool)
+	}
+	return &autopilotPathResolver{
+		repoRoot:  clean,
+		normCache: make(map[string][]FileRef),
+		statCache: statCache,
+	}
+}
+
+func (r *autopilotPathResolver) canonicalRoot() string {
+	if !r.canonOnce {
+		r.canonRoot = canonicalRepoPath(r.repoRoot)
+		r.canonOnce = true
+	}
+	return r.canonRoot
+}
+
+func (r *autopilotPathResolver) normalize(raw string) []FileRef {
+	if cached, ok := r.normCache[raw]; ok {
+		return cached
+	}
+	refs := normalizeRepoFileRefWithCanon(raw, r.repoRoot, r.canonicalRoot)
+	r.normCache[raw] = refs
+	return refs
+}
+
+func (r *autopilotPathResolver) extractPaths(text string, limit int) []FileRef {
 	var out []FileRef
 	for rawLine := range strings.SplitSeq(text, "\n") {
 		line := strings.TrimSpace(rawLine)
@@ -515,17 +664,20 @@ func extractPathsFromText(text, repoRoot string) []FileRef {
 			}
 		}
 		if f := strings.Fields(line); len(f) > 0 {
-			out = appendUniqueFileRefs(out, normalizeRepoFileRef(f[0], repoRoot)...)
+			out = appendUniqueFileRefs(out, r.normalize(f[0])...)
+			if limit > 0 && len(out) >= limit {
+				return out
+			}
 		}
 	}
 	return out
 }
 
-func extractInlineRepoPaths(text, repoRoot string) []FileRef {
+func (r *autopilotPathResolver) extractInline(text string) []FileRef {
 	var out []FileRef
 	for _, m := range reRepoToken.FindAllString(text, -1) {
-		for _, f := range normalizeRepoFileRef(m, repoRoot) {
-			if isLikelyInlineRepoFile(f.Path, repoRoot) {
+		for _, f := range r.normalize(m) {
+			if isLikelyInlineRepoFileCached(f.Path, r.repoRoot, r.statCache) {
 				out = appendUniqueFileRefs(out, f)
 			}
 		}
@@ -533,17 +685,41 @@ func extractInlineRepoPaths(text, repoRoot string) []FileRef {
 	return out
 }
 
-func isLikelyInlineRepoFile(slash, repoRoot string) bool {
+func extractPathsFromText(text, repoRoot string) []FileRef {
+	return newAutopilotPathResolver(repoRoot).extractPaths(text, 0)
+}
+
+func extractInlineRepoPaths(text, repoRoot string) []FileRef {
+	return newAutopilotPathResolver(repoRoot).extractInline(text)
+}
+
+func isLikelyInlineRepoFileCached(slash, repoRoot string, statCache map[string]bool) bool {
 	if repoRoot != "" {
+		if statCache != nil {
+			if ok, cached := statCache[slash]; cached {
+				return ok
+			}
+		}
 		if info, err := os.Stat(filepath.Join(repoRoot, filepath.FromSlash(slash))); err == nil {
-			return !info.IsDir()
+			ok := !info.IsDir()
+			if statCache != nil {
+				statCache[slash] = ok
+			}
+			return ok
 		}
 	}
 	firstSeg, _, _ := strings.Cut(slash, "/")
 	if strings.Contains(firstSeg, ".") && !strings.HasPrefix(firstSeg, ".") {
+		if repoRoot != "" && statCache != nil {
+			statCache[slash] = false
+		}
 		return false
 	}
-	return filepath.Ext(slash) != ""
+	ok := filepath.Ext(slash) != ""
+	if repoRoot != "" && statCache != nil {
+		statCache[slash] = ok
+	}
+	return ok
 }
 
 func relWithinRoot(root, target string) (string, bool) {
@@ -560,6 +736,10 @@ func relWithinRoot(root, target string) (string, bool) {
 }
 
 func normalizeRepoFileRef(raw, repoRoot string) []FileRef {
+	return normalizeRepoFileRefWithCanon(raw, repoRoot, nil)
+}
+
+func normalizeRepoFileRefWithCanon(raw, repoRoot string, canonRootFn func() string) []FileRef {
 	p := strings.TrimSpace(raw)
 	p = strings.TrimRight(p, ".,;:!?")
 	p = strings.Trim(p, `"'`+"`()[]{}<>,;:")
@@ -592,10 +772,18 @@ func normalizeRepoFileRef(raw, repoRoot string) []FileRef {
 		}
 		if rel, ok := relWithinRoot(repoRoot, p); ok {
 			p = rel
-		} else if rel, ok := relWithinRoot(canonicalRepoPath(repoRoot), canonicalRepoPath(p)); ok {
-			p = rel
 		} else {
-			return nil
+			var canonRoot string
+			if canonRootFn != nil {
+				canonRoot = canonRootFn()
+			} else {
+				canonRoot = canonicalRepoPath(repoRoot)
+			}
+			if rel, ok := relWithinRoot(canonRoot, canonicalRepoPath(p)); ok {
+				p = rel
+			} else {
+				return nil
+			}
 		}
 	}
 	slash := strings.TrimPrefix(filepath.ToSlash(p), "./")
@@ -638,29 +826,62 @@ func isIgnoredAutopilotPath(slash string) bool {
 	return false
 }
 
+func containsFileRef(list []FileRef, path string) bool {
+	for _, existing := range list {
+		if existing.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
 func appendUniqueFileRefs(dst []FileRef, add ...FileRef) []FileRef {
+	if len(add) == 0 {
+		return dst
+	}
+	if len(dst)+len(add) <= 16 {
+		for _, f := range add {
+			if f.Path == "" || containsFileRef(dst, f.Path) {
+				continue
+			}
+			dst = append(dst, f)
+		}
+		return dst
+	}
+	seen := make(map[string]struct{}, len(dst)+len(add))
+	for _, existing := range dst {
+		if existing.Path != "" {
+			seen[existing.Path] = struct{}{}
+		}
+	}
 	for _, f := range add {
 		if f.Path == "" {
 			continue
 		}
-		dup := false
-		for _, existing := range dst {
-			if existing.Path == f.Path {
-				dup = true
-				break
-			}
+		if _, ok := seen[f.Path]; ok {
+			continue
 		}
-		if !dup {
-			dst = append(dst, f)
-		}
+		seen[f.Path] = struct{}{}
+		dst = append(dst, f)
 	}
 	return dst
 }
 
-func mergePreferredFiles(primary, fallback []FileRef, maxCount int) []FileRef {
-	out := appendUniqueFileRefs(nil, primary...)
-	out = appendUniqueFileRefs(out, fallback...)
-	return capFileRefs(out, maxCount)
+func mergePreferredFiles(primary, fallback []FileRef) []FileRef {
+	const maxCount = 5
+	out := make([]FileRef, 0, maxCount)
+	for _, list := range [][]FileRef{primary, fallback} {
+		for _, f := range list {
+			if f.Path == "" || containsFileRef(out, f.Path) {
+				continue
+			}
+			out = append(out, f)
+			if len(out) >= maxCount {
+				return out
+			}
+		}
+	}
+	return out
 }
 
 func capFileRefs(files []FileRef, maxCount int) []FileRef {

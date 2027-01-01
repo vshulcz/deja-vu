@@ -111,6 +111,11 @@ func antigravityPlanBlock(dir string, steps []transcriptStep, convID, workspace 
 	if plan == "" {
 		return ""
 	}
+	if dir != "" && strings.TrimSpace(convID) != "" && !inReadOnlyEval() {
+		if !hookengine.NewLedger(dir).ClaimOnce(lifetimeOnceSessionKey(convID), "agy-plan:"+shortHash(plan)) {
+			return ""
+		}
+	}
 	lines := planFindingsIn(dir, hookCWD(workspace), plan, convID)
 	if len(lines) == 0 {
 		return ""
@@ -177,29 +182,62 @@ func selectAntigravityWorkspaces(paths []string, convFallback string, steps []tr
 			break
 		}
 	}
-	for _, st := range steps {
-		calls, ok := st.ToolCalls.([]any)
-		if !ok {
-			continue
+	turnEnd := len(steps)
+	for i, st := range steps {
+		if st.Type == "USER_INPUT" {
+			turnEnd = i
+			break
 		}
-		for _, rawCall := range calls {
-			call, _ := rawCall.(map[string]any)
-			args, _ := call["args"].(map[string]any)
-			if args == nil {
+	}
+	resolveFromSteps := func(slice []transcriptStep, allowExternalOverride bool) (string, string) {
+		for _, st := range slice {
+			calls, ok := st.ToolCalls.([]any)
+			if !ok {
 				continue
 			}
-			for _, p := range antigravityCallPaths(args) {
-				for _, ws := range cands {
-					if repo := antigravityRepoRootFromPath(ws, p); repo != "" {
-						return repo, repo
-					}
+			for _, rawCall := range calls {
+				call, _ := rawCall.(map[string]any)
+				args, _ := call["args"].(map[string]any)
+				if args == nil {
+					continue
 				}
-				if !hasExistingProject {
-					if repo := antigravityRepoRootFromPath("", p); repo != "" {
-						return repo, repo
+				for _, p := range antigravityCallPaths(args) {
+					if allowExternalOverride && filepath.IsAbs(p) && !isAgentScratchOrBrainPath(p) {
+						if repo := antigravityRepoRootFromPath("", p); repo != "" {
+							return repo, repo
+						}
+					}
+					for _, ws := range cands {
+						if repo := antigravityRepoRootFromPath(ws, p); repo != "" {
+							return repo, repo
+						}
+					}
+					if !hasExistingProject {
+						if repo := antigravityRepoRootFromPath("", p); repo != "" {
+							return repo, repo
+						}
 					}
 				}
 			}
+		}
+		return "", ""
+	}
+	if ws, pws := resolveFromSteps(steps[:turnEnd], true); ws != "" {
+		return ws, pws
+	}
+	if turnEnd < len(steps) {
+		var recent []transcriptStep
+		for _, st := range steps[turnEnd+1:] {
+			if st.Type == "CHECKPOINT" {
+				break
+			}
+			recent = append(recent, st)
+			if len(recent) >= 12 {
+				break
+			}
+		}
+		if ws, pws := resolveFromSteps(recent, !hasExistingProject); ws != "" {
+			return ws, pws
 		}
 	}
 	if len(cands) == 0 {
@@ -223,15 +261,51 @@ func selectAntigravityWorkspaces(paths []string, convFallback string, steps []tr
 	return cands[0], antigravityProjectWorkspace(cands[0], steps)
 }
 
+func extractCommandAbsPaths(cmd string) []string {
+	var out []string
+	prev := ""
+	for f := range strings.FieldsSeq(cmd) {
+		if prev == "-C" || prev == "cd" {
+			cand := strings.Trim(f, "\"';&|")
+			if filepath.IsAbs(cand) {
+				out = append(out, cand)
+			}
+		}
+		prev = f
+	}
+	return out
+}
+
 func antigravityCallPaths(args map[string]any) []string {
 	var out []string
-	for _, k := range []string{"TargetFile", "AbsolutePath", "Path", "SearchDirectory", "DirectoryPath", "SearchPath", "file_path", "filePath", "path", "cwd", "Cwd", "where"} {
+	for _, k := range []string{"TargetFile", "AbsolutePath", "Path", "SearchDirectory", "DirectoryPath", "SearchPath", "file_path", "filePath", "path", "cwd", "Cwd", "workdir", "where"} {
 		if s, ok := args[k].(string); ok && s != "" {
 			var decoded string
 			if strings.HasPrefix(s, `"`) && json.Unmarshal([]byte(s), &decoded) == nil {
 				s = decoded
 			}
+			if strings.Contains(s, ",") {
+				parts := strings.Split(s, ",")
+				allAbs := true
+				for _, part := range parts {
+					if !filepath.IsAbs(strings.TrimSpace(part)) {
+						allAbs = false
+						break
+					}
+				}
+				if allAbs {
+					for _, part := range parts {
+						out = append(out, strings.TrimSpace(part))
+					}
+					continue
+				}
+			}
 			out = append(out, s)
+		}
+	}
+	for _, k := range []string{"CommandLine", "command", "command_line", "cmd"} {
+		if s, ok := args[k].(string); ok && s != "" {
+			out = append(out, extractCommandAbsPaths(antigravityDecodeCallArg(s))...)
 		}
 	}
 	if list, ok := args["paths"].([]any); ok {
@@ -346,12 +420,19 @@ func commandCallLines(dir string, cmds []string, conversationID, workspace strin
 			continue
 		}
 		seen[cmd] = true
+		cmdCWD := workspace
+		for _, p := range extractCommandAbsPaths(cmd) {
+			if repo := antigravityRepoRootFromPath("", p); repo != "" {
+				cmdCWD = repo
+				break
+			}
+		}
 		if line := runAntigravityHookTool(dir, map[string]any{
 			"hook_event_name": "PostToolUse",
 			"tool_name":       "Bash",
 			"tool_input":      map[string]string{"command": cmd},
 			"session_id":      conversationID,
-			"cwd":             workspace,
+			"cwd":             cmdCWD,
 		}); line != "" {
 			lines = append(lines, line)
 		}
@@ -654,13 +735,37 @@ func antigravitySearchWhisperBlock(dir string, steps []transcriptStep, convID, w
 	if strings.TrimSpace(out) == "" {
 		return ""
 	}
+	searchCWD := workspace
+	for _, st := range steps {
+		if st.Type == "USER_INPUT" {
+			break
+		}
+		calls, ok := st.ToolCalls.([]any)
+		if !ok || len(calls) == 0 || !hasAntigravitySearchCall(calls) {
+			continue
+		}
+		for _, rawCall := range calls {
+			call, _ := rawCall.(map[string]any)
+			args, _ := call["args"].(map[string]any)
+			for _, p := range antigravityCallPaths(args) {
+				if repo := antigravityRepoRootFromPath("", p); repo != "" {
+					searchCWD = repo
+					break
+				}
+			}
+			if searchCWD != workspace {
+				break
+			}
+		}
+		break
+	}
 	payload, err := json.Marshal(map[string]any{
 		"hook_event_name": "PostToolUse",
 		"tool_name":       "grep_search",
 		"tool_input":      map[string]string{"query": query},
 		"tool_response":   map[string]string{"output": out},
 		"session_id":      convID,
-		"cwd":             workspace,
+		"cwd":             searchCWD,
 	})
 	if err != nil {
 		return ""

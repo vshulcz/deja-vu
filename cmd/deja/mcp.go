@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -511,8 +512,8 @@ func dejaTool() map[string]any {
 				"project": map[string]any{"type": "string", "description": "Project filter or remember target."},
 				"since":   map[string]any{"type": "string"},
 				"role":    map[string]any{"type": "string", "enum": []string{model.RoleUser, model.RoleAssistant}},
-				"limit":   map[string]any{"type": "number", "description": "Page size."},
-				"offset":  map[string]any{"type": "number"},
+				"limit":   map[string]any{"type": "number", "description": "Recall: int ≥1"},
+				"offset":  map[string]any{"type": "number", "minimum": 0},
 			},
 			"required": []string{"mode"},
 		},
@@ -714,6 +715,58 @@ func callMCPToolServed(dir, name string, raw json.RawMessage, served *int) (stri
 	return maybePrependMCPTeamAlert(dir, name, raw, out), nil
 }
 
+var recallDecimal = regexp.MustCompile(`^([+-]?[0-9]+)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$`)
+
+// Parse the original decimal: float64 can round a fraction to an integer
+// or move an offset to another page. Hosts also send quoted numbers.
+func recallPageInt(raw json.RawMessage, fallback, minimum int, constraint string) (int, error) {
+	s := string(raw)
+	if len(raw) != 0 && raw[0] == '"' {
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return 0, asArgError(err)
+		}
+		s = strings.TrimSpace(s)
+	}
+	if s == "" || string(raw) == "null" {
+		return fallback, nil
+	}
+	n, ok := exactRecallInt(s)
+	if ok && n >= minimum {
+		return n, nil
+	}
+	if !ok {
+		if _, err := strconv.ParseFloat(s, 64); errors.Is(err, strconv.ErrSyntax) {
+			return 0, argErrorf("%s", constraint)
+		}
+	}
+	return 0, errors.New(constraint)
+}
+
+func exactRecallInt(s string) (int, bool) {
+	if n, err := strconv.Atoi(s); err == nil {
+		return n, true
+	}
+	parts := recallDecimal.FindStringSubmatch(s)
+	if parts == nil {
+		return 0, false
+	}
+	exp, err := strconv.ParseInt(parts[3], 10, 32)
+	if err != nil && parts[3] != "" {
+		return 0, false
+	}
+	digits := parts[1] + parts[2]
+	trimmed := strings.TrimRight(digits, "0")
+	if trimmed == "" || trimmed == "+" || trimmed == "-" {
+		return 0, true
+	}
+	zeros := exp + int64(len(digits)-len(trimmed)-len(parts[2]))
+	if zeros < 0 || zeros > 18 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(trimmed + strings.Repeat("0", int(zeros)))
+	return n, err == nil
+}
+
 func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error) {
 	var a mcpRecallArgs
 	if err := decodeToolArgs("recall", raw, &a); err != nil {
@@ -722,8 +775,19 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 	if strings.TrimSpace(a.Query) == "" {
 		return "", argErrorf("query required")
 	}
-	if err := checkHarness(&a.Harness); err != nil {
-		return "", asArgError(err)
+	limit, err := recallPageInt(a.Limit, defaultRecallLimit, 1, "recall limit must be a positive integer")
+	if err != nil {
+		return "", err
+	}
+	offset, err := recallPageInt(a.Offset, 0, 0, "recall offset must be a nonnegative integer")
+	if err != nil {
+		return "", err
+	}
+	if windowErr := checkRecallWindow(limit, offset); windowErr != nil {
+		return "", windowErr
+	}
+	if harnessErr := checkHarness(&a.Harness); harnessErr != nil {
+		return "", asArgError(harnessErr)
 	}
 	if line := buildingNowForAgent(dir); line != "" {
 		return frameRecall(line), nil
@@ -737,7 +801,7 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 	if err != nil {
 		return "", err
 	}
-	text, brief, blameHead, sessions, rawBytes, ids, projects, err := recallWithHeadersScopedIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), env, dated, scope)
+	text, brief, blameHead, sessions, rawBytes, ids, projects, err := recallWithHeadersScopedIn(dir, a.Query, a.Harness, a.Project, limit, offset, env, dated, scope)
 	if err == nil {
 		text = dated + sealRecallForMCP(dir, frameRecall(app.AssembleRecallBody(text, brief, blameHead, env)))
 		deliverEnv()
@@ -1032,7 +1096,7 @@ func mcpRememberTool(dir, name string, raw json.RawMessage) (string, error) {
 	// blocking Ensure ask the same lock a moment apart, and what began in
 	// between was waited out inside the client's call (#1804). One attempt
 	// at the lock decides both.
-	busy, err := index.EnsureForSearchNoWait(dir, search.Options{All: true}, mcpProgress())
+	busy, err := index.EnsureNoteNoWait(dir, mcpProgress())
 	if err != nil {
 		return "", err
 	}
@@ -1648,21 +1712,28 @@ func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string,
 		return "", 0, nil, nil, err
 	}
 	pol := policy.Load()
-	pairs := index.FixesFor(dir, a.Error, int(a.Limit), func(project string) bool {
+	allow := func(project string) bool {
 		return policyAllowsProject(pol, policy.ActivationMCP, project)
-	})
+	}
+	pairs := index.FixesFor(dir, a.Error, int(a.Limit), allow)
+	var fallback fixFallback
 	if len(pairs) == 0 {
-		if near := nearestRecordedError(dir, a.Error, func(project string) bool {
-			return policyAllowsProject(pol, policy.ActivationMCP, project)
-		}); near != "" {
-			pairs = index.FixesFor(dir, near, int(a.Limit), func(project string) bool {
-				return policyAllowsProject(pol, policy.ActivationMCP, project)
-			})
-		}
+		fallback = lookupFixFallback(dir, a.Error, int(a.Limit), allow)
+		pairs = fallback.pairs
 	}
 	if len(pairs) == 0 {
 		if len(teamHits) > 0 {
 			return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
+		}
+		// Held-but-unconfirmed is not never-seen, and the agent asking is
+		// the one that would otherwise re-derive the remedy (#2282).
+		if fallback.candidate {
+			return "Something was run after that error before, and nothing has confirmed it worked - deja names no remedy until something does.", 0, nil, nil, nil
+		}
+		// Recall can quote the very command the exact lookup withheld.
+		if fallback.withheld {
+			const withheld = "What ran after that error on this machine was a merge, a force push or a deletion - deja does not hand those over as a fix."
+			return withheld, 0, nil, nil, nil
 		}
 		// Nothing to look in is not nothing found (#5395). What sessions
 		// said about the error still helps.
@@ -1673,6 +1744,9 @@ func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string,
 			}
 			return note, 0, nil, nil, nil
 		}
+		if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
+			return text, n, nil, nil, nil
+		}
 		// What the heuristic is for is mining pairs out of a transcript, where
 		// a false positive costs a bad pair. Used on the caller it accuses the
 		// agent of passing the wrong thing: measured against twenty error lines
@@ -1682,35 +1756,14 @@ func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string,
 		// guidance stays and the accusation goes: the sentence says what is
 		// true either way, and what to do if it really was a summary.
 		if !index.LooksLikeError(a.Error) {
-			if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-				return text, n, nil, nil, nil
-			}
 			return "No session on this machine ran a command after that error. If that was a summary rather than the failing output, pass the output itself." + emptyStoreNote(dir), 0, nil, nil, nil
-		}
-		// Held-but-unconfirmed is not never-seen, and the agent asking is
-		// the one that would otherwise re-derive the remedy (#2282).
-		if index.FixCandidateSeen(dir, a.Error, func(project string) bool {
-			return policyAllowsProject(pol, policy.ActivationMCP, project)
-		}) {
-			return "Something was run after that error before, and nothing has confirmed it worked - deja names no remedy until something does.", 0, nil, nil, nil
-		}
-		// A remedy exists and was held back because it cannot be taken back;
-		// saying nothing ran would be false. What sessions said still helps.
-		if index.FixWithheldAsIrreversible(dir, a.Error, func(project string) bool {
-			return policyAllowsProject(pol, policy.ActivationMCP, project)
-		}) {
-			const withheld = "What ran after that error on this machine was a merge, a force push or a deletion - deja does not hand those over as a fix."
-			if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-				return withheld + "\n\n" + text, n, nil, nil, nil
-			}
-			return withheld, 0, nil, nil, nil
-		}
-		if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-			return text, n, nil, nil, nil
 		}
 		return "No session on this machine ran a command after that error." + emptyStoreNote(dir), 0, nil, nil, nil
 	}
 	var fb strings.Builder
+	if fallback.near != "" {
+		fb.WriteString("Partial match on a longer error line.\n")
+	}
 	app.WriteFixEntries(&fb, buildFixEntries(dir, cwd, pairs), true)
 	out := strings.TrimRight(fb.String(), "\n")
 	if len(teamHits) > 0 {

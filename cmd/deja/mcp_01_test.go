@@ -12,10 +12,12 @@ import (
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1949,12 +1951,12 @@ func TestMCPToolContract(t *testing.T) {
 		}
 	})
 
-	t.Run("fractional limit is accepted", func(t *testing.T) {
+	t.Run("an integral limit accepts decimal notation", func(t *testing.T) {
 		// JSON has no int/float distinction; a client emitting 1.0 must not blow up
 		// the whole call. Schema advertises limit as "number".
 		resp := driveMCP(t, `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"recall","arguments":{"query":"frobnicator","harness":"claude","limit":1.0}}}`)
 		if e, ok := resp[0]["error"]; ok {
-			t.Fatalf("fractional limit errored: %#v", e)
+			t.Fatalf("limit 1.0 errored: %#v", e)
 		}
 		text := callText(t, resp[0])
 		if !strings.Contains(text, "(1 of 2 matched)") {
@@ -2052,6 +2054,42 @@ func TestMCPResourcesAndPagination(t *testing.T) {
 		text := typedOrFatal[string](t, typedOrFatal[map[string]any](t, contents[0])["text"])
 		if !strings.Contains(text, "frobnicator") {
 			t.Fatalf("resource text wrong:\n%s", text)
+		}
+	})
+
+	t.Run("recall rejects invalid pages and keeps serving", func(t *testing.T) {
+		bad := []string{
+			`"offset":-1,"limit":1`, `"offset":0.5`, `"offset":"NaN"`, `"offset":1e-999`,
+			`"limit":0`, `"limit":"-1"`, `"limit":1.5`, `"limit":"1.00000000000000001"`,
+			`"limit":"+Inf"`, `"limit":1e100`,
+			fmt.Sprintf(`"offset":%d`, math.MaxInt),
+			fmt.Sprintf(`"offset":1,"limit":"%d"`, math.MaxInt),
+		}
+		calls := slices.Concat(bad, []string{`"limit":true`, `"offset":"1","limit":" 1.0 "`, fmt.Sprintf(`"limit":%d`, math.MaxInt)})
+		for _, meta := range []string{"", `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},`} {
+			requests := make([]string, 0, len(calls))
+			for i, fields := range calls {
+				requests = append(requests, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{%s"name":"deja","arguments":{"mode":"recall","q":"frobnicator",%s}}}`, i+1, meta, fields))
+			}
+			resp := driveMCP(t, requests...)
+			for i, fields := range bad {
+				result, _ := resp[i]["result"].(map[string]any)
+				if meta != "" && result["resultType"] != "complete" {
+					t.Errorf("%s: missing complete result: %v", fields, resp[i])
+				}
+				if result["isError"] != true || !strings.Contains(mcpToolText(t, resp[i]), "recall") {
+					t.Errorf("%s: want a correctable recall error, got %v", fields, resp[i])
+				}
+			}
+			if rpcErrorCode(resp[len(bad)]) != -32602 {
+				t.Errorf("boolean limit: want invalid params, got %v", resp[len(bad)])
+			}
+			if page := mcpToolText(t, resp[len(bad)+1]); !strings.Contains(page, "matches 2-2 of 2") {
+				t.Fatalf("next call should serve the second match: %s", page)
+			}
+			if page := mcpToolText(t, resp[len(bad)+2]); !strings.Contains(page, "(2 matches)") {
+				t.Fatalf("largest limit should serve both matches: %s", page)
+			}
 		}
 	})
 

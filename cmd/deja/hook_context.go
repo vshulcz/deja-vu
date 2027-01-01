@@ -801,6 +801,7 @@ func runHookContextWith(dir string, stdin io.Reader, stdout io.Writer, plain, on
 	digest, _, servedProjects = attachTeamSessionStartMemory(
 		dir, ctxCWD, digest, servedProjects,
 	)
+	digest = claimUnseenRadarFromDigestTx(seenTx, dir, input.SessionID, digest)
 	if digest == "" {
 		if parentBrief == "" {
 			return hookContextWithoutDigest(seenTx, dir, stdout, rewired, unreadable, plain, eventName, input.SessionID, withheld)

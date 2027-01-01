@@ -2305,13 +2305,95 @@ func TestRulesCandidatesRejectsNumberedListsAndMidSentenceNet(t *testing.T) {
 
 func TestFixResolvesNearestRecordedErrorForPartialQuery(t *testing.T) {
 	dir := seedDay1MagicStore(t)
+	const (
+		partial = "database is closed"
+		whole   = "panic: sql: database is closed"
+		cmd     = "make clean && make CGO_ENABLED=0"
+	)
+	var out bytes.Buffer
+	if err := runFix(dir, []string{partial}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, fixHintCommand(whole)) || !strings.Contains(got, cmd) {
+		t.Errorf("missing whole-line hint or remedy:\n%s", got)
+	}
+	out.Reset()
+	if err := runFix(dir, []string{partial, "--json"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var reply fixJSON
+	if err := json.Unmarshal(out.Bytes(), &reply); err != nil || reply.Fixes == nil || len(reply.Fixes) != 0 {
+		t.Errorf("partial query should leave fixes empty: %s (%v)", out.String(), err)
+	}
+	for _, q := range []string{partial, whole} {
+		raw := json.RawMessage(fmt.Sprintf(`{"error":%q,"limit":1}`, q))
+		got, n, err := mcpFix(dir, "fix", raw)
+		if err != nil || n != 1 || !strings.Contains(got, cmd) || !strings.Contains(got, whole) {
+			t.Fatalf("MCP fix %q: count=%d err=%v\n%s", q, n, err, got)
+		}
+		if strings.Contains(got, "Partial match") != (q == partial) || strings.Contains(got, "try: deja fix") {
+			t.Errorf("MCP fix %q misrepresents the match:\n%s", q, got)
+		}
+	}
+	for _, raw := range []string{
+		`{"error":"closed"}`,
+		`{"error":"transient staging"}`,
+		`{"error":"database is closed","scope":"team"}`,
+	} {
+		got, _, err := mcpFix(dir, "fix", json.RawMessage(raw))
+		if err != nil || strings.Contains(got, "Partial match") || strings.Contains(got, "ran next:") {
+			t.Errorf("MCP fix %s should not suggest a remedy: %v\n%s", raw, err, got)
+		}
+	}
+}
+
+func TestFixPartialMatchSkipsWithheldRemedy(t *testing.T) {
+	hermeticEnv(t)
+	root, dir := os.Getenv("DEJA_CLAUDE_ROOT"), index.DefaultDir()
+	const (
+		older = "panic: sql: database is closed during migration"
+		newer = "panic: sql: database is closed"
+		cmd   = "make clean && make CGO_ENABLED=0"
+	)
+	for i := range 2 {
+		at := time.Date(2026, 9, 10, i, 0, 0, 0, time.UTC)
+		seedFixPolicySession(t, root, "-work-app", fmt.Sprintf("old-%d", i), "/work/app", older, cmd, at)
+		seedFixPolicySession(t, root, "-work-app", fmt.Sprintf("new-%d", i), "/work/app", newer, "git push -f origin main", at.Add(2*time.Hour))
+	}
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !index.FixWithheldAsIrreversible(dir, newer, nil) {
+		t.Fatal("fixture did not produce a withheld remedy")
+	}
 	var out bytes.Buffer
 	if err := runFix(dir, []string{"database is closed"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	got := out.String()
-	if !strings.Contains(got, "make clean && make CGO_ENABLED=0") {
-		t.Errorf("runFix for partial error query did not resolve and print the fix:\n%s", got)
+	got, n, err := mcpFix(dir, "fix", json.RawMessage(`{"error":"database is closed"}`))
+	if err != nil || n != 1 {
+		t.Errorf("MCP fix: count=%d err=%v", n, err)
+	}
+	for name, text := range map[string]string{"CLI": out.String(), "MCP": got} {
+		if !strings.Contains(text, cmd) || !strings.Contains(text, older) {
+			t.Errorf("%s: withheld remedy shadowed the usable match:\n%s", name, text)
+		}
+	}
+	out.Reset()
+	if runErr := runFix(dir, []string{newer}, &out); runErr != nil {
+		t.Fatal(runErr)
+	}
+	got, n, err = mcpFix(dir, "fix", json.RawMessage(fmt.Sprintf(`{"error":%q}`, newer)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 || strings.Contains(got, "No session ran a command") || strings.Contains(got, "Partial match") {
+		t.Errorf("MCP should report the withheld remedy without serving a result: count=%d\n%s", n, got)
+	}
+	for name, text := range map[string]string{"CLI": out.String(), "MCP": got} {
+		if !strings.Contains(text, "does not hand those over") || strings.Contains(text, "git push -f") || strings.Contains(text, cmd) {
+			t.Errorf("%s: partial match displaced the withheld exact match:\n%s", name, text)
+		}
 	}
 }
 

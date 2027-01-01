@@ -290,6 +290,11 @@ func announcesItself(low string) bool {
 	return false
 }
 
+// QuotesDeja reports whether text echoes what deja injected or asked agents to cite.
+func QuotesDeja(text string) bool {
+	return quotesDeja(strings.ToLower(text))
+}
+
 // quotesDeja reports whether the line is an agent repeating what deja said.
 // The credit line deja asks for is the common case; the block headers are what
 // a pasted injection looks like.
@@ -297,7 +302,11 @@ func quotesDeja(low string) bool {
 	for _, p := range []string{
 		"déjà vu:", "deja vu:", "deja-vu recalled", "deja recalled",
 		"recalled from this machine", "recalled history from prior sessions",
-		"<deja-recall", "deja found sessions",
+		"<deja-recall", "</deja-recall>", "deja found sessions",
+		"recall radar:", "active constraints refresh", "active project invariants:",
+		"likely target:", "files edited in related sessions:", "files edited in related session:",
+		"known trap here:", "standing decision in this project:",
+		"parallel edit radar:", "git radar:", "--- deja past fix ---", "(deja:",
 	} {
 		if strings.Contains(low, p) {
 			return true

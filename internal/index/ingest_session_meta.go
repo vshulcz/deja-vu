@@ -543,7 +543,8 @@ func agentOwnedFile(p string) bool {
 			return true
 		}
 	}
-	return strings.HasSuffix(p, ".log") || strings.HasSuffix(p, ".output")
+	low := strings.ToLower(p)
+	return strings.HasSuffix(low, ".log") || strings.HasSuffix(low, ".output")
 }
 
 // askedHashOf returns the stem hash for one user turn, or false when the text

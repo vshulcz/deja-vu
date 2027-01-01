@@ -3,7 +3,8 @@ package sources
 import (
 	"path/filepath"
 	"slices"
-	"strings"
+
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // SkipReason says why a harness deja can see on disk produced nothing. That is
@@ -125,7 +126,7 @@ func anyFileExists(paths []string) bool {
 // plain text — the DeepSeek Harness writes either, depending on its settings.
 func anyZstdFramed(files []string) bool {
 	for _, f := range files {
-		if strings.HasSuffix(f, ".zstd") || strings.HasSuffix(f, ".zst") {
+		if ingestio.HasExt(f, ".zstd", ".zst") {
 			return true
 		}
 	}

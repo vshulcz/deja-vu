@@ -7,11 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
+	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -310,5 +313,89 @@ func TestLoadStatsSessionsUsesAddressedOffsets(t *testing.T) {
 	}
 	if _, _, err := sm.LoadSessions([]string{"claude:sess-01"}); !errors.Is(err, ErrStatsChanged) {
 		t.Fatalf("load with pre-rebuild manifest: got %v, want ErrStatsChanged", err)
+	}
+}
+
+func TestLoadSessionsLargeStubToolOutputAndEnsureNoteNoWait(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	notesPath := filepath.Join(tmp, "notes.jsonl")
+	t.Setenv("DEJA_NOTES_FILE", notesPath)
+
+	dir := filepath.Join(tmp, "idx")
+	t0 := time.Date(2026, 9, 20, 12, 0, 0, 0, time.UTC)
+	// Pseudo-random incompressible bytes well past stubReadPrefix (512B).
+	var big strings.Builder
+	var x uint64 = 0x9e3779b97f4a7c15
+	for i := range 6000 {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		big.WriteByte('a' + byte(x%26))
+		if i%80 == 79 {
+			big.WriteByte('\n')
+		}
+	}
+	sessions := []model.Session{
+		{
+			Harness: "claude",
+			ID:      "big-tool",
+			Project: "alex/one",
+			Path:    "/Users/alex/one/big.jsonl",
+			Started: t0,
+			Updated: t0.Add(2 * time.Minute),
+			Messages: []model.Message{
+				{Role: "user", Time: t0, Text: "run test suite"},
+				{Role: roleToolOutput, Time: t0.Add(30 * time.Second), Text: big.String()},
+				{Role: roleEdit, Time: t0.Add(45 * time.Second), Text: "worker.go\n+1"},
+				{Role: "assistant", Time: t0.Add(2 * time.Minute), Text: "tests passed"},
+			},
+		},
+	}
+	writeCopyCheckTestIndex(t, dir, sessions)
+	// Drop recoffsets.bin so LoadSessions exercises walkOffsetRecordsForKeysFile seek-skip.
+	_ = os.Remove(filepath.Join(dir, recordOffsetsFile))
+
+	sm, err := ReadStatsManifest(dir)
+	if err != nil {
+		t.Fatalf("ReadStatsManifest: %v", err)
+	}
+	loaded, spans, err := sm.LoadSessions([]string{"claude:big-tool"})
+	if err != nil {
+		t.Fatalf("LoadSessions without recoffsets: %v", err)
+	}
+	if len(loaded) != 1 || len(loaded[0].Messages) != 3 {
+		t.Fatalf("loaded = %+v, want 1 session with 3 non-edit messages", loaded)
+	}
+	msgs := loaded[0].Messages
+	if msgs[0].Text != "run test suite" || msgs[2].Text != "tests passed" {
+		t.Fatalf("unexpected user/assistant messages: %+v", msgs)
+	}
+	if msgs[1].Role != roleToolOutput || msgs[1].Text != "" || !msgs[1].Time.Equal(t0.Add(30*time.Second)) {
+		t.Fatalf("tool stub mismatch: role=%q len=%d time=%v", msgs[1].Role, len(msgs[1].Text), msgs[1].Time)
+	}
+	if sp := spans["claude:big-tool"]; sp.Spans != 1 || !slices.Equal(sp.Files, []string{"worker.go"}) {
+		t.Fatalf("spans = %+v, want Spans=1 Files=[worker.go]", sp)
+	}
+
+	if err = Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	if err = sources.AppendNote("alex/app", "cap retries at three backoff_marker_99", t0.Add(5*time.Minute)); err != nil {
+		t.Fatalf("AppendNote: %v", err)
+	}
+	walksBefore := storeWalks.Load()
+	busy, err := EnsureNoteNoWait(dir, nil)
+	if err != nil || busy {
+		t.Fatalf("EnsureNoteNoWait = (busy=%v, err=%v), want (false, nil)", busy, err)
+	}
+	if delta := storeWalks.Load() - walksBefore; delta != 1 {
+		t.Fatalf("EnsureNoteNoWait storeWalks delta = %d, want 1", delta)
+	}
+	hits, err := Search(dir, query.Options{Query: "backoff_marker_99"})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("Search(backoff_marker_99) returned %d sessions, want 1", len(hits))
 	}
 }

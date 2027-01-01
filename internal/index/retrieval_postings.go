@@ -390,12 +390,15 @@ func intersectSubstringPostingsDead(dir string, bare []string, dead []int64) ([]
 // caller reads the store as it is now; one without is read off disk.
 // An overlay is one more file of postings; the dead records' are left out.
 func substringPostingsFrom(dirs []bucketDir, bare []string, dead []int64) (_ []posting, _ map[string][]string, ok bool, _ error) {
-	perTok := make([]map[int64]posting, len(bare))
-	variants := make(map[string][]string, len(bare))
-	for i := range perTok {
-		perTok[i] = map[int64]posting{}
+	type subMatch struct {
+		dirIdx int
+		e      bucketEntry
 	}
-	for _, bd := range dirs {
+	stats := make([]os.FileInfo, len(dirs))
+	matches := make([][]subMatch, len(bare))
+	// Pass 1: collect matching catalog entries across all directories without
+	// reading any posting blocks from disk.
+	for dirIdx, bd := range dirs {
 		d := bd.dir
 		var f *indexBlobFile
 		if d == nil {
@@ -412,31 +415,76 @@ func substringPostingsFrom(dirs []bucketDir, bare []string, dead []int64) (_ []p
 				}
 				return nil, nil, false, err
 			}
+			_ = f.Close()
 		}
+		stats[dirIdx] = d.stat
 		for e := range d.entries {
 			tok := e.tok
 			for i, b := range bare {
 				if !strings.Contains(tok, b) {
 					continue
 				}
-				if f == nil {
-					var oErr error
-					if f, oErr = openIndexBlobFile(bd.path); oErr != nil {
-						return nil, nil, false, nil // not ok: the caller reads the slow way
-					}
-					// The same file, not one of the same size: a rebuild renames a
-					// new bucket in, and a coarse clock can give it the old time.
-					if fi, stErr := f.Stat(); stErr != nil || !sameFileVersion(fi, d.stat) {
-						_ = f.Close()
-						return nil, nil, false, nil // not ok: the caller reads the slow way
-					}
-				}
-				// Once, though an overlay can hold the token beside its bucket.
-				if !slices.Contains(variants[b], tok) {
-					variants[b] = append(variants[b], strings.Clone(tok)) // a result outlives the catalog it came from
-				}
-				buf := make([]byte, e.n)
-				if _, err := f.ReadAt(buf, int64(e.off)); err != nil { //nolint:gosec // offsets are checked against the bucket size on open
+				matches[i] = append(matches[i], subMatch{
+					dirIdx: dirIdx,
+					e:      bucketEntry{tok: strings.Clone(tok), off: e.off, n: e.n}, // outlives the catalog it came from
+				})
+			}
+		}
+	}
+	for _, ms := range matches {
+		if len(ms) == 0 {
+			return nil, nil, true, nil
+		}
+	}
+	// Intersect rarest match-list first so later terms skip non-matching offsets
+	// and bail out immediately once the intersection empties.
+	order := make([]int, len(bare))
+	for i := range order {
+		order[i] = i
+	}
+	sort.Slice(order, func(a, b int) bool {
+		return len(matches[order[a]]) < len(matches[order[b]])
+	})
+	deadAt := func(off int64) bool {
+		if len(dead) == 0 {
+			return false
+		}
+		_, found := slices.BinarySearch(dead, off)
+		return found
+	}
+	var live map[int64]posting
+	tokHits := make([]map[string][]int64, len(bare))
+	for step, termIdx := range order {
+		ms := matches[termIdx]
+		sort.Slice(ms, func(a, b int) bool { return ms[a].dirIdx < ms[b].dirIdx })
+		hits := map[string][]int64{}
+		tokHits[termIdx] = hits
+		var nextLive map[int64]posting
+		if step > 0 {
+			nextLive = make(map[int64]posting, min(len(live), 64))
+		} else {
+			nextLive = map[int64]posting{}
+		}
+		for i := 0; i < len(ms); {
+			dirIdx := ms[i].dirIdx
+			j := i + 1
+			for j < len(ms) && ms[j].dirIdx == dirIdx {
+				j++
+			}
+			bd := dirs[dirIdx]
+			f, oErr := openIndexBlobFile(bd.path)
+			if oErr != nil {
+				return nil, nil, false, nil //nolint:nilerr // not ok: the caller reads the slow way
+			}
+			// The same file, not one of the same size: a rebuild renames a
+			// new bucket in, and a coarse clock can give it the old time.
+			if fi, stErr := f.Stat(); stErr != nil || !sameFileVersion(fi, stats[dirIdx]) {
+				_ = f.Close()
+				return nil, nil, false, nil //nolint:nilerr // not ok: the caller reads the slow way
+			}
+			for _, m := range ms[i:j] {
+				buf := make([]byte, m.e.n)
+				if _, err := f.ReadAt(buf, int64(m.e.off)); err != nil { //nolint:gosec // offsets are checked against the bucket size on open
 					// The bucket directory validated but the block it points to
 					// will not read: corruption, not a missing token. Surface it.
 					_ = f.Close()
@@ -448,35 +496,46 @@ func substringPostingsFrom(dirs []bucketDir, bare []string, dead []int64) (_ []p
 					return nil, nil, false, err
 				}
 				for _, p := range posts {
-					perTok[i][p.Off] = p
+					if step == 0 {
+						if deadAt(p.Off) {
+							continue
+						}
+						nextLive[p.Off] = p
+						hits[m.e.tok] = append(hits[m.e.tok], p.Off)
+					} else if _, keep := live[p.Off]; keep {
+						nextLive[p.Off] = p
+						hits[m.e.tok] = append(hits[m.e.tok], p.Off)
+					}
 				}
 			}
-		}
-		if f != nil {
 			_ = f.Close()
+			i = j
 		}
-	}
-	set := perTok[0]
-	for _, m := range perTok[1:] {
-		next := map[int64]posting{}
-		for off, p := range m {
-			if _, ok := set[off]; ok {
-				next[off] = p
-			}
-		}
-		set = next
-		if len(set) == 0 {
+		live = nextLive
+		if len(live) == 0 {
 			return nil, nil, true, nil
 		}
 	}
-	out := make([]posting, 0, len(set))
-	for _, p := range set {
+	out := make([]posting, 0, len(live))
+	for _, p := range live {
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Off < out[j].Off })
-	out = liveOnly(out, dead)
-	for token := range variants {
-		sort.Strings(variants[token])
+	variants := make(map[string][]string, len(bare))
+	for i, b := range bare {
+		var kept []string
+		for tok, offs := range tokHits[i] {
+			for _, off := range offs {
+				if _, ok := live[off]; ok {
+					kept = append(kept, tok)
+					break
+				}
+			}
+		}
+		if len(kept) > 0 {
+			sort.Strings(kept)
+			variants[b] = kept
+		}
 	}
 	return out, variants, true, nil
 }

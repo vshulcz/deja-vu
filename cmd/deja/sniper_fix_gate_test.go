@@ -431,3 +431,27 @@ func TestSniperGateIndexFreeRepoDiagnosticsFireOnFirstStrike(t *testing.T) {
 		t.Fatalf("cold Strike 1 missed failing test source line:\n%s", got)
 	}
 }
+
+func TestConfirmedCommandTrapLineSkipsTransientEnvFailure(t *testing.T) {
+	hermeticEnv(t)
+	claude := os.Getenv("DEJA_CLAUDE_ROOT")
+	const errLine = "fatal: unable to access 'https://github.com/example/repo.git/': Could not resolve host: github.com"
+	if !isTransientEnvFailureLine(errLine) {
+		t.Fatalf("isTransientEnvFailureLine(%q) = false, want true", errLine)
+	}
+	if !orientSkipFixError(errLine) {
+		t.Fatalf("orientSkipFixError(%q) = false, want true", errLine)
+	}
+	writeClaudeFixSession(t, claude, "-work-app", "/work/app", "net-1",
+		"git fetch origin", errLine, "git status", "ok", 120)
+	writeClaudeFixSession(t, claude, "-work-app", "/work/app", "net-2",
+		"git fetch origin", errLine, "git status", "ok", 60)
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if trap := confirmedCommandTrapLine(dir, "/work/app", "git fetch origin"); trap != "" {
+		t.Fatalf("confirmedCommandTrapLine emitted transient network failure:\n%s", trap)
+	}
+}

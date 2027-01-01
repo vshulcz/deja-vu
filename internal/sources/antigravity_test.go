@@ -1833,3 +1833,63 @@ func TestAntigravityResumesDoesNotRecordMalformedDiagnostics(t *testing.T) {
 		t.Fatalf("DiagMalformedCounts()[%q] = %d, want 0 after antigravityResumes", p, got)
 	}
 }
+
+func TestAntigravityChangesMultiWorkspaceFullTranscriptAndSkipsArtifacts(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "brain", "conv-multi", ".system_generated", "logs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	compact := filepath.Join(dir, "transcript.jsonl")
+	full := filepath.Join(dir, "transcript_full.jsonl")
+	compactLines := []string{
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"Cwd":"/Users/alex/app-one","CommandLine":"go test ./..."}},{"name":"edit_file","args":{"Path":"/Users/alex/app-one/cmd/main.go","Target":"old1","Replacement":"new1"}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","truncated_fields":["tool_calls"]}`,
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","truncated_fields":["tool_calls"]}`,
+	}
+	fullLines := []string{
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"Cwd":"/Users/alex/app-one","CommandLine":"go test ./..."}},{"name":"edit_file","args":{"Path":"/Users/alex/app-one/cmd/main.go","Target":"old1","Replacement":"new1"}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"write_file","args":{"Path":"/Users/alex/.gemini/brain/c1/plan.md","Content":"plan text","ArtifactMetadata":{"Summary":"plan","UserFacing":true,"RequestFeedback":false}}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"cwd":"/Users/alex/app-two","CommandLine":"go test ./..."}},{"name":"edit_file","args":{"Path":"/Users/alex/app-two/internal/store.go","Target":"old2","Replacement":"new2"}}]}`,
+	}
+	if err := os.WriteFile(compact, []byte(strings.Join(compactLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(strings.Join(fullLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := Changes(model.Session{Harness: "antigravity", Path: compact})
+	if len(got) != 2 {
+		t.Fatalf("Changes len = %d, want 2: %+v", len(got), got)
+	}
+	if got[0].Path != "cmd/main.go" || got[1].Path != "internal/store.go" {
+		t.Fatalf("Changes paths = [%q, %q], want [cmd/main.go, internal/store.go]", got[0].Path, got[1].Path)
+	}
+}
+
+func TestAntigravityResumesLargeExitCodeTail(t *testing.T) {
+	t.Setenv("DEJA_INDEX_COMMANDS", "1")
+	dir := filepath.Join(t.TempDir(), "brain", "conv-large", ".system_generated", "logs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "transcript.jsonl")
+	filler := strings.Repeat("a", 260<<10)
+	prefix := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"` + filler + `"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","tool_calls":[{"name":"run_command","args":{"CommandLine":"go test ./..."}}]}`,
+	}, "\n") + "\n"
+	tail := `{"step_index":2,"source":"MODEL","type":"RUN_COMMAND","exit_code":1,"content":"failed"}` + "\n"
+	if err := os.WriteFile(p, []byte(prefix+tail), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !antigravityResumes(p, int64(len(prefix))) {
+		t.Fatalf("antigravityResumes = false for large tail with planner in window, want true")
+	}
+}
+
+func TestAntigravityStepSkipsEphemeralMessage(t *testing.T) {
+	if got := antigravityStep("EPHEMERAL_MESSAGE", "<deja-recall>echo</deja-recall>", time.Now()); len(got) != 0 {
+		t.Fatalf("expected EPHEMERAL_MESSAGE skipped, got %+v", got)
+	}
+}

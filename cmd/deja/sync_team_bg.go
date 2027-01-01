@@ -97,7 +97,7 @@ func syncJoinedTeamsBackground(dir string, quiet bool, out, errOut io.Writer) (i
 	}
 
 	if synced > 0 && dir != "" {
-		_ = index.EnsureTeamIndex(dir, true)
+		_ = index.EnsureTeamIndexNoWait(dir, true)
 	}
 	if attempted > 0 && dir != "" {
 		now := strconv.FormatInt(time.Now().UnixNano(), 10)

@@ -2320,6 +2320,12 @@ func TestUnanchoredAbandonedCompactionAnchorAndExcludeIDs(t *testing.T) {
 	if !isUnanchoredSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "memory", Sessions: 2, Why: "prose fragment"}) {
 		t.Fatal("expected generic stopword abandoned item to stay filtered across migrated twins")
 	}
+	if !isUnanchoredSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "memory", Sessions: 2, Symbols: []string{"worker"}}) {
+		t.Fatal("expected generic stopword abandoned item with symbols to stay filtered")
+	}
+	if !isUnanchoredSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "notes_item", Display: "Лекция", Replacement: `"Math 101"`, Sessions: 2, Symbols: []string{"worker"}}) {
+		t.Fatal("expected prose display abandoned item with symbols to stay filtered")
+	}
 	// Disclaimer sealing: emitHandoffResponse preserves pre-framed compact recall without double-wrapping.
 	_ = sealRecallForSession(idxDir, srcID, "first recall")
 	compact := sealRecallForSession(idxDir, srcID, "handoff body")

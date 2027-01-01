@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/wiring"
 )
 
 // CodeBuddy Code takes MCP servers and hooks the way Claude Code does, in its
@@ -94,7 +95,7 @@ func installCodeBuddyHooksIn(path, exe string, uninstall bool) (installResult, e
 	for i, h := range codeBuddyHookWiring {
 		r, err := installSettingsHookCmd(path, h.Event, h.Matcher, codeBuddyHookTimeout, codeBuddyHookRun(runtime.GOOS, exe, h.Sub), uninstall)
 		if err != nil {
-			return installResult{}, err
+			return buddyPartial(res, uninstall), err
 		}
 		if i == 0 || (res.Action == "unchanged" && r.Action != "unchanged") {
 			res = r
@@ -127,16 +128,27 @@ func codeBuddyHookRun(goos, exe, sub string) string {
 	return powerShellHookHead + "& '" + strings.ReplaceAll(p, "'", "''") + "' " + sub + powerShellHookTail
 }
 
-// installCodeBuddyAuto writes the hooks first: a settings file deja refuses
-// should leave nothing half-wired (#2745).
+func buddyPartial(r installResult, uninstall bool) installResult {
+	return installResult{partialBase: !uninstall && !installDryRun && wiringChanged(r)}
+}
+
 func installCodeBuddyAuto(exe string, uninstall bool) (installResult, error) {
+	if !uninstall && fileExists(codeBuddySettingsPath()) {
+		hookExe := dejaLauncherPath()
+		if hookExe == "" {
+			hookExe = exe
+		}
+		if _, err := codeBuddyStatuslineUpdate(hookRun(hookExe, "statusline"), false, false); err != nil {
+			return installResult{}, err
+		}
+	}
 	r, err := installCodeBuddyAutoIn(codeBuddySettingsPath(), codeBuddyMCPPath(), exe, uninstall)
 	if err != nil {
-		return installResult{}, err
+		return r, err
 	}
-	status, err := installCodeBuddyStatusline(exe, uninstall)
+	status, err := codeBuddyStatuslineUpdate(hostStatuslineCommand(exe, uninstall), uninstall, true)
 	if err != nil {
-		return installResult{}, err
+		return buddyPartial(r, uninstall), err
 	}
 	return wroteAll(r, status), nil
 }
@@ -146,13 +158,39 @@ func installWorkBuddyAuto(exe string, uninstall bool) (installResult, error) {
 }
 
 func installCodeBuddyAutoIn(settings, mcpPath, exe string, uninstall bool) (installResult, error) {
+	if !uninstall {
+		if err := buddyMCPPreflight(mcpPath, exe); err != nil {
+			return installResult{}, err
+		}
+	}
 	hooks, err := installCodeBuddyHooksIn(settings, exe, uninstall)
 	if err != nil {
-		return installResult{}, err
+		return hooks, err
 	}
 	mcp, err := installMCPJSON(mcpPath, exe, uninstall)
 	if err != nil {
-		return installResult{}, err
+		return buddyPartial(hooks, uninstall), err
 	}
 	return wroteAll(hooks, mcp), nil
+}
+
+// Run the same edit before touching settings, without writing a file or
+// recording ownership. With --no-mcp the edit removes an existing server.
+func buddyMCPPreflight(path, exe string) error {
+	ops, ioErr, _ := newCmdHarnessOps(false)
+	ops.RecordBlockAdded, ops.ForgetBlockAdded = nil, nil
+	ops.RecordAdoptedKey, ops.ForgetAdoptedKeys = nil, nil
+	ops.NoteCreatedDirs = nil
+	ops.PruneDir = func(string) {}
+	ops.RemoveFile = func(string) error { return os.ErrPermission }
+	preview := wiring.ConfigIO{DryRun: true, PreviewWrite: func(string, []byte, bool) string { return "" }}
+	ops.WriteFile = func(p string, old, next []byte) (string, error) {
+		action, err := preview.WriteIfChanged(p, old, next)
+		*ioErr = err
+		return action, err
+	}
+	spec := mcpJSONSpec(path, exe)
+	spec.Ops = ops
+	_, err := runJSONSpec(spec, false)
+	return err
 }

@@ -144,7 +144,13 @@ export function mcpPresent(raw) {
   } catch {
     return false
   }
-  return Boolean(parsed?.mcpServers && Object.prototype.hasOwnProperty.call(parsed.mcpServers, "deja"))
+  const servers = parsed?.mcpServers
+  if (!servers || typeof servers !== "object") return false
+  if (!Object.prototype.hasOwnProperty.call(servers, "deja")) return false
+  const entry = servers.deja
+  if (!entry || typeof entry !== "object") return false
+  if (entry.disabled === true || entry.enabled === false) return false
+  return true
 }
 
 // Stand down when `deja install orca` already wired Orca's native settings.json
@@ -219,6 +225,8 @@ export function formatNotificationBody(text, maxLen = 240) {
   if (typeof text !== "string") return ""
   const clean = text.replace(/\s+/g, " ").trim()
   if (!clean) return ""
-  if (clean.length <= maxLen) return clean
-  return `${clean.slice(0, maxLen - 1)}…`
+  // Measure and slice by code point so a surrogate pair is never split.
+  const chars = Array.from(clean)
+  if (chars.length <= maxLen) return clean
+  return `${chars.slice(0, maxLen - 1).join("")}…`
 }

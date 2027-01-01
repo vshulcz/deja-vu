@@ -192,3 +192,46 @@ func TestConclusionsPromotesTrajectoryVerifiedSynthesisWithoutMarkers(t *testing
 		t.Fatalf("Conclusions = %v, want trajectory-verified synthesis to outrank trailing code-fence turn", got)
 	}
 }
+
+func TestQuotesDejaCoversInjectedHeaders(t *testing.T) {
+	samples := []string{
+		"recall radar: [experience] foo",
+		"Active constraints refresh (fail streak 3):",
+		"Active project invariants:",
+		"likely target: main.go",
+		"files edited in related sessions: a.go",
+		"files edited in related session: b.go",
+		"known trap here: exit 1",
+		"standing decision in this project: keep invariant",
+		"parallel edit radar: c.go",
+		"git radar: fetch",
+		"--- Deja Past Fix ---",
+		"</deja-recall>",
+		"used prior fix (deja:abc123)",
+	}
+	for _, s := range samples {
+		if !QuotesDeja(s) {
+			t.Errorf("QuotesDeja(%q) = false, want true", s)
+		}
+	}
+	if QuotesDeja("ordinary engineering note about backoff retry") {
+		t.Errorf("QuotesDeja unexpectedly matched ordinary engineering note")
+	}
+	wrapped := "before\n<deja-recall>\nsecret echo\n</deja-recall>\nafter"
+	stripped := StripHarnessBlocks(wrapped)
+	if strings.Contains(stripped, "secret echo") || !strings.Contains(stripped, "before") || !strings.Contains(stripped, "after") {
+		t.Fatalf("StripHarnessBlocks = %q, want <deja-recall> body removed", stripped)
+	}
+}
+
+func TestProjectNameCandidatesRejectsTopLevelUserHome(t *testing.T) {
+	if got := ProjectNameCandidates("/Users/alex"); len(got) != 0 {
+		t.Fatalf("ProjectNameCandidates(/Users/alex) = %v, want empty", got)
+	}
+	if got := ProjectNameCandidates("/home/alex"); len(got) != 0 {
+		t.Fatalf("ProjectNameCandidates(/home/alex) = %v, want empty", got)
+	}
+	if got := ProjectNameCandidates("/Users/alex/demo"); len(got) == 0 {
+		t.Fatal("ProjectNameCandidates(/Users/alex/demo) = empty, want project names")
+	}
+}

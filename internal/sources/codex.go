@@ -210,13 +210,13 @@ func codexSidecarFiles(root string) []string {
 		// swallowing it would hide a transcript restored into the wrong place,
 		// which is the one thing the row is for (review of #3321).
 		if len(parts) > 1 && (parts[0] == "plugins" || parts[0] == "cache" || parts[0] == "packages") {
-			return strings.HasSuffix(rel, ".json")
+			return strings.EqualFold(filepath.Ext(rel), ".json")
 		}
 		// The store's own settings sit at the root, and they are named rather
 		// than matched by extension: a .json arriving there under a name deja
 		// does not know may be a transcript in a format it cannot read yet.
 		if len(parts) == 1 {
-			switch parts[0] {
+			switch strings.ToLower(parts[0]) {
 			case "version.json", "models_cache.json", "hooks.json", "auth.json", "config.json":
 				return true
 			}

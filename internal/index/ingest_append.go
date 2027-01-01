@@ -293,7 +293,15 @@ func refreshAppendedSidecars(dir string, m Manifest, appended []model.Session, r
 		return
 	}
 	whole, rewhole := wholeSessionsForFixes(dir, m, appended)
-	CaptureTeamAutopilot(dir, mergeTailAndWholeForAutopilot(appended, whole))
+	apSessions := mergeTailAndWholeForAutopilot(appended, whole)
+	apTrimmed := make([]model.Session, 0, len(apSessions))
+	for _, s := range apSessions {
+		if len(s.Messages) > 300 {
+			s.Messages = s.Messages[len(s.Messages)-300:]
+		}
+		apTrimmed = append(apTrimmed, s)
+	}
+	CaptureTeamAutopilot(dir, apTrimmed)
 	mergeFixes(dir, dir, nil, whole, rewhole)
 	grew := map[string]bool{}
 	for _, s := range appended {
@@ -318,6 +326,7 @@ func refreshAppendedSidecars(dir string, m Manifest, appended []model.Session, r
 		buildCommandFailsFromIndex(dir, readCommandFailState(dir), maps.Clone(rowMoved))
 		buildCommandTables(dir, dir, m, len(m.DeadRecords), maps.Clone(rowMoved))
 	}
+	_ = ensureTeamIndexLocked(dir, false)
 }
 
 // readAppended reads what p holds past the last pass, or whole when the index

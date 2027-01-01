@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +13,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // UpToDate reports whether Ensure would do nothing, and how many sessions the
@@ -496,6 +499,62 @@ func EnsureForSearchNoWait(dir string, o query.Options, progress io.Writer) (bus
 	return false, ensureLocked(dir, o, false, progress)
 }
 
+// EnsureNoteNoWait updates only the personal notes file without walking every
+// configured harness store. When a full rebuild is required on an existing
+// healthy index, it returns busy=true so the caller can trigger a detached
+// warmup instead of stalling the tool call.
+func EnsureNoteNoWait(dir string, progress io.Writer) (busy bool, err error) {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	if unlockErr := ensureVaultUnlocked(dir); unlockErr != nil {
+		return false, unlockErr
+	}
+	if autoUpdatesOff() {
+		return false, manualCheck(dir)
+	}
+	unlock, ok, err := tryLockDir(dir)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		if lockUnwritable(dir) && HasManifest(dir) {
+			return false, nil
+		}
+		return true, nil
+	}
+	defer unlock()
+	sweepStaleTmp(dir)
+	prior, priorErr := readManifestCached(dir)
+	if priorErr == nil {
+		prior, priorErr = hydrateIngestState(dir, prior)
+	}
+	if priorErr != nil || !recordsIntact(dir, prior) {
+		return false, ensureLocked(dir, query.Options{All: true}, false, progress)
+	}
+	if prior.Scope != "" || prior.Version != version || zoneDrifted(prior) || hasDeferredTombstones(dir, prior) {
+		return true, nil
+	}
+	want := maps.Clone(prior.Files)
+	if want == nil {
+		want = map[string]FileState{}
+	}
+	for p := range want {
+		if sources.IsNotesFile(p) {
+			delete(want, p)
+		}
+	}
+	for p, f := range currentFilesReusing("deja", prior.Files) {
+		if sources.IsNotesFile(p) {
+			want[p] = f
+		}
+	}
+	if manifestFresh(prior, want, "") {
+		return false, nil
+	}
+	return false, updateIndex(dir, "deja", "", want, false, progress)
+}
+
 // lockUnwritable reports an index whose lock file cannot be created or opened
 // for writing, which is how a read-only store presents itself.
 func lockUnwritable(dir string) bool {
@@ -609,11 +668,17 @@ func ensureForSearchStale(dir string, o query.Options, progress io.Writer) (bool
 			switch {
 			case newerIndex(m):
 				return false, 0, 0, nil
+			case !recordsIntact(dir, m):
+				return true, 0, 0, nil
 			case m.Version != version || zoneDrifted(m) || miningChanged(m) || hasDeferredTombstones(dir, m):
 				return true, 0, 0, nil
 			}
 			stale, pending, found := k.verdict()
 			return stale, pending, found, nil
+		}
+		if m, mErr := readManifestCached(dir); mErr == nil && m.Scope == "" && recordsReadable(dir, m) && !mustRebuildBeforeAnswering(m, version) && !recordsIntact(dir, m) {
+			k.kickCheck()
+			return true, 0, 0, nil
 		}
 	}
 	return walkForSearchStale(dir, o, progress)
@@ -643,7 +708,8 @@ func walkForSearchStale(dir string, o query.Options, progress io.Writer) (bool, 
 
 // staleLocked is the body of walkForSearchStale, with the lock held.
 func staleLocked(dir string, o query.Options, progress io.Writer, mark func(string)) (bool, int, int, error) {
-	stale, pending, found, _, err := staleLockedOpts(dir, o, progress, mark, 0)
+	nonBlocking := o.Activation == policy.ActivationMCP || keptFresh(dir) != nil
+	stale, pending, found, _, err := staleLockedOptsMode(dir, o, progress, mark, 0, nonBlocking)
 	return stale, pending, found, err
 }
 
@@ -651,6 +717,12 @@ func staleLocked(dir string, o query.Options, progress io.Writer, mark func(stri
 // When settleHot is positive and all changed files are small append-only updates
 // modified within settleHot, it returns deferredHot=true without rewriting.
 func staleLockedOpts(dir string, o query.Options, progress io.Writer, mark func(string), settleHot time.Duration) (bool, int, int, bool, error) {
+	return staleLockedOptsMode(dir, o, progress, mark, settleHot, false)
+}
+
+const mcpInlineAppendMax int64 = 256 << 10
+
+func staleLockedOptsMode(dir string, o query.Options, progress io.Writer, mark func(string), settleHot time.Duration, nonBlocking bool) (bool, int, int, bool, error) {
 	// Read first, walk second: this is the path every search takes, and
 	// re-deriving state for unchanged transcripts was costing 700 ms of the
 	// second it takes to answer a query. Through the cache, since nothing here
@@ -681,6 +753,12 @@ func staleLockedOpts(dir string, o query.Options, progress io.Writer, mark func(
 			// is a full rebuild; hand it to the detached warmup and say the current answer is stale.
 			return true, 0, 0, false, nil
 		}
+	}
+	if nonBlocking && err == nil && m.Scope == "" && recordsReadable(dir, m) && !mustRebuildBeforeAnswering(m, version) && !recordsIntact(dir, m) {
+		if k := keptFresh(dir); k != nil {
+			k.kickCheck()
+		}
+		return true, 0, 0, false, nil
 	}
 	walkStart := time.Now()
 	want := currentFilesReusingDirs("", priorFiles(m, err), priorDirs(m, err), priorIngestFiles(m, err), priorDeferred(m, err), walkNow())
@@ -725,7 +803,14 @@ func staleLockedOpts(dir string, o query.Options, progress io.Writer, mark func(
 		// like rewrite-grade work: the answer comes from the snapshot with the
 		// "as it was" line, and the tail lands before the next question.
 		tail := appendTailBytes(changed, m.Files)
-		if tail > inlineAppendMax {
+		appendCap := inlineAppendMax
+		if nonBlocking && appendCap > mcpInlineAppendMax {
+			appendCap = mcpInlineAppendMax
+		}
+		if tail > appendCap {
+			if k := keptFresh(dir); k != nil {
+				k.kickCheck()
+			}
 			return true, len(changed), len(want), false, nil
 		}
 		if settleHot > 0 && len(changed) > 0 && tail <= inlineAppendMax/2 && allChangedWithin(changed, time.Now(), settleHot) {

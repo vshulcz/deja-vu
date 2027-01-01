@@ -24,7 +24,7 @@ var recallFlags = []string{"--project", "--harness", "--limit", "--offset", "--s
 // harness truncates to nothing; a skill that drives deja through the shell had
 // nothing it could read (#4781).
 func runRecall(dir string, args []string, stdout io.Writer) error {
-	limit, offset := 0, 0
+	limit, offset := defaultRecallLimit, 0
 	project, harness, scope := "", "", ""
 	var terms []string
 	value := func(i int, flag string) (string, error) {
@@ -105,6 +105,9 @@ func runRecall(dir string, args []string, stdout io.Writer) error {
 		return errors.New("recall: what to recall? deja recall <words>")
 	}
 	if err := checkHarness(&harness); err != nil {
+		return err
+	}
+	if err := checkRecallWindow(limit, offset); err != nil {
 		return err
 	}
 	if line := buildingNowForAgent(dir); line != "" {

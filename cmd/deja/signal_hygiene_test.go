@@ -1043,6 +1043,8 @@ func TestConversationalMetaPromptSilenceAndSingleSessionFileGuard(t *testing.T) 
 		"请继续推进下一阶段的优化并运行测试",
 		"次のステップに進んでテストを確認しましょう",
 		"다음 단계로 계속 진행해서 테스트를 확인해 주세요",
+		"давай возьмем первый и второй трек сразу в работу",
+		"окей, запускаем следующую волну и смотрим пачку по порядку",
 	}
 	for i, mp := range metaPrompts {
 		if loc, _ := promptTaskTargetsLine(dir, proj, mp, nil, nil); loc != "" {

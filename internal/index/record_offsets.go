@@ -395,6 +395,38 @@ func readRecordOffsetsFor(dir string, f *os.File, keys map[string]bool) (recordO
 	return decodeRecordOffsetsKeys(b, covered, fi.Size(), records, nkeys, dirStart, dataStart, keys)
 }
 
+// cacheRecordOffsets returns only records in the manifest's committed prefix.
+// An append can advance either the log or its offset table before the reader
+// finishes. A short read inside the prefix must not become a cached result.
+func cacheRecordOffsets(dir string, f *os.File, t *recordTables, keys map[string]bool, size int64) (map[string][]int64, error) {
+	if size < 0 {
+		return nil, errCorruptIndex
+	}
+	ro, err := readRecordOffsetsFor(dir, f, keys)
+	// A newer table may already omit records this snapshot still sees.
+	if err != nil || ro.covered > size {
+		ro = recordOffsets{byKey: make(map[string][]int64, len(keys))}
+	}
+	_, err = scanRecordOffsetsTail(f, t, ro.covered, size, keys, ro.byKey)
+	return ro.byKey, err
+}
+
+func cacheLogFingerprint(path string, size int64) []byte {
+	if size <= 0 {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	fp, err := recordLogFingerprint(f, size)
+	if err != nil {
+		return nil
+	}
+	return fp[:]
+}
+
 // readRecordOffsetsWithTailFor reads recoffsets.bin for keys and, when a
 // bounded uncovered tail exists in records.bin, extends ro.byKey up to
 // ro.logSize by scanning only record headers in [ro.covered, ro.logSize).
@@ -607,7 +639,9 @@ func eachRecordForKeysByOffsetsHeadTail(f *os.File, dir string, t *recordTables,
 	if _, err := f.Seek(ro.covered, io.SeekStart); err != nil {
 		return true, err
 	}
-	return true, walkRecordsForKeys(bufio.NewReaderSize(f, 256*1024), ro.covered, t, want, roles, fn)
+	return true, walkOffsetRecordsForKeysFile(f, ro.logSize, bufio.NewReaderSize(f, 256*1024), ro.covered, t, want, roles, func(_ int64, rec Record) {
+		fn(rec)
+	})
 }
 
 func windowedKeyOffsets(all, matched []int64) []int64 {
