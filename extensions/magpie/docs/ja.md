@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 ## 動作仕様とデータ境界
 
 1. **`onRequest` が `deja hook-prompt --plain` を実行**：`~/.cache/deja/index.db`（`DEJA_INDEX_DIR` 指定可）を `800ms` タイムアウト以内で参照し、一致時に `<deja-memory>` を付加します。**外部送信に関する注意**：注入された履歴はそのまま上流 LLM プロバイダへの送信リクエストに含まれます。
-2. **厳密なプロジェクトスコープ**：`ctx.cwd` を使用し（`allowUnscoped: false`）、ゲートウェイ自体の `process.cwd()` は `deja hook-prompt` へ渡しません。
+2. **厳密なプロジェクトスコープ**：`ctx.cwd` を使用し（`allowUnscoped: false`）、ゲートウェイ自体の `process.cwd()` は `deja hook-prompt` へ渡しません。明示的な cwd がない所有者自身のローカル PI-Desktop リクエストでは、既知のセッションからローカルのプロジェクトカタログを読み取り専用で参照して所属プロジェクトを解決できます（セッションが存在しない、無効、または削除済みの場合はスキップします）。また、PI-Desktop が別途追加したプラグインの参照テキストを検索クエリから除外し、元のメッセージは変更しません。
 3. **ローカル起点ゲート**：`recallRemote` は既定で `false` であり、`ctx.origin === "local"` または `ctx.origin === "magpie-key"` のみ対象になります。
 4. **二層マスキング**：インデックス作成時および送出前に `deja.hooks.mjs` と同じ `maskSecrets` で `sk-*`、`ghp_*`、`github_pat_*`、`AKIA*`、`Bearer`、`PRIVATE KEY`、URL 認証情報、`api_key=...` を除去します。
 5. **ループ抑止とキャッシュ維持**：`<deja-memory`・`<deja-recall>`・`[deja —` が含まれる場合は再挿入せず、プロンプトプレフィックスキャッシュを壊さないようユーザーメッセージ側のみ更新します。
@@ -65,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 76379f956b649ea8 -->
+<!-- source-sha256: db23bec4da11f344 -->

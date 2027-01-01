@@ -46,7 +46,7 @@ deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 ## 工作机制与数据边界
 
 1. **`onRequest` 调用 `deja hook-prompt --plain`**：直接读取 `~/.cache/deja/index.db`（可通过 `DEJA_INDEX_DIR` 覆写），默认超过 `800ms` 超时直接放行，命中后在用户消息中插入 `<deja-memory>` 区块。**出站请求提示**：注入的历史片段会随这次网关请求发送给上游 LLM 提供方。
-2. **严格按项目目录隔离**：默认读取 `ctx.cwd` 作为项目作用域（`allowUnscoped: false`），绝不错误回落到网关进程自己的 `process.cwd()`，仅将该路径传给 `deja hook-prompt`。
+2. **严格按项目目录隔离**：默认读取 `ctx.cwd` 作为项目作用域（`allowUnscoped: false`），绝不错误回落到网关进程自己的 `process.cwd()`，仅将该路径传给 `deja hook-prompt`。对于未提供显式工作目录、来自本机所有者的 PI-Desktop 请求，可以从本地项目目录数据库中以只读方式解析已知会话所属的项目；缺失、无效或已删除的会话将被跳过。检索时还会排除 PI-Desktop 单独附加的插件参考内容，但不会修改原始消息。
 3. **默认仅限本机来源**：`recallRemote` 默认为 `false`，只在 `ctx.origin === "local"` 或 `ctx.origin === "magpie-key"` 时触发回忆。
 4. **双层密钥脱敏**：构建索引时清理一次，插件注入前还通过与 `deja.hooks.mjs` 同源的 `maskSecrets` 再过滤一遍 `sk-*`、`ghp_*`、`github_pat_*`、`AKIA*`、`Bearer`、`PRIVATE KEY`、URL 凭据与 `api_key=...`。
 5. **防环路与前缀缓存友好**：检测到 `<deja-memory`、`<deja-recall>` 或 `[deja —` 时不再嵌套注入，且修改放在用户请求消息末尾，不破坏系统提示词的前缀缓存（prompt prefix cache）。
@@ -102,4 +102,4 @@ deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: 76379f956b649ea8 -->
+<!-- source-sha256: db23bec4da11f344 -->
