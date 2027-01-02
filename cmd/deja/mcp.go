@@ -1732,7 +1732,7 @@ func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string,
 		}
 		// Recall can quote the very command the exact lookup withheld.
 		if fallback.withheld {
-			const withheld = "What ran after that error on this machine was a merge, a force push or a deletion - deja does not hand those over as a fix."
+			const withheld = "What ran after that error on this machine was a merge, a force push, a deletion or something else that cannot be undone - deja does not hand those over as a fix."
 			return withheld, 0, nil, nil, nil
 		}
 		// Nothing to look in is not nothing found (#5395). What sessions

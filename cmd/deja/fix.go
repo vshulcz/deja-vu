@@ -208,7 +208,7 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 // fixWithheldLine is the empty answer when a remedy exists and was held back
 // because it cannot be taken back (remedyIsIrreversible). "No session ran a
 // command after that error" was false there.
-const fixWithheldLine = "deja: what ran after that error on this machine was a merge, a force push or a deletion — deja does not hand those over as a fix"
+const fixWithheldLine = "deja: what ran after that error on this machine was a merge, a force push, a deletion or something else that cannot be undone — deja does not hand those over as a fix"
 
 func buildFixEntries(dir, cwd string, pairs []index.FixPair) []app.FixEntry {
 	entries := make([]app.FixEntry, 0, len(pairs))

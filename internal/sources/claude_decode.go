@@ -1280,7 +1280,7 @@ func worthIndexing(cmd string) bool {
 	// line says a runner ran. Nobody pipes into one, so `&&`, `||` and `;` are
 	// the only places a run can begin.
 	for _, seg := range statementChain.Split(cmd, -1) {
-		if (taskRunner.MatchString(seg) || projectScript.MatchString(seg)) && !trivialCommand.MatchString(seg) {
+		if (taskRunner.MatchString(seg) || projectScript.MatchString(seg) || pythonAppCommand.MatchString(seg)) && !trivialCommand.MatchString(seg) {
 			return true
 		}
 	}
@@ -1302,6 +1302,15 @@ var statementChain = regexp.MustCompile(`&&|\|\||;`)
 // taskRunner is just, task and mise at the head of a statement — the same kind
 // of entry as make, kept apart because each name is also an ordinary word.
 var taskRunner = regexp.MustCompile(`^\s*(just|task|mise)\s`)
+
+// pythonAppCommand is how a Django, Alembic or Flask-Migrate project runs its
+// tests and its migrations: `python manage.py test`, `alembic upgrade head`,
+// `flask db upgrade`. `./manage.py migrate` and `python -m alembic` were kept
+// by the rules above, and the spelling each tool documents was not. Judged at
+// the head of a statement, where a virtualenv's path and environment
+// assignments may stand in front, so a file named alembic/env.py is no run.
+// A script by absolute path stays out, as it does for projectScript.
+var pythonAppCommand = regexp.MustCompile(`^\s*(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"']*)\s+)*(?:(?:[\w.~/-]*/)?python[\d.]*\s+(?:[\w.-]+/)*manage\.py\s+\w|(?:[\w.~/-]*/)?alembic\s+[\w-]|(?:[\w.~/-]*/)?flask\s+(?:--?\w+[ =]\S+\s+)*db\s+\w)`)
 
 // commandChain splits a shell line on the operators that separate commands, so
 // each side is judged on its own. Quoted operators are rare in real command

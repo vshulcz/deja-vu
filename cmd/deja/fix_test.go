@@ -495,6 +495,52 @@ func TestFixNamesTheMirrorInstallAfterAPipRefusal(t *testing.T) {
 	}
 }
 
+// A missing table, then the migration that creates it. The migration was not
+// kept as a command, so `deja fix` had nothing to name and `deja how` said no
+// command mentioned it. A migration run backwards after the same kind of error
+// is kept and never handed over.
+func TestFixAndHowNameADjangoMigration(t *testing.T) {
+	tmp := hermeticEnv(t)
+	root := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", root)
+	const (
+		missing = "django.db.utils.OperationalError: no such table: shop_order"
+		migrate = "python manage.py migrate"
+		coupon  = "django.db.utils.OperationalError: no such table: shop_coupon"
+		unapply = "python manage.py migrate shop zero"
+		upgrade = "alembic upgrade head"
+	)
+	writeClaudeFixSession(t, root, "-work-shop", "/work/shop", "s1", "python manage.py test shop.tests", missing, migrate, "Applying shop.0002_order... OK", 120)
+	writeClaudeFixSession(t, root, "-work-shop", "/work/shop", "s2", migrate, coupon, unapply, "Unapplying shop.0002_order... OK", 60)
+	writeClaudeFixSession(t, root, "-work-shop", "/work/shop", "s3", "make db", "connection refused", upgrade, "Running upgrade -> 3f2a", 30)
+	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"fix", missing}, migrate},
+		{[]string{"how", "manage.py", "--all-projects"}, migrate},
+		{[]string{"how", "alembic", "--all-projects"}, upgrade},
+	} {
+		out, err := captureRun(t, c.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, c.want) {
+			t.Errorf("%v does not name %q:\n%s", c.args, c.want, out)
+		}
+	}
+	out, err := captureRun(t, "fix", coupon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "zero") || !strings.Contains(out, fixWithheldLine) {
+		t.Errorf("a migration run backwards was offered as a fix:\n%s", out)
+	}
+}
+
 // The lookup hashes whole error lines, so the shortened form a person types
 // matches nothing — and the answer blamed the machine for it while the store
 // held the pair (#2365).

@@ -738,6 +738,15 @@ func TestAnIrreversibleCommandIsNeverARemedy(t *testing.T) {
 		"rm internal/zz_probe_test.go && go test ./internal/index": false,
 		"gh pr checks 41 | grep -v pass":                           false,
 		"go test ./... -run TestPushDelete":                        false,
+		"alembic downgrade base":                                   true,
+		"alembic -c db/alembic.ini downgrade -1":                   true,
+		"python manage.py flush --no-input":                        true,
+		"uv run python manage.py migrate shop zero":                true,
+		"docker compose exec web flask db downgrade":               true,
+		"alembic upgrade head":                                     false,
+		"python manage.py migrate shop":                            false,
+		"python manage.py test shop.tests.flush":                   false,
+		"flask db upgrade":                                         false,
 	} {
 		if got := remedyIsIrreversible(cmd); got != want {
 			t.Errorf("remedyIsIrreversible(%q) = %v, want %v", cmd, got, want)
