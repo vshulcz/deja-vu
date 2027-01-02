@@ -902,6 +902,48 @@ func TestWorthIndexingKeepsTheMirrorInstalls(t *testing.T) {
 	}
 }
 
+// `./manage.py migrate` and `python -m alembic` were kept, and the same commands
+// spelled the way Django, Alembic and Flask-Migrate document them were not.
+func TestWorthIndexingKeepsDjangoAndMigrationCommands(t *testing.T) {
+	for _, c := range []string{
+		"python manage.py test shop.tests",
+		"python manage.py migrate",
+		"python3 manage.py makemigrations shop",
+		"python3.12 backend/manage.py check",
+		".venv/bin/python manage.py migrate",
+		"DJANGO_SETTINGS_MODULE=shop.settings python manage.py migrate",
+		`SECRET_KEY="a b" python manage.py migrate`,
+		"cd backend && python manage.py migrate",
+		"alembic upgrade head",
+		"alembic -c db/alembic.ini upgrade head",
+		"alembic revision --autogenerate -m 'add orders'",
+		"venv/bin/alembic current",
+		"flask db upgrade",
+		"flask --app shop db migrate -m 'add orders'",
+	} {
+		if !worthIndexing(c) {
+			t.Errorf("dropped the command: %q", c)
+		}
+	}
+	for _, c := range []string{
+		"cat alembic.ini",
+		"vim alembic/env.py",
+		"vim manage.py",
+		"python manage.py",
+		"python /tmp/manage.py migrate",
+		"ls alembic versions",
+		"grep 'manage.py migrate' README.md",
+		"echo 'alembic upgrade head'",
+		`grep -n "env.py\|alembic upgrade" README.md`,
+		"flask run --port 5001",
+		"ssh web1 alembic upgrade head",
+	} {
+		if worthIndexing(c) {
+			t.Errorf("kept: %q", c)
+		}
+	}
+}
+
 // Three quarters of command text on a real corpus is navigation that answers
 // nothing and matches by accident: `cat internal/index/index.go` looks relevant
 // to a question about the index. The selection is the feature.

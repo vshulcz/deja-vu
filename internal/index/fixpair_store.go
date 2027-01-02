@@ -662,10 +662,11 @@ func IsViewerFixPair(p FixPair) bool {
 
 // remedyIsIrreversible drops a pair whose remedy cannot be taken back: a merge,
 // a deleted branch, a force push, a hard reset, a dropped stash, a recursive
-// delete, a change to a cluster. What a session did next after an error is
-// often just the next step of its own work, and when that step is one of these
-// it gets handed to an agent at the moment it is stuck. Over 396 real hints, 27
-// were such commands and 24 of them had nothing to do with the error.
+// delete, a change to a cluster, a database emptied or migrated backwards. What
+// a session did next after an error is often just the next step of its own work,
+// and when that step is one of these it gets handed to an agent at the moment it
+// is stuck. Over 396 real hints, 27 were such commands and 24 of them had
+// nothing to do with the error.
 func remedyIsIrreversible(cmd string) bool {
 	for _, seg := range strings.FieldsFunc(normalizeCommand(cmd), func(r rune) bool {
 		return r == ';' || r == '|' || r == '&' || r == '\n'
@@ -732,6 +733,31 @@ func remedyIsIrreversible(cmd string) bool {
 					return true
 				}
 			}
+		default:
+			if dropsDatabaseState(w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dropsDatabaseState reports a migration run backwards or a database emptied
+// through Django, Alembic or Flask-Migrate, whatever runs the tool: `python`,
+// `uv run` and `docker compose exec web` all put it further along the line.
+func dropsDatabaseState(w []string) bool {
+	for i, x := range w {
+		args := w[i+1:]
+		switch filepath.Base(x) {
+		case "manage.py":
+			return len(args) > 0 && (args[0] == "flush" || args[0] == "reset_db" ||
+				args[0] == "migrate" && slices.Contains(args, "zero"))
+		case "alembic":
+			if slices.Contains(args, "downgrade") {
+				return true
+			}
+		case "flask":
+			return slices.Contains(args, "db") && slices.Contains(args, "downgrade")
 		}
 	}
 	return false
