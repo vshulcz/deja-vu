@@ -504,14 +504,14 @@ func TestFixAndHowNameADjangoMigration(t *testing.T) {
 	root := filepath.Join(tmp, "claude")
 	t.Setenv("DEJA_CLAUDE_ROOT", root)
 	const (
-		missing  = "django.db.utils.OperationalError: no such table: shop_order"
-		migrate  = "python manage.py migrate"
-		conflict = "django.db.utils.OperationalError: no such table: shop_coupon"
-		unapply  = "python manage.py migrate shop zero"
-		upgrade  = "alembic upgrade head"
+		missing = "django.db.utils.OperationalError: no such table: shop_order"
+		migrate = "python manage.py migrate"
+		coupon  = "django.db.utils.OperationalError: no such table: shop_coupon"
+		unapply = "python manage.py migrate shop zero"
+		upgrade = "alembic upgrade head"
 	)
 	writeClaudeFixSession(t, root, "-work-shop", "/work/shop", "s1", "python manage.py test shop.tests", missing, migrate, "Applying shop.0002_order... OK", 120)
-	writeClaudeFixSession(t, root, "-work-shop", "/work/shop", "s2", migrate, conflict, unapply, "Unapplying shop.0002_order... OK", 60)
+	writeClaudeFixSession(t, root, "-work-shop", "/work/shop", "s2", migrate, coupon, unapply, "Unapplying shop.0002_order... OK", 60)
 	writeClaudeFixSession(t, root, "-work-shop", "/work/shop", "s3", "make db", "connection refused", upgrade, "Running upgrade -> 3f2a", 30)
 	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
 		t.Fatal(err)
@@ -532,7 +532,7 @@ func TestFixAndHowNameADjangoMigration(t *testing.T) {
 			t.Errorf("%v does not name %q:\n%s", c.args, c.want, out)
 		}
 	}
-	out, err := captureRun(t, "fix", conflict)
+	out, err := captureRun(t, "fix", coupon)
 	if err != nil {
 		t.Fatal(err)
 	}
